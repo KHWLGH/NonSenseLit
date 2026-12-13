@@ -121,10 +121,11 @@ const InlineImagePlaceholder = "\ufffc"
 // slices value-comparable and prevents typed text next to an image from
 // inheriting image attributes.
 type InlineImage struct {
-	URL    string  `json:"url,omitempty"`
-	Alt    string  `json:"alt,omitempty"`
-	Width  float32 `json:"width,omitempty"`
-	Height float32 `json:"height,omitempty"`
+	URL     string  `json:"url,omitempty"`
+	DarkURL string  `json:"-"` // Transient dark-mode source from <picture><source media="(prefers-color-scheme: dark)">.
+	Alt     string  `json:"alt,omitempty"`
+	Width   float32 `json:"width,omitempty"`
+	Height  float32 `json:"height,omitempty"`
 }
 
 func (img InlineImage) IsZero() bool { return img == (InlineImage{}) }
@@ -166,6 +167,7 @@ type Block struct {
 	Checked     bool            `json:"checked,omitempty"`
 	Language    string          `json:"language,omitempty"`
 	URL         string          `json:"url,omitempty"`
+	DarkURL     string          `json:"-"` // Transient dark-mode source from <picture> prefers-color-scheme: dark.
 	Align       string          `json:"align,omitempty"`
 	Widths      []float32       `json:"widths,omitempty"`
 	// Color is a callout's color, one of CalloutColors (version 2).

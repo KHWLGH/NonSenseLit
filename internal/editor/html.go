@@ -1603,7 +1603,13 @@ func tableOfWithOptions(n *html.Node, exactWhitespace bool, classes map[string]m
 			cell := document.NewBlock("cell", "")
 			var cellProps map[string]string
 			if exactWhitespace {
-				runs, comments := parseInlineHTMLNodesExact(td, document.Style{})
+				var runs []document.Run
+				var comments []document.InlineComment
+				if nodeContainsNewlineOrBlockChild(td) {
+					runs, comments = parseInlineHTMLNodesWithBreak(td, document.Style{}, "\n")
+				} else {
+					runs, comments = parseInlineHTMLNodesExact(td, document.Style{})
+				}
 				if len(runs) > 0 {
 					cell.Runs = runs
 				}
@@ -1731,6 +1737,26 @@ func parseSpanAttr(val string) int {
 	return min(64, n)
 }
 
+func nodeContainsNewlineOrBlockChild(n *html.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		switch c.Type {
+		case html.TextNode:
+			if strings.ContainsAny(c.Data, "\r\n") {
+				return true
+			}
+		case html.ElementNode:
+			switch c.DataAtom {
+			case atom.P, atom.Div, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Ul, atom.Ol, atom.Li, atom.Blockquote, atom.Pre:
+				return true
+			}
+			if nodeContainsNewlineOrBlockChild(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func parseHTMLDimension(n *html.Node, prop string) float32 {
 	raw := strings.TrimSpace(attr(n, prop))
 	if raw == "" {
@@ -1838,31 +1864,56 @@ func parsePictureInlineImage(pic *html.Node) (document.InlineImage, string, bool
 			sources = append(sources, c)
 		}
 	}
+	var lightSrc, darkSrc, noMediaSrc, anySrc string
+	for _, s := range sources {
+		u := parseSrcsetFirstURL(attr(s, "srcset"))
+		if u == "" || !supportedPictureSourceType(attr(s, "type"), u) {
+			continue
+		}
+		if anySrc == "" {
+			anySrc = u
+		}
+		media := strings.ToLower(strings.TrimSpace(attr(s, "media")))
+		switch {
+		case media == "":
+			if noMediaSrc == "" {
+				noMediaSrc = u
+			}
+		case strings.Contains(media, "prefers-color-scheme") && strings.Contains(media, "dark"):
+			if darkSrc == "" {
+				darkSrc = u
+			}
+		case strings.Contains(media, "prefers-color-scheme") && strings.Contains(media, "light"):
+			if lightSrc == "" {
+				lightSrc = u
+			}
+		}
+	}
 	if imgNode != nil {
 		if img, align, ok := parseHTMLInlineImage(imgNode); ok {
+			if lightSrc != "" {
+				img.URL = lightSrc
+			}
+			if darkSrc != "" && darkSrc != img.URL {
+				img.DarkURL = darkSrc
+			}
 			return img, align, true
 		}
 	}
-	pickSource := func(requireNoMedia bool) string {
-		for _, s := range sources {
-			if requireNoMedia && strings.TrimSpace(attr(s, "media")) != "" {
-				continue
-			}
-			u := parseSrcsetFirstURL(attr(s, "srcset"))
-			if u != "" && supportedPictureSourceType(attr(s, "type"), u) {
-				return u
-			}
-		}
-		return ""
-	}
-	src := pickSource(true)
+	src := lightSrc
 	if src == "" {
-		src = pickSource(false)
+		src = noMediaSrc
+	}
+	if src == "" {
+		src = anySrc
 	}
 	if src == "" {
 		return document.InlineImage{}, "", false
 	}
 	out := document.InlineImage{URL: src}
+	if darkSrc != "" && darkSrc != src {
+		out.DarkURL = darkSrc
+	}
 	align := ""
 	if imgNode != nil {
 		out.Alt = attr(imgNode, "alt")

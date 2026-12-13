@@ -198,6 +198,10 @@ type Prefs struct {
 	// Theme selects the active visual theme: "bungaku" (default), "midnight",
 	// "sepia", or "mono".
 	Theme string `json:"theme,omitempty"`
+	// LastLightTheme remembers the preferred light paper theme ("bungaku",
+	// "sepia", or "mono") so the topbar light/dark toggle switches cleanly
+	// between that light theme and "midnight".
+	LastLightTheme string `json:"lastLightTheme,omitempty"`
 	// SidebarOpen controls whether the left Files/Outline sidebar is open in
 	// project mode (defaults to true via Default/Load).
 	SidebarOpen bool `json:"sidebarOpen"`
@@ -222,7 +226,9 @@ type Prefs struct {
 	// ImageInsertMode is "in-place": "assets" (uses ImageAssetsStyle) or "same-dir".
 	ImageClipboardFallback string `json:"imageClipboardFallback,omitempty"`
 
-	// Session / Recent Projects (persisted only in user config dir).
+	// Session / Recent Documents & Projects (persisted only in user config dir).
+	LastFile        string                    `json:"lastFile,omitempty"`
+	RecentFiles     []string                  `json:"recentFiles,omitempty"`
 	LastProject     string                    `json:"lastProject,omitempty"`
 	RecentProjects  []string                  `json:"recentProjects,omitempty"`
 	ProjectSessions map[string]ProjectSession `json:"projectSessions,omitempty"`
@@ -614,6 +620,9 @@ func (p *Prefs) normalize() {
 	if !IsValidTheme(p.Theme) {
 		p.Theme = ""
 	}
+	if !IsValidTheme(p.LastLightTheme) || IsDarkTheme(p.LastLightTheme) {
+		p.LastLightTheme = ""
+	}
 	if p.SidebarTab != SidebarTabFiles && p.SidebarTab != SidebarTabOutline {
 		p.SidebarTab = ""
 	}
@@ -652,6 +661,12 @@ func (p *Prefs) normalize() {
 		p.ImageClipboardFallback = ""
 	}
 
+	if clean, ok := cleanAbsProjectPath(p.LastFile); ok {
+		p.LastFile = clean
+	} else {
+		p.LastFile = ""
+	}
+	p.RecentFiles = normalizeRecentProjects(p.RecentFiles)
 	if clean, ok := cleanAbsProjectPath(p.LastProject); ok {
 		p.LastProject = clean
 	} else {
@@ -659,6 +674,40 @@ func (p *Prefs) normalize() {
 	}
 	p.RecentProjects = normalizeRecentProjects(p.RecentProjects)
 	p.ProjectSessions = normalizeProjectSessions(p.ProjectSessions)
+}
+
+// EffectiveLightTheme returns the preferred light theme for light/dark toggling.
+func (p *Prefs) EffectiveLightTheme() string {
+	if p != nil && IsValidTheme(p.LastLightTheme) && !IsDarkTheme(p.LastLightTheme) {
+		return p.LastLightTheme
+	}
+	return ThemeBungaku
+}
+
+// AddRecentFile records filePath at the front of RecentFiles, deduplicating
+// case-insensitively on Windows and capping the list at MaxRecentProjects.
+func (p *Prefs) AddRecentFile(filePath string) {
+	if p == nil {
+		return
+	}
+	clean, ok := cleanAbsProjectPath(filePath)
+	if !ok {
+		return
+	}
+	next := make([]string, 0, min(len(p.RecentFiles)+1, MaxRecentProjects))
+	next = append(next, clean)
+	for _, prev := range p.RecentFiles {
+		if sameProjectPath(prev, clean) {
+			continue
+		}
+		if c, ok := cleanAbsProjectPath(prev); ok {
+			next = append(next, c)
+		}
+		if len(next) >= MaxRecentProjects {
+			break
+		}
+	}
+	p.RecentFiles = next
 }
 
 func cleanAbsProjectPath(dir string) (string, bool) {

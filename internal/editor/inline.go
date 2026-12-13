@@ -46,6 +46,8 @@ type inlineObject struct {
 	rect              ui.Rect
 	scale             float32
 	script            bool
+	scriptBg          style.Color
+	scriptRad         float32
 	editing           bool
 	placeholder       bool
 	hasErr            bool
@@ -416,7 +418,7 @@ func (e *Editor) shapeInline(b *document.Block, spans []ui.Span, font textlayout
 		for _, r := range b.Runs {
 			n := document.Len(r.Text)
 			if r.IsImage() && n > 0 {
-				res := e.probeImageResource(r.Image.URL, Options{LoadImage: e.loadImage, ProbeImage: e.probeImage})
+				res := e.probeImageResourceWithDark(r.Image.URL, r.Image.DarkURL, Options{LoadImage: e.loadImage, ProbeImage: e.probeImage})
 				w, h, descent, chip := e.inlineImageMetrics(r.Image, res, font, shape.Width)
 				l.objects = append(l.objects, inlineObject{
 					start:      runOff,
@@ -477,9 +479,14 @@ func (e *Editor) shapeInline(b *document.Block, spans []ui.Span, font textlayout
 	shifts := map[int]float32{}
 	for _, span := range spans {
 		n := document.Len(span.Text)
-		if style.Resolve(span.Style).BaselineShift() != 0 {
-			shift := style.Resolve(span.Style).BaselineShift()
+		if resStyle := style.Resolve(span.Style); resStyle.BaselineShift() != 0 {
+			shift := resStyle.BaselineShift()
+			bg := resStyle.Background()
+			rad := resStyle.Radius()
 			span.Style = style.Of(span.Style, style.BaselineShift(0))
+			if bg.A > 0 {
+				span.Style = style.Of(span.Style, style.Background(style.Color{}))
+			}
 
 			whole := textlayout.ShapeRichText([]ui.Span{span}, font.Style(), 0)
 			for a := 0; a < n; {
@@ -498,7 +505,15 @@ func (e *Editor) shapeInline(b *document.Block, spans []ui.Span, font textlayout
 					part := span
 					part.Text = span.Text[document.ByteOffset(span.Text, a):document.ByteOffset(span.Text, z)]
 					label := textlayout.ShapeRichText([]ui.Span{part}, font.Style(), 0)
-					l.objects = append(l.objects, inlineObject{start: offset + a, end: offset + z, label: label, script: true, scale: 1})
+					l.objects = append(l.objects, inlineObject{
+						start:     offset + a,
+						end:       offset + z,
+						label:     label,
+						script:    true,
+						scriptBg:  bg,
+						scriptRad: rad,
+						scale:     1,
+					})
 					shifts[offset+a] = shift
 				}
 				a = z
@@ -790,7 +805,49 @@ func (l *textLayout) Lines() []textlayout.TextLine {
 
 func (e *Editor) paintInline(p *ui.Painter, bounds ui.Rect, r row, t *ui.Theme) {
 	dx, dy := e.visualOffset(r)
-	for _, o := range r.layout.objects {
+	// Paint unified background pills behind contiguous script runs (e.g. <sub><code>...</code></sub>)
+	// before drawing individual grapheme glyphs so neighboring backgrounds never clip glyphs.
+	objs := r.layout.objects
+	for i := 0; i < len(objs); {
+		o := objs[i]
+		if !o.script || o.scriptBg.A == 0 {
+			i++
+			continue
+		}
+		minX := bounds.X + r.x + dx + o.rect.X
+		minY := bounds.Y + r.y + dy + o.rect.Y
+		maxX := minX + o.rect.W
+		maxY := minY + o.rect.H
+		j := i + 1
+		for j < len(objs) {
+			next := objs[j]
+			if !next.script || next.scriptBg != o.scriptBg || next.start != objs[j-1].end {
+				break
+			}
+			ny := bounds.Y + r.y + dy + next.rect.Y
+			if ny < minY-2 || ny > minY+2 {
+				break
+			}
+			nx := bounds.X + r.x + dx + next.rect.X
+			if nx < minX {
+				minX = nx
+			}
+			if nx+next.rect.W > maxX {
+				maxX = nx + next.rect.W
+			}
+			if ny+next.rect.H > maxY {
+				maxY = ny + next.rect.H
+			}
+			j++
+		}
+		rad := o.scriptRad
+		if rad <= 0 {
+			rad = 3
+		}
+		p.Fill(ui.Rect{X: minX - 2, Y: minY, W: (maxX - minX) + 4, H: maxY - minY}, o.scriptBg, rad)
+		i = j
+	}
+	for _, o := range objs {
 		ox, oy := bounds.X+r.x+dx+o.rect.X, bounds.Y+r.y+dy+o.rect.Y
 		x, y := ox+2, oy
 		if o.hasImage {

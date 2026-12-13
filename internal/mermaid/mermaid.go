@@ -1,6 +1,6 @@
 // Package mermaid parses and lays out a core subset of Mermaid diagrams
-// (flowchart/graph, sequenceDiagram, stateDiagram/stateDiagram-v2, and timeline)
-// into pure vector primitives without any UI toolkit dependency.
+// (flowchart/graph, sequenceDiagram, stateDiagram/stateDiagram-v2, timeline,
+// and xychart-beta) into pure vector primitives without any UI toolkit dependency.
 package mermaid
 
 import (
@@ -134,6 +134,9 @@ func ParseAndLayout(src string, measure MeasureFunc) (Diagram, error) {
 	kw := strings.ToLower(fields[0])
 	if kw == "timeline" {
 		return layoutTimeline(cleanLines, fmTitle, measure)
+	}
+	if kw == "xychart-beta" || kw == "xychart" {
+		return layoutXYChart(cleanLines, fmTitle, measure)
 	}
 	lines := splitStatementLines(cleanLines)
 	switch kw {

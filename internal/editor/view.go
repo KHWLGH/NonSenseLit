@@ -1454,7 +1454,7 @@ func View(e *Editor, o Options) ui.Element {
 						}
 					})
 				}
-				e.imageControls(&o)
+				e.imageControls(&o, layoutUpdate)
 			})
 		})
 		if !e.disableFind {

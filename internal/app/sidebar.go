@@ -326,6 +326,7 @@ func (a *App) outlineListItemsView(pal zinePalette) {
 			ui.Text(label).Style(
 				s.FontSize(fontSize), s.FontWeight(weight), s.TextColor(fg),
 				s.MaxLines(1), s.Grow(1),
+				controlTransition,
 			)
 		})
 	}

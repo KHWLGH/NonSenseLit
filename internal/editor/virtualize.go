@@ -785,7 +785,11 @@ func (e *Editor) blockSpans(b *document.Block, font textlayout.Font, header bool
 			attrs = append(attrs, mygostyle.FontWeight(mygostyle.Weight(weight)), mygostyle.TextColor(pg.InlineText))
 		}
 		if style.Code {
-			attrs = append(attrs, mygostyle.Font("monospace"), mygostyle.FontSize(font.Size*.875), mygostyle.Background(pg.InlineFill), mygostyle.Radius(4), mygostyle.TextColor(pg.InlineText))
+			codeSize := font.Size * .875
+			if style.Script != "" {
+				codeSize = max(11, font.Size*.78)
+			}
+			attrs = append(attrs, mygostyle.Font("monospace"), mygostyle.FontSize(codeSize), mygostyle.Background(pg.InlineFill), mygostyle.Radius(4), mygostyle.TextColor(pg.InlineText))
 		}
 		if style.Link != "" {
 			attrs = append(attrs, mygostyle.TextColor(theme.Accent), mygostyle.Underline(style.Underline), mygostyle.DecorationColor(theme.Accent.Alpha(.35)))
@@ -938,12 +942,12 @@ func (e *Editor) estimateBlockHeight(b *document.Block, font textlayout.Font, sh
 		}
 		size := font.Size
 		mono := baseMono || run.Style.Code
-		if run.Style.Code {
-			size *= 0.875
-		} else if run.Style.Kbd && run.Style.Script == "" {
-			size *= 0.84
-		} else if run.Style.Script != "" {
+		if run.Style.Script != "" {
 			size *= 0.72
+		} else if run.Style.Code {
+			size *= 0.875
+		} else if run.Style.Kbd {
+			size *= 0.84
 		}
 		for _, r := range run.Text {
 			if r == '\n' || r == '\u2028' {

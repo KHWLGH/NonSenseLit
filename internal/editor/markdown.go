@@ -1041,6 +1041,7 @@ func trimLeadingSpaceAndBreaks(runs []document.Run, comments []document.InlineCo
 func inlineImageToBlock(img document.InlineImage, imgAlign, containerAlign string) *document.Block {
 	b := document.NewBlock("image", img.Alt)
 	b.URL = img.URL
+	b.DarkURL = img.DarkURL
 	b.ImageWidth = img.Width
 	b.ImageHeight = img.Height
 	if containerAlign != "" {
@@ -1456,6 +1457,9 @@ func tryImportHTMLBlocks(raw string, baseIndent int, explicitLeft map[*document.
 	if _, _, _, _, ok := parseAlignedWrapperOpen(trimmed); ok {
 		return nil, false
 	}
+	if hbs, ok := splitUnbalancedAlignedWrapper(trimmed, baseIndent, explicitLeft); ok {
+		return hbs, true
+	}
 	if b, ok := parseSingleImgTag(trimmed, ""); ok {
 		b.Indent = baseIndent
 		if b.Align == "left" && explicitLeft != nil {
@@ -1588,8 +1592,27 @@ func tryImportHTMLBlocks(raw string, baseIndent int, explicitLeft map[*document.
 					return []*document.Block{b}, true
 				}
 			}
+			if img, captionNodes, ok := splitLeadingBlockImgAndCaption(el); ok {
+				if imgBlock, ok := imgNodeToBlock(img, align); ok {
+					imgBlock.Indent = min(12, baseIndent+ind)
+					if explicit && align == "" && explicitLeft != nil {
+						explicitLeft[imgBlock] = true
+					}
+					capBlock := document.NewBlock("paragraph", "")
+					capBlock.Align = align
+					capBlock.Indent = min(12, baseIndent+ind)
+					capBlock.Runs, capBlock.Comments = parseInlineHTMLNodeSlice(captionNodes, document.Style{}, "\u2028", false)
+					if len(capBlock.Runs) == 0 {
+						capBlock.Runs = []document.Run{{Text: ""}}
+					}
+					if explicit && align == "" && explicitLeft != nil {
+						explicitLeft[capBlock] = true
+					}
+					return []*document.Block{imgBlock, capBlock}, true
+				}
+			}
 		}
-		if !explicit && !hasInd && bg == "" {
+		if !explicit && !hasInd && bg == "" && !hasOnlyPlainBlockAttrs(el) {
 			return nil, false
 		}
 		if hasBlockElementChild(el) || hasUnsupportedInlineMedia(el) {
@@ -1740,6 +1763,26 @@ func importAlignedHTMLContainer(el *xhtml.Node, align, bg string, baseIndent int
 							continue
 						}
 					}
+					if img, captionNodes, ok := splitLeadingBlockImgAndCaption(c); ok {
+						if imgBlock, ok := imgNodeToBlock(img, childAlign); ok {
+							imgBlock.Indent = min(12, baseIndent+ind)
+							if childAlign == "" && explicitLeft != nil {
+								explicitLeft[imgBlock] = true
+							}
+							capBlock := document.NewBlock("paragraph", "")
+							capBlock.Align = childAlign
+							capBlock.Indent = min(12, baseIndent+ind)
+							capBlock.Runs, capBlock.Comments = parseInlineHTMLNodeSlice(captionNodes, document.Style{}, "\u2028", false)
+							if len(capBlock.Runs) == 0 {
+								capBlock.Runs = []document.Run{{Text: ""}}
+							}
+							if childAlign == "" && explicitLeft != nil {
+								explicitLeft[capBlock] = true
+							}
+							out = append(out, imgBlock, capBlock)
+							continue
+						}
+					}
 				}
 				if hasUnsupportedInlineMedia(c) {
 					return nil, false
@@ -1859,6 +1902,159 @@ func singleChildImg(el *xhtml.Node) *xhtml.Node {
 		return nil
 	}
 	return found
+}
+
+// hasOnlyPlainBlockAttrs reports whether el only carries standard alignment,
+// style, or ArcMD block attributes (no custom class/id/data-* attributes that
+// would be lost by converting an HTML <p>/<h1>..<h6> into a rich block).
+func hasOnlyPlainBlockAttrs(el *xhtml.Node) bool {
+	if el == nil {
+		return false
+	}
+	for _, a := range el.Attr {
+		switch strings.ToLower(a.Key) {
+		case "align", "style", "data-indent", "data-bg":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// splitLeadingBlockImgAndCaption matches common README figure paragraphs such
+// as `<p align="center"><img src="shot.webp" width="100%" /><br /><sub>caption</sub></p>`
+// so large screenshots render as full-width image blocks with a caption paragraph
+// beneath instead of being shrunk to inline text line-height.
+func splitLeadingBlockImgAndCaption(el *xhtml.Node) (*xhtml.Node, []*xhtml.Node, bool) {
+	if el == nil {
+		return nil, nil, false
+	}
+	var kids []*xhtml.Node
+	for c := el.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == xhtml.TextNode && strings.TrimSpace(c.Data) == "" {
+			continue
+		}
+		kids = append(kids, c)
+	}
+	if len(kids) < 3 {
+		return nil, nil, false
+	}
+	first := kids[0]
+	if first.Type != xhtml.ElementNode || (first.DataAtom != atom.Img && first.DataAtom != atom.Picture) {
+		return nil, nil, false
+	}
+	if hasUnsupportedInlineMedia(first) {
+		return nil, nil, false
+	}
+	if first.DataAtom == atom.Img {
+		w := parseHTMLWidth(first)
+		h := parseHTMLHeight(first)
+		if (w > 0 && w <= 48) || (h > 0 && h <= 36) {
+			return nil, nil, false
+		}
+	}
+	if kids[1].Type != xhtml.ElementNode || kids[1].DataAtom != atom.Br {
+		return nil, nil, false
+	}
+	i := 2
+	for i < len(kids) && kids[i].Type == xhtml.ElementNode && kids[i].DataAtom == atom.Br {
+		i++
+	}
+	if i >= len(kids) {
+		return nil, nil, false
+	}
+	rest := kids[i:]
+	for _, n := range rest {
+		if n.Type == xhtml.ElementNode && (isHTMLBlockElement(n.DataAtom) || hasBlockElementChild(n) || hasUnsupportedInlineMedia(n)) {
+			return nil, nil, false
+		}
+	}
+	return first, rest, true
+}
+
+// splitUnbalancedAlignedWrapper handles README HTML chunks where CommonMark's
+// blank-line rule groups an unclosed `<div align="center">` with its first child
+// (e.g. `<div align="center">\n  <img .../>`) or groups the last child with the
+// closing `</div>` (e.g. `<p>...</p>\n</div>`), splitting off the wrapper tag
+// as a raw marker so importAlignedWrappers can unwrap the full container cleanly.
+func splitUnbalancedAlignedWrapper(trimmed string, baseIndent int, explicitLeft map[*document.Block]bool) ([]*document.Block, bool) {
+	z := xhtml.NewTokenizer(strings.NewReader(trimmed))
+	pos := 0
+	firstNonWS := false
+	leadEnd := -1
+	var leadAtom atom.Atom
+	divDepth, centerDepth := 0, 0
+	lastStart, lastEnd := -1, -1
+	var lastKind xhtml.TokenType
+	var lastAtom atom.Atom
+	for {
+		tt := z.Next()
+		if tt == xhtml.ErrorToken {
+			break
+		}
+		rawTok := z.Raw()
+		tokStart := pos
+		pos += len(rawTok)
+		tokEnd := pos
+		if tt == xhtml.TextToken && strings.TrimSpace(string(rawTok)) == "" {
+			continue
+		}
+		tok := z.Token()
+		if !firstNonWS {
+			firstNonWS = true
+			if tt == xhtml.StartTagToken && (tok.DataAtom == atom.Div || tok.DataAtom == atom.Center) {
+				if _, _, _, _, ok := parseAlignedWrapperOpen(string(rawTok)); ok {
+					leadEnd = tokEnd
+					leadAtom = tok.DataAtom
+				}
+			}
+		}
+		switch tt {
+		case xhtml.StartTagToken:
+			if tok.DataAtom == atom.Div {
+				divDepth++
+			} else if tok.DataAtom == atom.Center {
+				centerDepth++
+			}
+		case xhtml.EndTagToken:
+			if tok.DataAtom == atom.Div {
+				divDepth--
+			} else if tok.DataAtom == atom.Center {
+				centerDepth--
+			}
+		}
+		lastStart, lastEnd = tokStart, tokEnd
+		lastKind, lastAtom = tt, tok.DataAtom
+	}
+	if leadEnd > 0 && leadEnd < len(trimmed) {
+		unbalanced := (leadAtom == atom.Div && divDepth > 0) || (leadAtom == atom.Center && centerDepth > 0)
+		if unbalanced {
+			leadTag := strings.TrimSpace(trimmed[:leadEnd])
+			rest := strings.TrimSpace(trimmed[leadEnd:])
+			if rest != "" {
+				if inner, ok := tryImportHTMLBlocks(rest, baseIndent, explicitLeft); ok && len(inner) > 0 {
+					openBlock := document.NewBlock("raw", leadTag)
+					openBlock.Indent = baseIndent
+					return append([]*document.Block{openBlock}, inner...), true
+				}
+			}
+		}
+	}
+	if lastStart > 0 && lastEnd == len(trimmed) && lastKind == xhtml.EndTagToken {
+		unbalancedClose := (lastAtom == atom.Div && divDepth < 0) || (lastAtom == atom.Center && centerDepth < 0)
+		if unbalancedClose {
+			head := strings.TrimSpace(trimmed[:lastStart])
+			trailTag := strings.TrimSpace(trimmed[lastStart:])
+			if head != "" {
+				if inner, ok := tryImportHTMLBlocks(head, baseIndent, explicitLeft); ok && len(inner) > 0 {
+					closeBlock := document.NewBlock("raw", trailTag)
+					closeBlock.Indent = baseIndent
+					return append(inner, closeBlock), true
+				}
+			}
+		}
+	}
+	return nil, false
 }
 
 func imgNodeToBlock(img *xhtml.Node, align string) (*document.Block, bool) {
@@ -4265,17 +4461,21 @@ func isHTMLCommentBlock(s string) bool {
 	return found
 }
 
+func isHTMLBlockElement(a atom.Atom) bool {
+	switch a {
+	case atom.Div, atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6,
+		atom.Ul, atom.Ol, atom.Blockquote, atom.Pre, atom.Table, atom.Hr, atom.Details, atom.Center:
+		return true
+	}
+	return false
+}
+
 func hasBlockElementChild(n *xhtml.Node) bool {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type != xhtml.ElementNode {
 			continue
 		}
-		switch c.DataAtom {
-		case atom.Div, atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6,
-			atom.Ul, atom.Ol, atom.Blockquote, atom.Pre, atom.Table, atom.Hr, atom.Details, atom.Center:
-			return true
-		}
-		if hasBlockElementChild(c) {
+		if isHTMLBlockElement(c.DataAtom) || hasBlockElementChild(c) {
 			return true
 		}
 	}

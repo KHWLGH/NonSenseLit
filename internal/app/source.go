@@ -268,7 +268,11 @@ func (a *App) sourceView(d *document, th *ui.Theme) {
 			}
 			drawPreviewPane := func() {
 				preview := ui.Column().Key("source-live-preview").Style(
-					s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(pal.paper),
+					s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+					s.Background(func() s.Color { a.watchModel(); return a.palette().paper }),
+					themeColorTransition,
+					pageFadeTransition,
+					s.Enter(s.Opacity(0)),
 				)
 				preview.Children(func() {
 					if d.ed != nil {
@@ -308,7 +312,9 @@ func (a *App) sourceEditorPane(d *document, pal zinePalette, pg editor.Page) {
 	lineH := fontSize * 1.65
 
 	scroll := ui.ScrollView().Key("source-scroll").Style(
-		s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(pal.paper),
+		s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().paper }),
+		themeColorTransition,
 	)
 	scroll.TrackScroll(d.sourceScroll.Track())
 
@@ -368,7 +374,8 @@ func (a *App) sourceEditorPane(d *document, pal zinePalette, pg editor.Page) {
 					s.Font("monospace"),
 					s.FontSize(fontSize),
 					s.FixedLineHeight(lineH),
-					s.TextColor(pal.text),
+					s.TextColor(func() s.Color { a.watchModel(); return a.palette().text }),
+					themeColorTransition,
 				)
 				ta.Placeholder(i18n.T("在此输入 Markdown 源码…"))
 				ta.TextRanges(func() []ui.TextRange {

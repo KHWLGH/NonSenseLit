@@ -37,6 +37,7 @@ type flowEdge struct {
 	style      EdgeKind
 	startM     MarkerKind
 	endM       MarkerKind
+	hidden     bool
 	reversed   bool
 	labelW     float32
 	labelH     float32
@@ -176,6 +177,7 @@ func layoutFlowchart(lines []string, measure MeasureFunc) (Diagram, error) {
 							style:      op.style,
 							startM:     op.startM,
 							endM:       op.endM,
+							hidden:     op.hidden,
 							labelDummy: -1,
 						})
 					}
@@ -927,6 +929,9 @@ func layoutFlowchart(lines []string, measure MeasureFunc) (Diagram, error) {
 
 	pairCount := map[[2]int]int{}
 	for _, e := range edges {
+		if e.hidden {
+			continue
+		}
 		a, b := min(e.from, e.to), max(e.from, e.to)
 		pairCount[[2]int{a, b}]++
 	}
@@ -936,6 +941,9 @@ func layoutFlowchart(lines []string, measure MeasureFunc) (Diagram, error) {
 	backMinCount, backMaxCount := 0, 0
 	selfSeen := map[int]int{}
 	for ei, e := range edges {
+		if e.hidden {
+			continue
+		}
 		u, v := nodes[e.from], nodes[e.to]
 		key := [2]int{min(e.from, e.to), max(e.from, e.to)}
 		pIdx := pairSeen[key]
@@ -1607,6 +1615,7 @@ type flowLinkOp struct {
 	startM MarkerKind
 	endM   MarkerKind
 	label  string
+	hidden bool
 }
 
 func splitFlowChain(line string) ([]string, []flowLinkOp) {
@@ -1667,29 +1676,36 @@ var flowEdgePrefixes = []struct {
 	style  EdgeKind
 	startM MarkerKind
 	endM   MarkerKind
+	hidden bool
 }{
-	{"<-.->", EdgeDashed, MarkerArrow, MarkerArrow},
-	{"<-->", EdgeSolid, MarkerArrow, MarkerArrow},
-	{"<==>", EdgeThick, MarkerArrow, MarkerArrow},
-	{"-.->", EdgeDashed, MarkerNone, MarkerArrow},
-	{"-.-", EdgeDashed, MarkerNone, MarkerNone},
-	{"o--o", EdgeSolid, MarkerCircle, MarkerCircle},
-	{"x--x", EdgeSolid, MarkerCross, MarkerCross},
-	{"==>", EdgeThick, MarkerNone, MarkerArrow},
-	{"===", EdgeThick, MarkerNone, MarkerNone},
-	{"-->", EdgeSolid, MarkerNone, MarkerArrow},
-	{"---", EdgeSolid, MarkerNone, MarkerNone},
-	{"--o", EdgeSolid, MarkerNone, MarkerCircle},
-	{"--x", EdgeSolid, MarkerNone, MarkerCross},
+	{"<-.->", EdgeDashed, MarkerArrow, MarkerArrow, false},
+	{"<-->", EdgeSolid, MarkerArrow, MarkerArrow, false},
+	{"<==>", EdgeThick, MarkerArrow, MarkerArrow, false},
+	{"-.->", EdgeDashed, MarkerNone, MarkerArrow, false},
+	{"-.-", EdgeDashed, MarkerNone, MarkerNone, false},
+	{"o--o", EdgeSolid, MarkerCircle, MarkerCircle, false},
+	{"x--x", EdgeSolid, MarkerCross, MarkerCross, false},
+	{"==>", EdgeThick, MarkerNone, MarkerArrow, false},
+	{"===", EdgeThick, MarkerNone, MarkerNone, false},
+	{"-->", EdgeSolid, MarkerNone, MarkerArrow, false},
+	{"---", EdgeSolid, MarkerNone, MarkerNone, false},
+	{"--o", EdgeSolid, MarkerNone, MarkerCircle, false},
+	{"--x", EdgeSolid, MarkerNone, MarkerCross, false},
+	{"~~~", EdgeSolid, MarkerNone, MarkerNone, true},
 }
 
 func matchFlowEdge(s string) (flowLinkOp, int, bool) {
 	// 1. Check standard arrow operators first (optionally followed by |label|)
-	// so tokens like "--x", "---", "-->", "-.-" aren't misread as inline labels.
+	// so tokens like "--x", "---", "-->", "-.-", "~~~" aren't misread as inline labels.
 	for _, p := range flowEdgePrefixes {
 		if strings.HasPrefix(s, p.tok) {
-			op := flowLinkOp{style: p.style, startM: p.startM, endM: p.endM}
+			op := flowLinkOp{style: p.style, startM: p.startM, endM: p.endM, hidden: p.hidden}
 			consumed := len(p.tok)
+			if p.hidden {
+				for consumed < len(s) && s[consumed] == '~' {
+					consumed++
+				}
+			}
 			rest := strings.TrimLeft(s[consumed:], " \t")
 			if strings.HasPrefix(rest, "|") {
 				if end := strings.IndexByte(rest[1:], '|'); end >= 0 {

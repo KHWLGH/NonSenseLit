@@ -77,7 +77,7 @@ func (a *App) followLink(raw string) {
 		return
 	}
 
-	// Project-relative Markdown link: ./other.md or ../dir/other.md#heading
+	// Relative Markdown link within or adjacent to the active document's folder.
 	if a.projectRoot != "" && a.doc != nil && a.doc.rel != "" {
 		targetRel, full, err := vault.ResolveRelative(a.projectRoot, a.doc.rel, pathPart)
 		if err == nil {
@@ -99,6 +99,21 @@ func (a *App) followLink(raw string) {
 				return
 			}
 		}
+		// Fallback when navigating upward (e.g. "../README.md") outside the initial directory:
+		docPath := a.docDiskPath(a.doc)
+		if docPath != "" {
+			candidate := filepath.Clean(filepath.Join(filepath.Dir(docPath), filepath.FromSlash(pathPart)))
+			if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+				if vault.IsMarkdown(candidate) {
+					if err := a.openDocumentFile(candidate); err == nil && hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
+						a.doc.ed.JumpToAnchor(anchor)
+					}
+					return
+				}
+				a.revealPath(candidate)
+				return
+			}
+		}
 		a.notify("找不到目标文件：%s", pathPart)
 		return
 	}
@@ -109,7 +124,7 @@ func (a *App) followLink(raw string) {
 		candidate := filepath.Clean(filepath.Join(baseDir, filepath.FromSlash(pathPart)))
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			if vault.IsMarkdown(candidate) {
-				if err := a.openStandaloneFile(candidate); err == nil && hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
+				if err := a.openDocumentFile(candidate); err == nil && hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
 					a.doc.ed.JumpToAnchor(anchor)
 				}
 				return
@@ -275,9 +290,52 @@ func scoreOutlineItems(items []editor.OutlineItem, filePrefix, query string, lim
 	return res
 }
 
+// isBroadUserDir reports whether dir is a top-level user folder (Home, Desktop,
+// Downloads, Documents, or a filesystem root) where recursive walking would
+// crawl unrelated projects; for such folders we only list direct sibling files.
+func isBroadUserDir(dir string) bool {
+	clean := filepath.Clean(dir)
+	if filepath.Dir(clean) == clean {
+		return true
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false
+	}
+	home = filepath.Clean(home)
+	for _, cand := range []string{
+		home,
+		filepath.Join(home, "Desktop"),
+		filepath.Join(home, "Downloads"),
+		filepath.Join(home, "Documents"),
+	} {
+		if strings.EqualFold(clean, filepath.Clean(cand)) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) projectMarkdownList() []string {
 	if a.projectRoot == "" {
 		return nil
+	}
+	if isBroadUserDir(a.projectRoot) {
+		entries, err := os.ReadDir(a.projectRoot)
+		if err != nil {
+			return nil
+		}
+		var out []string
+		for _, e := range entries {
+			if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			if vault.IsMarkdown(e.Name()) {
+				out = append(out, e.Name())
+			}
+		}
+		sort.Strings(out)
+		return out
 	}
 	list, err := vault.List(a.projectRoot)
 	if err != nil {

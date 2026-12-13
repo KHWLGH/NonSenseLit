@@ -16,9 +16,12 @@ type imageResize struct {
 	width float32
 }
 
-func (e *Editor) imageHandles(id string, hovered *ui.Signal[string]) {
+func (e *Editor) imageHandles(id string, hovered *ui.Signal[string], layoutUpdate *ui.Signal[uint64]) {
 	current := func() *row {
 		e.mount.revision.Get()
+		if layoutUpdate != nil {
+			layoutUpdate.Get()
+		}
 		if i, ok := e.rowIDs[id]; ok {
 			return e.indexedRow(i)
 		}
@@ -26,7 +29,19 @@ func (e *Editor) imageHandles(id string, hovered *ui.Signal[string]) {
 	}
 	for _, side := range []int{-1, 1} {
 		h := ui.Box().Key(fmt.Sprintf("resize-image:%s:%d", id, side)).
-			Style(s.Position(s.Absolute), s.Cursor(s.CursorResizeEW), s.Radius(5), s.Background(e.page.Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Accent), s.Width(10), s.Height(36), s.FocusVisible(s.BorderWidth(2))).
+			Style(
+				s.Position(s.Absolute),
+				s.Cursor(s.CursorResizeEW),
+				s.Radius(5),
+				s.Background(e.page.Popover),
+				s.BorderWidth(1),
+				s.BorderColor(e.page.TableLine),
+				s.Width(8),
+				s.Height(32),
+				s.Hover(s.BorderColor(s.Palette.Accent), s.Background(e.page.Popover)),
+				s.FocusVisible(s.BorderWidth(2), s.BorderColor(s.Palette.Accent)),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Colors: true}),
+			).
 			Focusable().Role(ui.RoleSlider).Label(i18n.T("调整图片宽度"))
 		handleHover := hoverSignal(h)
 		ui.Effect(func() {
@@ -36,11 +51,11 @@ func (e *Editor) imageHandles(id string, hovered *ui.Signal[string]) {
 				return
 			}
 			rect := r.picture.bounds
-			x := rect.X - 5
+			x := rect.X - 4
 			if side > 0 {
 				x += rect.W
 			}
-			h.Style(s.Left(x), s.Top(rect.Y+rect.H/2-18))
+			h.Style(s.Left(x), s.Top(rect.Y+rect.H/2-16))
 			h.Value(fmt.Sprintf("%.0f", rect.W))
 			h.Hidden(!handleHover.Get() && !h.Focused() && hovered.Get() != id && e.imageResize.id != id && !e.hovered(rect, 12) && e.LeafAt(e.Caret).Block.ID != id)
 		})

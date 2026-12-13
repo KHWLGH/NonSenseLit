@@ -206,7 +206,7 @@ func (a *App) ReplaceInProject(query, replacement string, caseSensitive bool) (f
 				}
 			}
 			a.refreshSearchSync()
-			a.notify("已撤销项目批量替换")
+			a.notify(tr("已撤销批量替换", "Undid batch replace"))
 		})
 	}
 	return filesChanged, totalReplacements, err
@@ -258,7 +258,7 @@ func (a *App) searchModalView() {
 				iconView(iconSearch, 15, pal.textSubtle)
 				inp := uimenu.BoundTextInput(a.searchQuery)
 				inp.Key("project-search-input")
-				inp.Placeholder(tr("在项目中搜索…", "Search in project…"))
+				inp.Placeholder(tr("在当前目录文档中搜索…", "Search in folder documents…"))
 				inp.Style(
 					s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(4, 10),
 					s.FontSize(13), s.Radius(6),

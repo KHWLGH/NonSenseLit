@@ -190,7 +190,7 @@ func (r ImageResource) IntrinsicSize() (float32, float32) {
 
 func runsReferenceImage(runs []document.Run, src string) bool {
 	for _, r := range runs {
-		if r.IsImage() && (src == "" || r.Image.URL == src) {
+		if r.IsImage() && (src == "" || r.Image.URL == src || r.Image.DarkURL == src) {
 			return true
 		}
 	}
@@ -586,16 +586,46 @@ func (e *Editor) imagePreloadOverscan() float32 {
 	return max(float32(1200), vp)
 }
 
-func (e *Editor) layoutImageResource(src string, y float32, o Options) ImageResource {
+func (e *Editor) mergeDarkImageResource(res ImageResource, darkURL string, o Options) ImageResource {
+	if darkURL == "" || res.Deferred {
+		return res
+	}
+	darkRes := e.imageResource(darkURL, o)
+	if darkRes.Bitmap != nil {
+		res.BitmapDark = darkRes.Bitmap
+	}
+	if darkRes.SVG != nil && darkRes.HasValidSVG() {
+		res.SVGDark = darkRes.SVG
+	}
+	return res
+}
+
+func (e *Editor) imageResourceWithDark(src, darkURL string, o Options) ImageResource {
+	res := e.imageResource(src, o)
+	if darkURL != "" && darkURL != src {
+		res = e.mergeDarkImageResource(res, darkURL, o)
+	}
+	return res
+}
+
+func (e *Editor) probeImageResourceWithDark(src, darkURL string, o Options) ImageResource {
+	res := e.probeImageResource(src, o)
+	if darkURL != "" && darkURL != src && !res.Deferred {
+		res = e.mergeDarkImageResource(res, darkURL, o)
+	}
+	return res
+}
+
+func (e *Editor) layoutImageResource(src, darkURL string, y float32, o Options) ImageResource {
 	if e.printing || o.ProbeImage == nil {
-		return e.imageResource(src, o)
+		return e.imageResourceWithDark(src, darkURL, o)
 	}
 	vp := max(e.viewport, 900)
 	overscan := e.imagePreloadOverscan()
 	if y <= e.Scroll.Y()+vp+overscan && y+vp >= e.Scroll.Y()-overscan {
-		return e.imageResource(src, o)
+		return e.imageResourceWithDark(src, darkURL, o)
 	}
-	return e.probeImageResource(src, o)
+	return e.probeImageResourceWithDark(src, darkURL, o)
 }
 
 // syncViewportImages reports when a deferred image has changed its appearance.
@@ -621,7 +651,7 @@ func (e *Editor) syncViewportImages(o Options) bool {
 		r := &e.rows[i]
 		if f := r.picture; f != nil && f.resource.Deferred {
 			oldW, oldH := f.resource.IntrinsicSize()
-			res := e.imageResource(r.leaf.Block.URL, o)
+			res := e.imageResourceWithDark(r.leaf.Block.URL, r.leaf.Block.DarkURL, o)
 			f.resource = res
 			changed = changed || !res.Deferred
 			newW, newH := res.IntrinsicSize()
@@ -636,7 +666,7 @@ func (e *Editor) syncViewportImages(o Options) bool {
 					continue
 				}
 				oldW, oldH := obj.imageRes.IntrinsicSize()
-				res := e.imageResource(obj.image.URL, o)
+				res := e.imageResourceWithDark(obj.image.URL, obj.image.DarkURL, o)
 				obj.imageRes = res
 				changed = changed || !res.Deferred
 				newW, newH := res.IntrinsicSize()
@@ -665,11 +695,17 @@ func (e *Editor) syncViewportImages(o Options) bool {
 			r := &e.rows[i]
 			if r.picture != nil {
 				keep[r.leaf.Block.URL] = true
+				if r.leaf.Block.DarkURL != "" {
+					keep[r.leaf.Block.DarkURL] = true
+				}
 			}
 			if r.layout != nil {
 				for j := range r.layout.objects {
 					if obj := &r.layout.objects[j]; obj.hasImage {
 						keep[obj.image.URL] = true
+						if obj.image.DarkURL != "" {
+							keep[obj.image.DarkURL] = true
+						}
 					}
 				}
 			}
@@ -682,16 +718,18 @@ func (e *Editor) syncViewportImages(o Options) bool {
 			}
 			for i := range e.rows {
 				r := &e.rows[i]
-				if f := r.picture; f != nil && evictSet[r.leaf.Block.URL] {
+				if f := r.picture; f != nil && (evictSet[r.leaf.Block.URL] || (r.leaf.Block.DarkURL != "" && evictSet[r.leaf.Block.DarkURL])) {
 					f.resource.Bitmap = nil
+					f.resource.BitmapDark = nil
 					f.resource.Frames = nil
 					f.resource.Delays = nil
 					f.resource.Deferred = true
 				}
 				if l := r.layout; l != nil {
 					for j := range l.objects {
-						if obj := &l.objects[j]; obj.hasImage && evictSet[obj.image.URL] {
+						if obj := &l.objects[j]; obj.hasImage && (evictSet[obj.image.URL] || (obj.image.DarkURL != "" && evictSet[obj.image.DarkURL])) {
 							obj.imageRes.Bitmap = nil
+							obj.imageRes.BitmapDark = nil
 							obj.imageRes.Frames = nil
 							obj.imageRes.Delays = nil
 							obj.imageRes.Deferred = true
@@ -706,7 +744,7 @@ func (e *Editor) syncViewportImages(o Options) bool {
 
 func (e *Editor) layoutImage(r *row, o Options) float32 {
 	b := r.leaf.Block
-	f := &imageFigure{resource: e.layoutImageResource(b.URL, r.rect.Y, o), name: imageName(b.URL)}
+	f := &imageFigure{resource: e.layoutImageResource(b.URL, b.DarkURL, r.rect.Y, o), name: imageName(b.URL)}
 	r.picture = f
 	e.hasLayoutImages = true
 	x, y, w := r.rect.X, r.rect.Y+16, r.rect.W
@@ -1020,7 +1058,7 @@ func (e *Editor) paintFileDropPreview(p *ui.Painter, bounds ui.Rect, t *ui.Theme
 	})
 }
 
-func (e *Editor) imageControls(options *Options) {
+func (e *Editor) imageControls(options *Options, layoutUpdate *ui.Signal[uint64]) {
 	pictureHoverID := ui.NewSignal("")
 	type pictureRow struct {
 		id                string
@@ -1035,6 +1073,9 @@ func (e *Editor) imageControls(options *Options) {
 	})
 	rows := func() []pictureRow {
 		e.mount.revision.Get()
+		if layoutUpdate != nil {
+			layoutUpdate.Get()
+		}
 		if e.printing || e.dragActive || !e.hasLayoutImages {
 			return nil
 		}
@@ -1062,11 +1103,28 @@ func (e *Editor) imageControls(options *Options) {
 		f := row.picture
 		id, src := row.leaf.Block.ID, row.leaf.Block.URL
 		key := "image:" + id
+		liveBounds := func() (ui.Rect, bool) {
+			e.mount.revision.Get()
+			if layoutUpdate != nil {
+				layoutUpdate.Get()
+			}
+			if idx, ok := e.rowIDs[id]; ok {
+				if rr := e.indexedRow(idx); rr != nil && rr.picture != nil {
+					return rr.picture.bounds, true
+				}
+			}
+			return ui.Rect{}, false
+		}
 
 		if !f.resource.HasVisual() {
 			r := f.bounds
 			status := ui.Box().Key(key+":status").Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y)).Style(style.Width(r.W), style.Height(r.H)).
 				Role(ui.RoleImage).Label(i18n.T("无法显示图片：") + f.name + "。" + row.leaf.Block.Text() + "。" + f.resource.Problem.text()).Tooltip(src)
+			ui.Effect(func() {
+				if lr, ok := liveBounds(); ok {
+					status.Style(style.Left(lr.X), style.Top(lr.Y), style.Width(lr.W), style.Height(lr.H))
+				}
+			})
 			status.OnHover(func(in bool) {
 				if in {
 					e.hoverID = row.leaf.Owner
@@ -1141,6 +1199,11 @@ func (e *Editor) imageControls(options *Options) {
 		r := f.bounds
 		picture := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Cursor(style.CursorPointer)).Style(style.Width(r.W), style.Height(r.H)).
 			Focusable().Role(ui.RoleButton).Label(i18n.T("查看图片：") + f.name).Tooltip(row.leaf.Block.Text())
+		ui.Effect(func() {
+			if lr, ok := liveBounds(); ok {
+				picture.Style(style.Left(lr.X), style.Top(lr.Y), style.Width(lr.W), style.Height(lr.H))
+			}
+		})
 		pictureHover := hoverSignal(picture)
 		ui.Effect(func() {
 			if pictureHover.Get() {
@@ -1382,8 +1445,20 @@ func (e *Editor) imageControls(options *Options) {
 		if r.W >= 100 && r.H >= 56 {
 			button := e.imageButton(key+":"+"zoom", i18n.T("放大查看"), ui.Rect{X: r.X + r.W - 82, Y: r.Y + 8, W: 74, H: 28})
 			buttonHover := hoverSignal(button)
-			button.Style(style.Background(e.page.Popover)).Hidden(func() bool {
-				return !pictureHover.Get() && !buttonHover.Get() && !picture.Focused() && !e.hovered(r, 0) && !button.FocusWithin()
+			button.Style(
+				style.Background(e.page.Popover),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Colors: true}),
+			).Hidden(func() bool {
+				cur, ok := liveBounds()
+				if !ok {
+					cur = r
+				}
+				return !pictureHover.Get() && !buttonHover.Get() && !picture.Focused() && !e.hovered(cur, 0) && !button.FocusWithin()
+			})
+			ui.Effect(func() {
+				if lr, ok := liveBounds(); ok {
+					button.Style(style.Left(lr.X+lr.W-82), style.Top(lr.Y+8))
+				}
 			})
 			button.OnClick(func() {
 				open()
@@ -1398,6 +1473,12 @@ func (e *Editor) imageControls(options *Options) {
 			bw := min(r.W-16, max(float32(96), tw+28))
 			btn := e.imageButton(key+":"+"expand", toggleLabel, ui.Rect{X: r.X + (r.W-bw)/2, Y: r.Y + r.H - 36, W: bw, H: 28})
 			btn.Style(style.Background(e.page.Popover.Alpha(0.92)))
+			ui.Effect(func() {
+				if lr, ok := liveBounds(); ok {
+					curW := min(lr.W-16, max(float32(96), tw+28))
+					btn.Style(style.Left(lr.X+(lr.W-curW)/2), style.Top(lr.Y+lr.H-36), style.Width(curW))
+				}
+			})
 			btn.OnClick(func() {
 				e.ToggleImageExpand(id)
 			})
@@ -1413,7 +1494,7 @@ func (e *Editor) imageControls(options *Options) {
 			}
 		}
 		return ids
-	}, func(id string) string { return id }, func(id string) { e.imageHandles(id, pictureHoverID) })
+	}, func(id string) string { return id }, func(id string) { e.imageHandles(id, pictureHoverID, layoutUpdate) })
 
 }
 

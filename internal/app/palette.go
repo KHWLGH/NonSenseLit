@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/KHWLGH/NonSenseLit/internal/fuzzy"
 	"github.com/KHWLGH/NonSenseLit/internal/i18n"
@@ -13,6 +14,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+type paletteSelPillMatch struct{}
 
 type paletteItem struct {
 	id       string
@@ -40,18 +43,18 @@ func (a *App) openPalette(commandsOnly bool) {
 func (a *App) paletteCommandsList() []paletteItem {
 	return []paletteItem{
 		{id: "new-doc", label: i18n.T("新建文档"), shortcut: a.keyLabel("new-doc"), icon: iconFilePlus, isCmd: true, run: a.newDocAction},
-		{id: "open-folder", label: i18n.T("打开项目文件夹…"), shortcut: a.keyLabel("open-folder"), icon: iconFolderOpen, isCmd: true, run: a.openFolderDialog},
-		{id: "open-file", label: i18n.T("打开单个文件…"), shortcut: a.keyLabel("open-file"), icon: iconFile, isCmd: true, run: a.openFileDialog},
+		{id: "open-file", label: tr("打开文档…", "Open Document…"), shortcut: a.keyLabel("open-file"), icon: iconFile, isCmd: true, run: a.openFileDialog},
 		{id: "save", label: i18n.T("保存文档"), shortcut: a.keyLabel("save"), icon: iconCheck, isCmd: true, run: a.saveAction},
 		{id: "source", label: i18n.T("切换源码模式"), shortcut: a.keyLabel("source"), icon: iconCode, isCmd: true, run: a.toggleSourceMode},
 		{id: "source-split", label: i18n.T("切换分屏实时预览"), icon: iconColumns2, isCmd: true, run: a.toggleSourceSplit},
 		{id: "sidebar", label: i18n.T("收起/展开大纲侧边栏"), shortcut: a.keyLabel("sidebar"), icon: iconSidebar, isCmd: true, run: a.toggleSidebar},
 		{id: "rename-doc", label: tr("重命名当前文档…", "Rename Current Note…"), icon: iconPencil, isCmd: true, run: a.openRenameModal},
-		{id: "project-search", label: i18n.T("项目内搜索和替换"), shortcut: a.keyLabel("project-search"), icon: iconSearch, isCmd: true, run: a.openProjectSearch},
+		{id: "project-search", label: tr("同目录搜索和替换", "Search & Replace in Folder"), shortcut: a.keyLabel("project-search"), icon: iconSearch, isCmd: true, run: a.openProjectSearch},
 		{id: "focus", label: i18n.T("切换专注模式"), shortcut: a.keyLabel("focus"), icon: iconMaximize2, isCmd: true, run: a.toggleFocusMode},
 		{id: "typewriter", label: i18n.T("切换打字机模式"), shortcut: a.keyLabel("typewriter"), icon: iconType, isCmd: true, run: a.toggleTypewriter},
 		{id: "status-bar", label: i18n.T("显示/隐藏状态栏"), shortcut: a.keyLabel("status-bar"), icon: iconMinimize, isCmd: true, run: a.toggleStatusBar},
 		{id: "full-width", label: i18n.T("切换全宽页面"), shortcut: a.keyLabel("full-width"), icon: iconUnfoldHorizontal, isCmd: true, run: a.toggleFullWidth},
+		{id: "toggle-dark", label: tr("切换深色 / 浅色模式", "Toggle Light / Dark Mode"), icon: iconMoon, isCmd: true, run: a.toggleLightDark},
 		{id: "theme-bungaku", label: i18n.T("主题：Bungaku（暖纸墨韵）"), icon: iconPalette, isCmd: true, run: func() { a.setTheme(prefs.ThemeBungaku) }},
 		{id: "theme-midnight", label: i18n.T("主题：Midnight（深夜墨黑）"), icon: iconMoon, isCmd: true, run: func() { a.setTheme(prefs.ThemeMidnight) }},
 		{id: "theme-sepia", label: i18n.T("主题：Sepia（复古宣纸）"), icon: iconPalette, isCmd: true, run: func() { a.setTheme(prefs.ThemeSepia) }},
@@ -60,6 +63,7 @@ func (a *App) paletteCommandsList() []paletteItem {
 		{id: "export-html", label: i18n.T("导出为 HTML…"), icon: iconDownload, isCmd: true, run: a.exportHTMLDialog},
 		{id: "export-docx", label: i18n.T("导出为 Word (.docx)…"), icon: iconFileType, isCmd: true, run: a.exportDOCXDialog},
 		{id: "settings", label: i18n.T("打开设置"), shortcut: a.keyLabel("settings"), icon: iconSettings, isCmd: true, run: func() { a.openSettings(0) }},
+		{id: "about", label: tr("关于 NonSenseLit", "About NonSenseLit"), icon: iconInfo, isCmd: true, run: a.openAbout},
 	}
 }
 
@@ -261,15 +265,10 @@ func (a *App) paletteModalView() {
 					idx := i
 					item := it
 					sel := idx == a.paletteSel
-					bg := s.Color{}
 					fg := curPal.text
-					if sel {
-						bg = curPal.accentSoft
-					}
 					row := ui.Row().Key("palette-item-"+item.id).Style(
 						s.Width(s.Fill), s.Height(34), s.PaddingX(10),
 						s.Radius(6), s.Align(s.Center), s.Gap(8),
-						s.Background(bg),
 						s.Cursor(s.CursorPointer),
 						s.Hover(s.Background(curPal.surfaceHover)),
 						controlTransition,
@@ -281,6 +280,19 @@ func (a *App) paletteModalView() {
 						}
 					})
 					row.Children(func() {
+						if sel {
+							ui.Box().Key("palette-sel-pill").Style(
+								s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+								s.Radius(6), s.Background(curPal.accentSoft),
+								ui.Animate(&ui.Transition{
+									Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut},
+									Position:  true,
+									Size:      true,
+									Colors:    true,
+									Match:     paletteSelPillMatch{},
+								}),
+							).PassThrough(true)
+						}
 						icColor := curPal.textSubtle
 						if sel {
 							icColor = curPal.accent

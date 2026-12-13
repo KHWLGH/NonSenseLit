@@ -473,6 +473,10 @@ func (a *App) saveAsPath(dst string) error {
 		a.startWatcher()
 	}
 	d.markSaved(data, info)
+	if a.prefs != nil {
+		a.prefs.LastFile = abs
+		a.prefs.AddRecentFile(abs)
+	}
 	a.persistSession()
 	a.modelChanged()
 	return nil

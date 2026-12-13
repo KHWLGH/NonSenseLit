@@ -789,6 +789,9 @@ func (a *App) setTheme(id string) {
 	if !prefs.IsValidTheme(id) || a.prefs == nil {
 		return
 	}
+	if !prefs.IsDarkTheme(id) {
+		a.prefs.LastLightTheme = id
+	}
 	if a.prefs.EffectiveTheme() == id && a.prefs.Theme == id {
 		return
 	}
@@ -797,15 +800,19 @@ func (a *App) setTheme(id string) {
 	a.savePrefs()
 }
 
-func (a *App) cycleTheme() {
-	cur := a.activeThemeID()
-	for i, spec := range themeSpecs {
-		if spec.id == cur {
-			a.setTheme(themeSpecs[(i+1)%len(themeSpecs)].id)
-			return
-		}
+// toggleLightDark switches cleanly between Midnight (dark) and the user's
+// preferred light paper theme (Bungaku, Sepia, or Mono).
+func (a *App) toggleLightDark() {
+	if a.prefs == nil {
+		return
 	}
-	a.setTheme(prefs.ThemeBungaku)
+	cur := a.activeThemeID()
+	if prefs.IsDarkTheme(cur) {
+		a.setTheme(a.prefs.EffectiveLightTheme())
+		return
+	}
+	a.prefs.LastLightTheme = cur
+	a.setTheme(prefs.ThemeMidnight)
 }
 
 func searchMarkColor(pal zinePalette) style.Color {

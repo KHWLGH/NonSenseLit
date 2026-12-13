@@ -16,6 +16,20 @@ import (
 type settingsTabPillMatch struct{}
 type segmentPillMatch struct{ key string }
 
+var (
+	tabBodyTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 145 * time.Millisecond, Ease: ui.EaseOut},
+		Opacity:   true,
+		Pose:      true,
+	})
+	conditionalRowTransition = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 110 * time.Millisecond,
+		Height:       true,
+		Opacity:      true,
+	})
+)
+
 func (a *App) openSettings(tab int) {
 	if tab < 0 || tab > 3 {
 		tab = 0
@@ -71,7 +85,7 @@ func (a *App) settingsModalView() {
 		nav := ui.Column().Key("settings-nav").Style(
 			s.Width(170), s.Height(s.Fill),
 			s.Background(func() s.Color { a.watchModel(); return a.palette().modalShellBg }),
-			s.Padding(18, 10, 14, 10), s.Gap(4),
+			s.Padding(18, 10, 12, 10), s.Gap(4),
 			themeColorTransition,
 		)
 		nav.Children(func() {
@@ -91,7 +105,7 @@ func (a *App) settingsModalView() {
 					{0, tr("通用", "General"), iconSettings},
 					{1, tr("外观与主题", "Appearance"), iconPalette},
 					{2, tr("图片管理", "Images"), iconImage},
-					{3, tr("快捷键与关于", "Shortcuts"), iconKeyboard},
+					{3, tr("快捷键", "Shortcuts"), iconKeyboard},
 				}
 				for _, t := range tabs {
 					tab := t
@@ -109,6 +123,7 @@ func (a *App) settingsModalView() {
 						s.Radius(6), s.Align(s.Center), s.Gap(8),
 						s.Cursor(s.CursorPointer),
 						s.Hover(s.Background(pal.surfaceHover)),
+						s.Pressed(s.Scale(0.98)),
 						controlTransition,
 					)
 					el.OnClick(func() {
@@ -136,9 +151,22 @@ func (a *App) settingsModalView() {
 				}
 
 				ui.Spacer()
-				ui.Text("NonSenseLit v"+Version).Style(
-					s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(pal.textSubtle), s.Padding(4, 10),
+				// Subtle clickable colophon entry to open the standalone About page.
+				aboutBtn := ui.Row().Key("settings-open-about").Style(
+					s.Width(s.Fill), s.Height(28), s.PaddingX(10),
+					s.Radius(6), s.Align(s.Center), s.Gap(6),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(pal.surfaceHover)),
+					s.Pressed(s.Scale(0.98)),
+					controlTransition,
 				)
+				aboutBtn.OnClick(a.openAbout)
+				aboutBtn.Children(func() {
+					iconView(iconInfo, 12.5, pal.textSubtle)
+					ui.Text("NonSenseLit v"+Version).Style(
+						s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textSubtle),
+					)
+				})
 			})
 		})
 
@@ -155,7 +183,7 @@ func (a *App) settingsModalView() {
 				ui.Dynamic(func() {
 					a.watchModel()
 					pal := a.palette()
-					titles := []string{tr("通用", "General"), tr("外观与主题", "Appearance"), tr("图片管理", "Images"), tr("快捷键与关于", "Shortcuts & About")}
+					titles := []string{tr("通用", "General"), tr("外观与主题", "Appearance"), tr("图片管理", "Images"), tr("快捷键", "Shortcuts")}
 					ui.Text(titles[a.settingsTab]).Style(
 						s.FontSize(14.5), s.FontWeight(650), s.LetterSpacing(0.2), s.TextColor(pal.text),
 					)
@@ -168,23 +196,126 @@ func (a *App) settingsModalView() {
 				s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(10, 24, 22, 24),
 			)
 			scroll.Children(func() {
-				ui.Dynamic(func() {
+				ui.DynamicOn(func() int {
 					a.watchModel()
-					curPal := a.palette()
-					col := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(14))
-					col.Children(func() {
-						switch a.settingsTab {
-						case 0:
-							a.settingsGeneralTab(curPal)
-						case 1:
-							a.settingsAppearanceTab(curPal)
-						case 2:
-							a.settingsImagesTab(curPal)
-						case 3:
-							a.settingsShortcutsAboutTab(curPal)
-						}
+					return a.settingsTab
+				}, func(tab int) {
+					body := ui.Column().Key(fmt.Sprintf("settings-tab-body-%d", tab)).Style(
+						s.Width(s.Fill), s.MinWidth(0), s.Gap(14),
+						tabBodyTransition,
+						s.Enter(s.Opacity(0), s.Y(4)),
+					)
+					body.Children(func() {
+						ui.Dynamic(func() {
+							a.watchModel()
+							curPal := a.palette()
+							switch tab {
+							case 0:
+								a.settingsGeneralTab(curPal)
+							case 1:
+								a.settingsAppearanceTab(curPal)
+							case 2:
+								a.settingsImagesTab(curPal)
+							case 3:
+								a.settingsShortcutsTab(curPal)
+							}
+						})
 					})
 				})
+			})
+		})
+	})
+}
+
+// aboutModalView renders the standalone editorial About colophon page.
+func (a *App) aboutModalView() {
+	card := ui.Column().Key("about-modal").Style(
+		s.Width(430), s.Radius(12),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().modalBg }),
+		s.BorderWidth(1), s.BorderColor(func() s.Color { a.watchModel(); return a.palette().hairline }),
+		s.Shadow(func() s.BoxShadow {
+			a.watchModel()
+			return s.BoxShadow{Y: 20, Blur: 48, Color: a.palette().shadow}
+		}),
+		s.Padding(26, 28, 24, 28), s.Gap(14),
+		modalCardTransition,
+		s.Enter(s.Opacity(0), s.Scale(0.97), s.Y(8)),
+		s.Exit(s.Opacity(0), s.Scale(0.98), s.Y(4)),
+	)
+	card.OnClick(func() {})
+	card.Children(func() {
+		ui.Dynamic(func() {
+			a.watchModel()
+			pal := a.palette()
+
+			// Top bar with subtle vermilion hanko emblem and close button.
+			top := ui.Row().Style(s.Width(s.Fill), s.Align(s.Start))
+			top.Children(func() {
+				emblem := ui.Column().Style(
+					s.Size(42), s.Radius(10), s.Background(pal.accent),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: pal.accent.Alpha(0.28)}),
+				)
+				emblem.Children(func() {
+					ui.Text("文").Style(s.FontSize(20), s.FontWeight(650), s.TextColor(pal.accentText))
+				})
+				ui.Spacer()
+				a.zineIconBtn("about-close", iconX, "", false, i18n.T("关闭"), a.closeModal)
+			})
+
+			// Title & version colophon.
+			titleGrp := ui.Column().Style(s.Gap(4), s.PaddingTop(2))
+			titleGrp.Children(func() {
+				titleRow := ui.Row().Style(s.Align(s.Center), s.Gap(8))
+				titleRow.Children(func() {
+					ui.Text("NonSenseLit").Style(
+						s.FontSize(19), s.FontWeight(650), s.LetterSpacing(0.3), s.TextColor(pal.text),
+					)
+					ui.Box().Style(
+						s.Padding(2, 7), s.Radius(4), s.Background(pal.surface),
+					).Children(func() {
+						ui.Text("v"+Version).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted))
+					})
+				})
+				ui.Text(tr("纯 Go 原生纸墨 Markdown 编辑器", "Pure-Go editorial Markdown editor")).Style(
+					s.FontSize(13), s.TextColor(pal.textMuted), s.LineHeight(1.5),
+				)
+			})
+
+			// Editorial inspiration quote.
+			quote := ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.PaddingY(4))
+			quote.Children(func() {
+				ui.Box().Style(s.Width(2), s.Height(s.Fill), s.Radius(1), s.Background(pal.accent.Alpha(0.55)))
+				ui.Text(tr("灵感源自 Eve《ナンセンス文学》，克制纸墨排印、零目录污染、专注文字本身。", "Inspired by Eve's Nonsense Bungaku — calm paper-ink typography, zero folder pollution, pure writing.")).Style(
+					s.FontSize(12), s.TextColor(pal.textMuted), s.LineHeight(1.55), s.Grow(1),
+				)
+			})
+
+			// Quiet metadata specs.
+			meta := ui.Column().Style(
+				s.Width(s.Fill), s.Padding(12, 14), s.Radius(8),
+				s.Background(pal.surface), s.Gap(6),
+			)
+			meta.Children(func() {
+				specRow := func(k, v string) {
+					r := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center))
+					r.Children(func() {
+						ui.Text(k).Style(s.FontSize(11.5), s.TextColor(pal.textSubtle), s.Grow(1))
+						ui.Text(v).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(pal.text))
+					})
+				}
+				specRow(tr("引擎", "Engine"), "Go · MyGo Native UI (CGO_ENABLED=0)")
+				specRow(tr("协议", "License"), "MIT License")
+				specRow(tr("致谢", "Credits"), "ArcMD · KaTeX (OFL) · Lucide · Textus")
+			})
+
+			// Footer actions.
+			foot := ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.PaddingTop(2))
+			foot.Children(func() {
+				a.zineSmallBtn("about-open-settings", tr("打开设置", "Settings"), false, func() {
+					a.openSettings(0)
+				})
+				a.zineSmallBtn("about-ok", tr("关闭", "Close"), true, a.closeModal)
 			})
 		})
 	})
@@ -221,6 +352,7 @@ func (a *App) settingsSegment(key string, options [][2]string, active string, pa
 			btn := ui.Row().Key(key+"-"+id).Style(
 				s.Height(24), s.PaddingX(9), s.Radius(5), s.Align(s.Center), s.Justify(s.Center),
 				s.Cursor(s.CursorPointer),
+				s.Pressed(s.Scale(0.97)),
 				controlTransition,
 			)
 			btn.OnClick(func() { onPick(id) })
@@ -253,8 +385,8 @@ func (a *App) settingsGeneralTab(pal zinePalette) {
 	a.settingsRow(i18n.T("界面语言"), "", pal, func() {
 		opts := [][2]string{
 			{"", i18n.T("跟随系统")},
-			{"zh-CN", "简体中文"},
-			{"zh-TW", "繁體中文"},
+			{"zh-Hans", "简体中文"},
+			{"zh-Hant", "繁體中文"},
 			{"en", "English"},
 		}
 		a.settingsSegment("set-lang", opts, p.Language, pal, func(v string) {
@@ -341,6 +473,7 @@ func (a *App) settingsAppearanceTab(pal zinePalette) {
 					Pose:      true,
 				}),
 				s.Hover(s.Y(-1.5)),
+				s.Pressed(s.Scale(0.98)),
 			)
 			card.OnClick(func() {
 				a.setTheme(sp.id)
@@ -459,7 +592,7 @@ func (a *App) settingsImagesTab(pal zinePalette) {
 	mode := p.EffectiveImageInsertMode()
 	a.settingsRow(
 		i18n.T("图片插入策略"),
-		tr("原位直接引用项目内图片；集中管理则复制到资源目录", "In-place links local files directly; Assets copies them into an assets folder"),
+		tr("原位直接引用同目录图片；集中管理则复制到资源目录", "In-place links nearby files directly; Assets copies them into an assets folder"),
 		pal,
 		func() {
 			opts := [][2]string{
@@ -474,33 +607,41 @@ func (a *App) settingsImagesTab(pal zinePalette) {
 	)
 
 	if mode == prefs.ImageInsertInPlace {
-		a.settingsRow(
-			i18n.T("项目外图片自动复制"),
-			tr("拖入项目目录之外的图片时复制到资源目录", "Copy images dragged from outside the project folder"),
-			pal,
-			func() {
-				a.zineSwitch("set-img-copy-ext", p.ImageCopyExternal, func() {
-					p.ImageCopyExternal = !p.ImageCopyExternal
-					a.savePrefs()
-				})
-			},
+		group := ui.Column().Key("img-inplace-options").Style(
+			s.Width(s.Fill), s.Gap(14), s.Overflow(s.Clip),
+			conditionalRowTransition,
+			s.Enter(s.Height(0), s.Opacity(0)),
+			s.Exit(s.Height(0), s.Opacity(0)),
 		)
+		group.Children(func() {
+			a.settingsRow(
+				tr("外部图片自动复制", "Copy External Images"),
+				tr("拖入当前文档目录之外的图片时复制到资源目录", "Copy images dragged from outside the document folder"),
+				pal,
+				func() {
+					a.zineSwitch("set-img-copy-ext", p.ImageCopyExternal, func() {
+						p.ImageCopyExternal = !p.ImageCopyExternal
+						a.savePrefs()
+					})
+				},
+			)
 
-		a.settingsRow(
-			i18n.T("剪贴板截图保存位置"),
-			"",
-			pal,
-			func() {
-				opts := [][2]string{
-					{prefs.ImageClipboardAssets, i18n.T("资源目录")},
-					{prefs.ImageClipboardSameDir, i18n.T("文档同级目录")},
-				}
-				a.settingsSegment("set-img-clip", opts, p.EffectiveImageClipboardFallback(), pal, func(v string) {
-					p.ImageClipboardFallback = v
-					a.savePrefs()
-				})
-			},
-		)
+			a.settingsRow(
+				i18n.T("剪贴板截图保存位置"),
+				"",
+				pal,
+				func() {
+					opts := [][2]string{
+						{prefs.ImageClipboardAssets, i18n.T("资源目录")},
+						{prefs.ImageClipboardSameDir, i18n.T("文档同级目录")},
+					}
+					a.settingsSegment("set-img-clip", opts, p.EffectiveImageClipboardFallback(), pal, func(v string) {
+						p.ImageClipboardFallback = v
+						a.savePrefs()
+					})
+				},
+			)
+		})
 	}
 
 	a.settingsRow(
@@ -521,10 +662,10 @@ func (a *App) settingsImagesTab(pal zinePalette) {
 	)
 }
 
-func (a *App) settingsShortcutsAboutTab(pal zinePalette) {
+func (a *App) settingsShortcutsTab(pal zinePalette) {
 	hdr := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.PaddingBottom(2))
 	hdr.Children(func() {
-		ui.Text(tr("快捷键", "Shortcuts")).Style(s.FontSize(12), s.FontWeight(600), s.LetterSpacing(0.4), s.TextColor(pal.textMuted))
+		ui.Text(tr("点击按键录制", "Click a keycap to rebind")).Style(s.FontSize(11.5), s.TextColor(pal.textSubtle))
 		ui.Spacer()
 		a.zineSmallBtn("keys-reset-all", tr("恢复默认", "Reset"), false, func() {
 			a.resetKeyBinding("")
@@ -561,6 +702,7 @@ func (a *App) settingsShortcutsAboutTab(pal zinePalette) {
 					s.Height(22), s.PaddingX(8), s.Radius(4), s.Align(s.Center), s.Justify(s.Center),
 					s.Background(btnBg),
 					s.Cursor(s.CursorPointer),
+					s.Pressed(s.Scale(0.96)),
 					controlTransition,
 				)
 				keyBtn.OnClick(func() {
@@ -576,21 +718,5 @@ func (a *App) settingsShortcutsAboutTab(pal zinePalette) {
 				})
 			})
 		}
-	})
-
-	// Quiet editorial colophon (no enclosing box border).
-	about := ui.Column().Style(
-		s.Width(s.Fill), s.Padding(18, 8, 6, 8), s.Gap(4),
-	)
-	about.Children(func() {
-		ui.Text("NonSenseLit v"+Version).Style(
-			s.FontSize(13), s.FontWeight(650), s.LetterSpacing(0.3), s.TextColor(pal.text),
-		)
-		ui.Text(tr("纯 Go 原生纸墨 Markdown 编辑器 · 灵感源自《ナンセンス文学》", "Pure-Go editorial Markdown editor · Inspired by Nonsense Bungaku")).Style(
-			s.FontSize(11.5), s.TextColor(pal.textMuted), s.LineHeight(1.5),
-		)
-		ui.Text("MIT License · NonSenseLit, ArcMD, MyGo, KaTeX (OFL), Lucide, Textus.").Style(
-			s.FontSize(10.5), s.TextColor(pal.textSubtle), s.LineHeight(1.45),
-		)
 	})
 }

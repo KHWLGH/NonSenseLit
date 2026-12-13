@@ -615,6 +615,40 @@ func parseInlineHTMLNodeSlice(nodes []*xhtml.Node, base document.Style, softBrea
 					walk(child, next)
 				}
 				appendRun("”", next)
+			case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
+				if !exactWhitespace {
+					if runsHaveNonSpaceContent(runs) && !runsEndWithBreak(runs, softBreak) {
+						appendRun(softBreak, style)
+					}
+					hStyle := next
+					hStyle.Bold = true
+					for child := c.FirstChild; child != nil; child = child.NextSibling {
+						walk(child, hStyle)
+					}
+					if hasFollowingNonWSNode(c) && !runsEndWithBreak(runs, softBreak) {
+						appendRun(softBreak, style)
+					}
+				} else {
+					for child := c.FirstChild; child != nil; child = child.NextSibling {
+						walk(child, next)
+					}
+				}
+			case atom.P, atom.Div:
+				if !exactWhitespace {
+					if runsHaveNonSpaceContent(runs) && !runsEndWithBreak(runs, softBreak) {
+						appendRun(softBreak, style)
+					}
+					for child := c.FirstChild; child != nil; child = child.NextSibling {
+						walk(child, next)
+					}
+					if hasFollowingNonWSNode(c) && !runsEndWithBreak(runs, softBreak) {
+						appendRun(softBreak, style)
+					}
+				} else {
+					for child := c.FirstChild; child != nil; child = child.NextSibling {
+						walk(child, next)
+					}
+				}
 			default:
 				for child := c.FirstChild; child != nil; child = child.NextSibling {
 					walk(child, next)
@@ -630,6 +664,32 @@ func parseInlineHTMLNodeSlice(nodes []*xhtml.Node, base document.Style, softBrea
 		return runs, comments
 	}
 	return trimInlineHTMLRuns(runs, comments, softBreak)
+}
+
+func runsHaveNonSpaceContent(runs []document.Run) bool {
+	for _, r := range runs {
+		if r.IsImage() || strings.TrimSpace(r.Text) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func runsEndWithBreak(runs []document.Run, softBreak string) bool {
+	if softBreak == "" || len(runs) == 0 {
+		return false
+	}
+	return strings.HasSuffix(runs[len(runs)-1].Text, softBreak)
+}
+
+func hasFollowingNonWSNode(c *xhtml.Node) bool {
+	for s := c.NextSibling; s != nil; s = s.NextSibling {
+		if s.Type == xhtml.TextNode && strings.TrimSpace(s.Data) == "" {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func collapseInlineHTMLSpace(s string, keepCodeSpaces bool) string {

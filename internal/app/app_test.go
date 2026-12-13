@@ -91,11 +91,16 @@ func TestAppProjectOpenAndZeroPollution(t *testing.T) {
 }
 
 func TestAppStandaloneSingleFileAndUntitled(t *testing.T) {
-	// 1. Standalone single .md file -> sidebar collapsed by default!
+	// 1. Opening a .md document directly attaches its parent directory silently
+	//    for sibling switching, relative links, and recent document history.
 	cfgDir := t.TempDir()
 	singleDir := t.TempDir()
 	singlePath := filepath.Join(singleDir, "solo.md")
-	if err := os.WriteFile(singlePath, []byte("# Solo Note\n\nJust one file.\n"), 0o644); err != nil {
+	siblingPath := filepath.Join(singleDir, "companion.md")
+	if err := os.WriteFile(singlePath, []byte("# Solo Note\n\nSee [Companion](companion.md).\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(siblingPath, []byte("# Companion\n\nSibling file.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	a, err := New(Config{ConfigDir: cfgDir, OpenPath: singlePath})
@@ -108,18 +113,28 @@ func TestAppStandaloneSingleFileAndUntitled(t *testing.T) {
 	tester := ui.NewTester(a.View, 1100, 720)
 	defer tester.Close()
 
-	if a.sidebarOpen {
-		t.Fatalf("standalone single .md should collapse sidebar by default")
+	if a.projectRoot != singleDir {
+		t.Fatalf("opening document should silently attach parent folder %q, got %q", singleDir, a.projectRoot)
 	}
-	if a.projectRoot != "" {
-		t.Fatalf("standalone single .md should not set projectRoot, got %q", a.projectRoot)
+	if len(a.projectDocs) != 2 {
+		t.Fatalf("expected sibling docs discovered in parent dir, got %v", a.projectDocs)
+	}
+	if a.prefs.LastFile != singlePath || len(a.prefs.RecentFiles) == 0 || a.prefs.RecentFiles[0] != singlePath {
+		t.Fatalf("expected LastFile/RecentFiles to record %q, got last=%q recent=%v", singlePath, a.prefs.LastFile, a.prefs.RecentFiles)
 	}
 	if !tester.HasText("solo") {
-		t.Fatalf("expected top bar to display standalone title 'solo'")
+		t.Fatalf("expected top bar to display document title 'solo'")
+	}
+	// Verify "Open Project Folder" UI remnants are removed from title switcher menu.
+	if err := tester.Click("solo"); err != nil {
+		t.Fatalf("click title pill: %v", err)
+	}
+	if tester.HasText("打开项目文件夹") || tester.HasText("Open Folder") || tester.HasText("关闭当前目录") {
+		t.Fatalf("legacy project-folder menu items should be removed; texts=%v", tester.Texts())
 	}
 	assertZeroProjectPollution(t, singleDir)
 
-	// 2. Fresh launch with no OpenPath and no LastProject -> blank untitled doc!
+	// 2. Fresh launch with no OpenPath and no LastFile/LastProject -> blank untitled doc!
 	cfgDir2 := t.TempDir()
 	a2, err := New(Config{ConfigDir: cfgDir2})
 	if err != nil {
@@ -282,6 +297,54 @@ func TestAppThemesLineEndingFocusAndSettings(t *testing.T) {
 	for tab := 0; tab < 4; tab++ {
 		a.openSettings(tab)
 		tester.Frame()
+	}
+	a.closeModal()
+	tester.Frame()
+}
+
+func TestAppLightDarkToggleAndStandaloneAbout(t *testing.T) {
+	a, _ := newTestAppWithProject(t, map[string]string{
+		"note.md": "# Note\n",
+	})
+	a.prefs.Language = "en"
+	a.applyLanguage()
+
+	tester := ui.NewTester(a.View, 1280, 800)
+	defer tester.Close()
+
+	// Select Sepia (a light theme), then toggle Light <-> Dark repeatedly:
+	// main toggle must strictly flip between Midnight and the last light theme (Sepia).
+	a.setTheme(prefs.ThemeSepia)
+	tester.Frame()
+	a.toggleLightDark()
+	tester.Frame()
+	if a.activeThemeID() != prefs.ThemeMidnight {
+		t.Fatalf("after first toggle from Sepia, theme = %q, want midnight", a.activeThemeID())
+	}
+	a.toggleLightDark()
+	tester.Frame()
+	if a.activeThemeID() != prefs.ThemeSepia {
+		t.Fatalf("after second toggle from Midnight, theme = %q, want sepia", a.activeThemeID())
+	}
+	// Switching to Mono updates LastLightTheme; Dark -> Light returns to Mono.
+	a.setTheme(prefs.ThemeMono)
+	a.toggleLightDark()
+	if a.activeThemeID() != prefs.ThemeMidnight {
+		t.Fatalf("expected midnight after toggle from mono, got %q", a.activeThemeID())
+	}
+	a.toggleLightDark()
+	if a.activeThemeID() != prefs.ThemeMono {
+		t.Fatalf("expected mono restored from midnight, got %q", a.activeThemeID())
+	}
+
+	// Standalone About page opens independently of Settings and shows colophon metadata.
+	a.openAbout()
+	tester.Frame()
+	if a.modal != modalAbout {
+		t.Fatalf("modal = %v, want modalAbout", a.modal)
+	}
+	if !tester.HasText("NonSenseLit") || !tester.HasText("v"+Version) || !tester.HasText("Pure-Go") {
+		t.Fatalf("standalone About modal missing colophon text; texts=%v", tester.Texts())
 	}
 	a.closeModal()
 	tester.Frame()

@@ -31,6 +31,17 @@ var (
 		Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut},
 		Colors:    true,
 		Opacity:   true,
+		Pose:      true,
+	})
+	pageFadeTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 145 * time.Millisecond, Ease: ui.EaseOut},
+		Opacity:   true,
+	})
+	progressBarTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 95 * time.Millisecond, Ease: ui.EaseOut},
+		Width:     true,
+		Opacity:   true,
+		Colors:    true,
 	})
 	recedeTransition = ui.Animate(&ui.Transition{
 		Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
@@ -104,7 +115,6 @@ type editorPaneKey struct {
 	sourceMode  bool
 	sourceSplit bool
 	swapped     bool
-	theme       string
 }
 
 type modalMountKey struct {
@@ -203,7 +213,8 @@ func (a *App) View() {
 					})
 				})
 
-				// Primary writing canvas (WYSIWYG or Source mode).
+				// Primary writing canvas (WYSIWYG or Source mode). Omitting theme from
+				// editorPaneKey lets Light/Dark switching crossfade live without remount flash.
 				ui.DynamicOn(func() editorPaneKey {
 					a.watchModel()
 					return editorPaneKey{
@@ -211,18 +222,24 @@ func (a *App) View() {
 						sourceMode:  a.sourceMode,
 						sourceSplit: a.sourceSplit,
 						swapped:     a.sourceSplitSwapped,
-						theme:       a.activeThemeID(),
 					}
 				}, func(k editorPaneKey) {
 					if k.doc == nil {
 						return
 					}
 					th := a.currentUITheme()
-					if k.sourceMode {
-						a.sourceView(k.doc, th)
-					} else if k.doc.ed != nil {
-						editor.View(k.doc.ed, a.editorOptionsFor(k.doc, th))
-					}
+					host := ui.Column().Key("editor-canvas-host").Style(
+						s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0),
+						pageFadeTransition,
+						s.Enter(s.Opacity(0)),
+					)
+					host.Children(func() {
+						if k.sourceMode {
+							a.sourceView(k.doc, th)
+						} else if k.doc.ed != nil {
+							editor.View(k.doc.ed, a.editorOptionsFor(k.doc, th))
+						}
+					})
 				})
 
 				// Quiet folio footer (same paper tone, no harsh divider; auto-hidden in focus mode).
@@ -271,7 +288,6 @@ func (a *App) registerShortcuts() {
 	a.commandShortcut("project-search", a.openProjectSearch)
 	a.commandShortcut("new-doc", a.newDocAction)
 	a.commandShortcut("open-file", a.openFileDialog)
-	a.commandShortcut("open-folder", a.openFolderDialog)
 	a.commandShortcut("save", a.saveAction)
 	a.commandShortcut("save-as", a.saveAsDialog)
 	a.commandShortcut("back", func() { a.goHistory(-1) })
@@ -374,11 +390,7 @@ func (a *App) topBarView(c *ui.Context) {
 					a.zineIconBtn("topbar-palette", iconSearch, "", false, a.withKey("快速切换 / 搜索", "palette"), func() {
 						a.openPalette(false)
 					})
-					themeIcon := iconMoon
-					if pal.dark {
-						themeIcon = iconSun
-					}
-					a.zineIconBtn("topbar-theme", themeIcon, "", false, i18n.T("切换主题"), a.cycleTheme)
+					a.lightDarkToggleButton(pal)
 					a.moreMenuButton(th, pal)
 				})
 			})
@@ -442,7 +454,7 @@ func (a *App) topBarView(c *ui.Context) {
 				}
 				return 0
 			}),
-			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Colors: true}),
+			progressBarTransition,
 		).PassThrough(true)
 	})
 }
@@ -457,24 +469,29 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 		s.MinWidth(0), s.Shrink(1),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(pal.surfaceHover)),
-		s.Pressed(s.Background(pal.surfaceActive)),
+		s.Pressed(s.Background(pal.surfaceActive), s.Scale(0.98)),
 		controlTransition,
 	)
-	if a.projectRoot != "" {
-		trig.Tooltip(filepath.Base(a.projectRoot) + " — " + tr("点击切换文档", "Switch note"))
-	} else {
-		trig.Tooltip(tr("文档操作", "Document actions"))
-	}
+	trig.Tooltip(tr("切换或打开文档", "Switch or open document"))
 	trig.Children(func() {
 		title := a.docDisplayTitle(a.doc)
-		if a.doc != nil && a.doc.isDirty() {
+		ui.Show(func() bool {
+			a.watchModel()
+			return a.doc != nil && a.doc.isDirty()
+		}, func() {
 			// Subtle vermilion hanko seal square indicating unsaved ink.
 			ui.Box().Key("dirty-dot").Style(
 				s.Size(5), s.Radius(1.2), s.Background(pal.accent), s.NoShrink(true),
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}),
-				s.Enter(s.Opacity(0)),
+				ui.Animate(&ui.Transition{
+					Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+					ExitDuration: 120 * time.Millisecond,
+					Opacity:      true,
+					Pose:         true,
+				}),
+				s.Enter(s.Opacity(0), s.Scale(0.5)),
+				s.Exit(s.Opacity(0), s.Scale(0.5)),
 			)
-		}
+		})
 		ui.Text(title).Key("topbar-title").Style(
 			s.FontSize(13), s.FontWeight(550), s.LetterSpacing(0.25),
 			s.TextColor(pal.text), s.MaxLines(1),
@@ -539,17 +556,18 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 			}
 		}
 
-		a.menuKey(editor.GlassMenuItem(m, iconFilePlus, tr("新建文档", "New Note")), "new-doc").OnClick(a.newDocAction)
-		a.menuKey(editor.GlassMenuItem(m, iconFolderOpen, tr("打开项目文件夹…", "Open Folder…")), "open-folder").OnClick(a.openFolderDialog)
-		a.menuKey(editor.GlassMenuItem(m, iconFile, tr("打开文件…", "Open File…")), "open-file").OnClick(a.openFileDialog)
+		a.menuKey(editor.GlassMenuItem(m, iconFilePlus, tr("新建文档", "New Document")), "new-doc").OnClick(a.newDocAction)
+		a.menuKey(editor.GlassMenuItem(m, iconFile, tr("打开文档…", "Open Document…")), "open-file").OnClick(a.openFileDialog)
 
-		if a.prefs != nil && len(a.prefs.RecentProjects) > 0 {
-			editor.GlassSubmenuItem(m, iconFolder, tr("最近项目", "Recent Projects"), func(sub *editor.PopupMenu) {
-				for _, rp := range a.prefs.RecentProjects {
-					dir := rp
-					editor.GlassChoiceItem(sub, filepath.Base(dir), dir == a.projectRoot).OnClick(func() {
-						if err := a.openProject(dir); err != nil {
-							a.notifyError("打开项目失败：%v", err)
+		if recents := a.recentDocumentPaths(); len(recents) > 0 {
+			editor.GlassSubmenuItem(m, iconFolder, tr("最近打开的文档", "Recent Documents"), func(sub *editor.PopupMenu) {
+				curPath := a.docDiskPath(a.doc)
+				for _, fp := range recents {
+					p := fp
+					lbl := vault.Title(filepath.Base(p)) + "  ·  " + filepath.Base(filepath.Dir(p))
+					editor.GlassChoiceItem(sub, lbl, curPath != "" && strings.EqualFold(curPath, p)).OnClick(func() {
+						if err := a.openDocumentFile(p); err != nil {
+							a.notifyError("打开文档失败：%v", err)
 						}
 					})
 				}
@@ -564,10 +582,38 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 			})
 			editor.GlassDangerMenuItem(m, iconTrash, tr("移至回收站", "Move to Trash")).OnClick(a.trashCurrentNote)
 		}
+	})
+}
 
-		if a.projectRoot != "" {
-			editor.GlassMenuItem(m, iconX, tr("关闭项目文件夹", "Close Folder")).OnClick(a.closeProject)
-		}
+func (a *App) lightDarkToggleButton(pal zinePalette) {
+	tip := tr("切换到深色模式", "Switch to Dark Mode")
+	icon := iconMoon
+	iconKey := "theme-icon-moon"
+	if pal.dark {
+		tip = tr("切换到浅色模式", "Switch to Light Mode")
+		icon = iconSun
+		iconKey = "theme-icon-sun"
+	}
+	el := ui.Row().Key("topbar-theme").Style(
+		s.Align(s.Center), s.Justify(s.Center), s.MinWidth(28), s.Height(26), s.PaddingX(6), s.Radius(5),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(pal.surfaceHover)),
+		s.Pressed(s.Background(pal.surfaceActive), s.Scale(0.95)),
+		controlTransition,
+	)
+	el.Tooltip(tip)
+	el.OnClick(a.toggleLightDark)
+	el.Children(func() {
+		ui.Icon(icon).Key(iconKey).Style(
+			s.Size(14.5), s.TextColor(pal.textMuted),
+			ui.Animate(&ui.Transition{
+				Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
+				Opacity:   true,
+				Pose:      true,
+				Colors:    true,
+			}),
+			s.Enter(s.Opacity(0), s.Rotate(-35), s.Scale(0.85)),
+		)
 	})
 }
 
@@ -593,8 +639,7 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 	})
 	editor.GlassPopupPage(parts, opts, a.currentPageStyle, func() s.Color { return a.palette().accent }, a.modelChanged, func(m *editor.PopupMenu) {
 		a.menuKey(editor.GlassMenuItem(m, iconFilePlus, i18n.T("新建文档")), "new-doc").OnClick(a.newDocAction)
-		a.menuKey(editor.GlassMenuItem(m, iconFolderOpen, i18n.T("打开项目文件夹…")), "open-folder").OnClick(a.openFolderDialog)
-		a.menuKey(editor.GlassMenuItem(m, iconFile, i18n.T("打开单个文件…")), "open-file").OnClick(a.openFileDialog)
+		a.menuKey(editor.GlassMenuItem(m, iconFile, tr("打开文档…", "Open Document…")), "open-file").OnClick(a.openFileDialog)
 		m.Separator()
 
 		a.menuKey(editor.GlassCheckMenuItem(m, iconCode, i18n.T("源码模式"), a.sourceMode), "source").OnClick(a.toggleSourceMode)
@@ -629,6 +674,7 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 		a.menuKey(editor.GlassMenuItem(m, iconSettings, i18n.T("设置…")), "settings").OnClick(func() {
 			a.openSettings(0)
 		})
+		editor.GlassMenuItem(m, iconInfo, tr("关于 NonSenseLit", "About NonSenseLit")).OnClick(a.openAbout)
 	})
 }
 
@@ -918,6 +964,8 @@ func (a *App) modalOverlayView(kind modalKind) {
 			a.searchModalView()
 		case modalSettings:
 			a.settingsModalView()
+		case modalAbout:
+			a.aboutModalView()
 		case modalUnsaved:
 			a.unsavedModalView()
 		case modalRename:
@@ -1060,7 +1108,7 @@ func (a *App) zineIconBtn(key string, icon *ui.SVG, label string, active bool, t
 		s.Background(bg),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(pal.surfaceHover)),
-		s.Pressed(s.Background(pal.surfaceActive)),
+		s.Pressed(s.Background(pal.surfaceActive), s.Scale(0.95)),
 		controlTransition,
 	)
 	if tip != "" {
@@ -1093,6 +1141,7 @@ func (a *App) zineSmallBtn(key, label string, primary bool, onClick func()) ui.E
 		s.Background(bg),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(hoverBg)),
+		s.Pressed(s.Scale(0.97)),
 		controlTransition,
 	)
 	el.OnClick(onClick)

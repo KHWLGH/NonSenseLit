@@ -432,7 +432,7 @@ func (a *App) probeImage(d *document, src string) editor.ImageResource {
 			return res
 		}
 		a.imagesMu.Unlock()
-		return editor.ImageResource{Loading: true}
+		return editor.ImageResource{Loading: true, Deferred: true}
 	}
 	full, ok := a.resolveImageDiskPath(d, src)
 	if !ok {
@@ -448,7 +448,11 @@ func (a *App) probeImage(d *document, src string) editor.ImageResource {
 	if info, err := os.Stat(full); err != nil || info.IsDir() {
 		return editor.ImageResource{Problem: editor.ImageMissing, Local: true}
 	}
-	return editor.ImageResource{Loading: true, Local: true}
+	res := editor.ImageResource{Loading: true, Deferred: true, Local: true}
+	if w, h, ok := probeImageHeader(full); ok {
+		res.Width, res.Height = w, h
+	}
+	return res
 }
 
 func (a *App) loadImage(d *document, src string) editor.ImageResource {
@@ -537,7 +541,8 @@ func decodeLocalImageFile(full string) editor.ImageResource {
 }
 
 func decodeImageBytes(raw []byte, ext string, local bool) editor.ImageResource {
-	if ext == ".svg" || bytes.Contains(raw[:min(256, len(raw))], []byte("<svg")) {
+	head := bytes.ToLower(raw[:min(2048, len(raw))])
+	if ext == ".svg" || bytes.Contains(head, []byte("<svg")) {
 		svg, err := ui.ParseSVG(raw)
 		if err != nil {
 			return editor.ImageResource{Problem: editor.ImageUnsupported, Local: local}
@@ -592,18 +597,30 @@ func (a *App) loadRemoteImage(rawURL string) editor.ImageResource {
 		a.imageDecodeSem <- struct{}{}
 		defer func() { <-a.imageDecodeSem }()
 		var data []byte
+		ext := ""
+		if u, err := url.Parse(rawURL); err == nil {
+			ext = strings.ToLower(filepath.Ext(u.Path))
+		}
 		if cached, err := os.ReadFile(cachePath); err == nil && len(cached) > 0 {
 			data = cached
 		} else {
 			client := &http.Client{Timeout: 12 * time.Second}
-			resp, err := client.Get(rawURL)
-			if err == nil && resp != nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					if b, err := io.ReadAll(io.LimitReader(resp.Body, 25<<20)); err == nil {
-						data = b
-						_ = os.MkdirAll(a.remoteCacheDir, 0o755)
-						_ = fsutil.WriteFileAtomic(cachePath, b, 0o644)
+			req, reqErr := http.NewRequest(http.MethodGet, rawURL, nil)
+			if reqErr == nil {
+				req.Header.Set("User-Agent", "NonSenseLit/"+Version+" (+https://github.com/KHWLGH/NonSenseLit)")
+				req.Header.Set("Accept", "image/svg+xml,image/webp,image/png,image/jpeg,image/gif,image/*,*/*;q=0.8")
+				resp, err := client.Do(req)
+				if err == nil && resp != nil {
+					defer resp.Body.Close()
+					if resp.StatusCode == http.StatusOK {
+						if ct := strings.ToLower(resp.Header.Get("Content-Type")); strings.Contains(ct, "svg") {
+							ext = ".svg"
+						}
+						if b, err := io.ReadAll(io.LimitReader(resp.Body, 25<<20)); err == nil {
+							data = b
+							_ = os.MkdirAll(a.remoteCacheDir, 0o755)
+							_ = fsutil.WriteFileAtomic(cachePath, b, 0o644)
+						}
 					}
 				}
 			}
@@ -612,7 +629,7 @@ func (a *App) loadRemoteImage(rawURL string) editor.ImageResource {
 		if len(data) == 0 {
 			res = editor.ImageResource{Problem: editor.ImageRemote}
 		} else {
-			res = decodeImageBytes(data, strings.ToLower(filepath.Ext(rawURL)), false)
+			res = decodeImageBytes(data, ext, false)
 		}
 		a.imagesMu.Lock()
 		a.images[cachePath] = &imageEntry{key: cachePath, res: res, loading: false}

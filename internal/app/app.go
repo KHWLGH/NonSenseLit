@@ -53,6 +53,7 @@ const (
 	modalPalette
 	modalSearch
 	modalSettings
+	modalAbout
 	modalUnsaved
 	modalRename
 )
@@ -248,7 +249,7 @@ func New(cfg Config) (*App, error) {
 	a.ensureStyleConfigLoaded()
 	a.loadSearchCache()
 
-	// Determine initial open target: explicit OpenPath > CLI args > LastProject > blank untitled.
+	// Determine initial open target: explicit OpenPath > CLI args > LastFile > LastProject > blank untitled.
 	target := strings.TrimSpace(cfg.OpenPath)
 	if target == "" && cfg.StartupGuard {
 		if args := documentArguments(os.Args[1:], ""); len(args) > 0 {
@@ -257,6 +258,14 @@ func New(cfg Config) (*App, error) {
 	}
 	if target != "" {
 		if err := a.openSystemPath(target); err != nil {
+			a.newUntitledDoc()
+		}
+	} else if lf := strings.TrimSpace(p.LastFile); lf != "" {
+		if info, err := os.Stat(lf); err == nil && !info.IsDir() && vault.IsMarkdown(lf) {
+			if err := a.openDocumentFile(lf); err != nil {
+				a.newUntitledDoc()
+			}
+		} else {
 			a.newUntitledDoc()
 		}
 	} else if lp := strings.TrimSpace(p.LastProject); lp != "" {
@@ -452,9 +461,6 @@ func (a *App) windowTitle() string {
 	if a.doc != nil && a.doc.isDirty() {
 		docTitle = "● " + docTitle
 	}
-	if a.projectRoot != "" {
-		return docTitle + " — " + filepath.Base(a.projectRoot) + " — NonSenseLit"
-	}
 	return docTitle + " — NonSenseLit"
 }
 
@@ -495,8 +501,11 @@ func (a *App) persistSession() {
 	}
 	a.prefs.SidebarWidth = prefs.NormalizeSidebarWidth(a.sidebarWidth)
 	a.prefs.SidebarTab = prefs.SidebarTabOutline
+	a.prefs.SidebarOpen = a.sidebarOpen
+	if p := a.docDiskPath(a.doc); p != "" {
+		a.prefs.LastFile = p
+	}
 	if a.projectRoot != "" {
-		a.prefs.SidebarOpen = a.sidebarOpen
 		a.prefs.LastProject = a.projectRoot
 		lastDoc := ""
 		if a.doc != nil && a.doc.rel != "" {
@@ -511,9 +520,9 @@ func (a *App) persistSession() {
 	_ = a.prefsStore.Save(a.prefs)
 }
 
-// openSystemPath opens either a directory as a single-project workspace or a
-// single Markdown file (joining its open project if inside projectRoot, else
-// opening as a standalone file with the sidebar collapsed by default).
+// openSystemPath opens a Markdown document (automatically deriving its parent
+// folder context for sibling switching, relative links, images, and search) or
+// a dropped/CLI directory (opening its first Markdown document).
 func (a *App) openSystemPath(raw string) error {
 	abs, err := filepath.Abs(raw)
 	if err != nil {
@@ -529,12 +538,70 @@ func (a *App) openSystemPath(raw string) error {
 	if !vault.IsMarkdown(abs) {
 		return fmt.Errorf("not a markdown file: %s", abs)
 	}
+	return a.openDocumentFile(abs)
+}
+
+// openDocumentFile opens a Markdown file and silently attaches its parent
+// directory as the sibling/link/search context without any explicit project UX.
+func (a *App) openDocumentFile(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
 	if a.projectRoot != "" {
 		if rel, inside, err := vault.RelWithin(a.projectRoot, abs); err == nil && inside {
 			return a.openProjectDoc(rel, true)
 		}
 	}
-	return a.openStandaloneFile(abs)
+	dir := filepath.Dir(abs)
+	rel := filepath.Base(abs)
+	a.flushPendingSave()
+	a.persistSession()
+	a.projectRoot = dir
+	a.history = nil
+	a.historyIdx = -1
+	if sess, ok := a.prefs.ProjectSessionOf(dir); ok {
+		a.sidebarOpen = sess.SidebarOpen
+	}
+	a.clearImageCache()
+
+	d, err := a.loadDocumentFromDisk(rel, abs)
+	if err != nil {
+		return err
+	}
+	a.setActiveDocument(d)
+	a.pushHistory(historyEntry{rel: rel})
+	a.refreshProjectDocs()
+	a.startWatcher()
+	if !isBroadUserDir(dir) {
+		a.scheduleSearchRefresh()
+	}
+	if a.prefs != nil {
+		a.prefs.LastFile = abs
+		a.prefs.AddRecentFile(abs)
+	}
+	a.persistSession()
+	a.modelChanged()
+	return nil
+}
+
+func (a *App) openAbout() {
+	a.recording = ""
+	a.modal = modalAbout
+	a.modelChanged()
+}
+
+func (a *App) recentDocumentPaths() []string {
+	if a.prefs == nil || len(a.prefs.RecentFiles) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(a.prefs.RecentFiles))
+	for _, p := range a.prefs.RecentFiles {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // openProject opens a user directory as the active single-project workspace.
@@ -594,53 +661,6 @@ func (a *App) openProject(dir string) error {
 	return nil
 }
 
-// closeProject returns from folder-workspace mode to a clean blank untitled
-// document with the sidebar collapsed.
-func (a *App) closeProject() {
-	a.confirmUnsaved(func() {
-		a.persistSession()
-		a.stopWatcher()
-		a.projectRoot = ""
-		a.projectDocs = nil
-		a.history = nil
-		a.historyIdx = -1
-		a.sidebarOpen = false
-		a.clearImageCache()
-		if a.prefs != nil {
-			a.prefs.LastProject = ""
-			_ = a.prefsStore.Save(a.prefs)
-		}
-		a.newUntitledDoc()
-		a.modelChanged()
-	})
-}
-
-// openStandaloneFile opens a single Markdown file outside a project folder,
-// collapsing the sidebar by default (Typora single-file behavior).
-func (a *App) openStandaloneFile(path string) error {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return err
-	}
-	a.flushPendingSave()
-	a.persistSession()
-	a.projectRoot = ""
-	a.projectDocs = nil
-	a.history = nil
-	a.historyIdx = -1
-	a.sidebarOpen = false
-	a.clearImageCache()
-
-	d, err := a.loadDocumentFromDisk("", abs)
-	if err != nil {
-		return err
-	}
-	a.setActiveDocument(d)
-	a.startWatcher()
-	a.modelChanged()
-	return nil
-}
-
 func (a *App) openProjectDoc(rel string, recordHistory bool) error {
 	if a.projectRoot == "" {
 		return fmt.Errorf("no open project")
@@ -658,6 +678,10 @@ func (a *App) openProjectDoc(rel string, recordHistory bool) error {
 		return err
 	}
 	a.setActiveDocument(d)
+	if a.prefs != nil {
+		a.prefs.LastFile = full
+		a.prefs.AddRecentFile(full)
+	}
 	if recordHistory || len(a.history) == 0 {
 		a.pushHistory(historyEntry{rel: rel})
 	}
@@ -1013,29 +1037,6 @@ func (a *App) dismissToast() {
 
 // Dialog helpers.
 
-func (a *App) openFolderDialog() {
-	if a.disableNativeDialog {
-		return
-	}
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent:            a.win,
-			Title:             i18n.T("打开项目文件夹"),
-			DefaultPath:       a.projectRoot,
-			Directory:         true,
-			CreateDirectories: true,
-		})
-		if err != nil || len(paths) == 0 {
-			return
-		}
-		a.runOnMain(func() {
-			if err := a.openProject(paths[0]); err != nil {
-				a.notifyError("打开项目失败：%v", err)
-			}
-		})
-	}()
-}
-
 func (a *App) openFileDialog() {
 	if a.disableNativeDialog {
 		return
@@ -1043,7 +1044,7 @@ func (a *App) openFileDialog() {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:      a.win,
-			Title:       i18n.T("打开 Markdown 文件"),
+			Title:       tr("打开文档", "Open Document"),
 			DefaultPath: a.projectRoot,
 			Filters: []mygo.FileFilter{
 				{Name: "Markdown", Extensions: []string{"md", "markdown", "mdx"}},
@@ -1054,7 +1055,7 @@ func (a *App) openFileDialog() {
 		}
 		a.runOnMain(func() {
 			if err := a.openSystemPath(paths[0]); err != nil {
-				a.notifyError("打开文件失败：%v", err)
+				a.notifyError("打开文档失败：%v", err)
 			}
 		})
 	}()
@@ -1099,8 +1100,7 @@ func (a *App) installNativeMenu() {
 	}
 	fileItems := []*mygo.MenuItem{
 		{Label: i18n.T("新建文档"), Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.newDocAction() }},
-		{Label: i18n.T("打开文件…"), Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) { a.openFileDialog() }},
-		{Label: i18n.T("打开项目文件夹…"), Accelerator: "CmdOrCtrl+Shift+O", Click: func(*mygo.MenuItem, *mygo.Window) { a.openFolderDialog() }},
+		{Label: tr("打开文档…", "Open Document…"), Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) { a.openFileDialog() }},
 		mygo.Separator(),
 		{Label: i18n.T("保存"), Accelerator: "CmdOrCtrl+S", Click: func(*mygo.MenuItem, *mygo.Window) { a.saveAction() }},
 		{Label: i18n.T("另存为…"), Accelerator: "CmdOrCtrl+Shift+S", Click: func(*mygo.MenuItem, *mygo.Window) { a.saveAsDialog() }},
@@ -1110,6 +1110,7 @@ func (a *App) installNativeMenu() {
 		{Label: i18n.T("导出为 Word (.docx)…"), Click: func(*mygo.MenuItem, *mygo.Window) { a.exportDOCXDialog() }},
 		mygo.Separator(),
 		{Label: i18n.T("设置…"), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings(0) }},
+		{Label: i18n.T("关于 NonSenseLit"), Click: func(*mygo.MenuItem, *mygo.Window) { a.openAbout() }},
 	}
 
 	editItems := []*mygo.MenuItem{
@@ -1123,7 +1124,7 @@ func (a *App) installNativeMenu() {
 		mygo.Separator(),
 		{Label: i18n.T("查找"), Accelerator: "CmdOrCtrl+F", Click: func(*mygo.MenuItem, *mygo.Window) { a.openFind(false) }},
 		{Label: i18n.T("查找和替换"), Accelerator: "CmdOrCtrl+H", Click: func(*mygo.MenuItem, *mygo.Window) { a.openFind(true) }},
-		{Label: i18n.T("项目内搜索…"), Accelerator: "CmdOrCtrl+Shift+F", Click: func(*mygo.MenuItem, *mygo.Window) { a.openProjectSearch() }},
+		{Label: tr("同目录搜索…", "Search in Folder…"), Accelerator: "CmdOrCtrl+Shift+F", Click: func(*mygo.MenuItem, *mygo.Window) { a.openProjectSearch() }},
 	}
 
 	viewItems := []*mygo.MenuItem{
@@ -1146,7 +1147,7 @@ func (a *App) installNativeMenu() {
 		top = append(top, &mygo.MenuItem{
 			Label: "NonSenseLit",
 			Submenu: []*mygo.MenuItem{
-				{Label: i18n.T("关于 NonSenseLit"), Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings(3) }},
+				{Label: i18n.T("关于 NonSenseLit"), Click: func(*mygo.MenuItem, *mygo.Window) { a.openAbout() }},
 				mygo.Separator(),
 				{Label: i18n.T("设置…"), Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings(0) }},
 				mygo.Separator(),
