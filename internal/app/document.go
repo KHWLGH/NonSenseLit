@@ -30,6 +30,7 @@ type document struct {
 	rel            string
 	standalonePath string
 	untitledName   string
+	untitledIndex  int
 
 	ed         *editor.Editor
 	lineEnding editor.LineEnding
@@ -80,9 +81,43 @@ func (d *document) isUntitled() bool {
 	return d == nil || (d.rel == "" && d.standalonePath == "")
 }
 
+func (d *document) isEmptyContent() bool {
+	if d == nil {
+		return true
+	}
+	if d.sourceDirty && d.sourceText != nil {
+		return strings.TrimSpace(d.sourceText.Peek()) == ""
+	}
+	if d.ed == nil || d.ed.Doc == nil || len(d.ed.Doc.Blocks) == 0 {
+		return true
+	}
+	for _, b := range d.ed.Doc.Blocks {
+		if b == nil {
+			continue
+		}
+		switch b.Kind {
+		case "paragraph", "title":
+			if len(b.Children) > 0 || len(b.Comments) > 0 {
+				return false
+			}
+			for _, r := range b.Runs {
+				if r.IsImage() || strings.TrimSpace(r.Text) != "" {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func (d *document) isDirty() bool {
 	if d == nil {
 		return false
+	}
+	if d.isUntitled() {
+		return !d.isEmptyContent()
 	}
 	if d.sourceDirty {
 		return true
@@ -134,10 +169,87 @@ func (a *App) docDisplayTitle(d *document) string {
 	if d.standalonePath != "" {
 		return vault.Title(filepath.Base(d.standalonePath))
 	}
+	if d.untitledIndex >= 2 {
+		return fmt.Sprintf("%s %d", i18n.T("未命名"), d.untitledIndex)
+	}
 	if d.untitledName != "" {
 		return d.untitledName
 	}
 	return i18n.T("未命名")
+}
+
+// isCleanEmptyUntitled reports whether the window holds a blank, unmodified
+// untitled draft that can be reused seamlessly when opening a document.
+func (a *App) isCleanEmptyUntitled() bool {
+	return a.doc != nil && a.doc.isUntitled() && !a.doc.isDirty() && a.doc.isEmptyContent()
+}
+
+// needsUnsavedPrompt reports whether closing or replacing the active document
+// requires explicit user confirmation (untitled draft with content, or a dirty
+// saved file when autosave is disabled).
+func (a *App) needsUnsavedPrompt() bool {
+	if a.doc == nil || !a.doc.isDirty() {
+		return false
+	}
+	if a.doc.isUntitled() {
+		return true
+	}
+	return a.prefs != nil && a.prefs.NoAutosave
+}
+
+// suggestedSaveBaseName derives a sensible default file stem for Save As /
+// Export dialogs: for untitled drafts, prefers the first heading text (like
+// Typora) before falling back to the untitled label.
+func (a *App) suggestedSaveBaseName(d *document) string {
+	if d == nil {
+		return i18n.T("未命名")
+	}
+	if !d.isUntitled() {
+		return a.docDisplayTitle(d)
+	}
+	if d.ed != nil && d.ed.Doc != nil {
+		for _, b := range d.ed.Doc.Blocks {
+			if b == nil {
+				continue
+			}
+			if b.Kind == "heading" || b.Kind == "title" {
+				raw := strings.TrimSpace(b.VisibleText())
+				if raw != "" {
+					clean := vault.SanitizeName(raw)
+					if r := []rune(clean); len(r) > 64 {
+						clean = strings.TrimSpace(string(r[:64]))
+					}
+					if clean != "" {
+						return clean
+					}
+				}
+			}
+		}
+	}
+	return a.docDisplayTitle(d)
+}
+
+func (a *App) defaultDialogDir() string {
+	if p := a.docDiskPath(a.doc); p != "" {
+		return filepath.Dir(p)
+	}
+	if a.projectRoot != "" {
+		return a.projectRoot
+	}
+	if a.prefs != nil && a.prefs.LastFile != "" {
+		dir := filepath.Dir(a.prefs.LastFile)
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return dir
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		docs := filepath.Join(home, "Documents")
+		if info, err := os.Stat(docs); err == nil && info.IsDir() {
+			return docs
+		}
+		return home
+	}
+	return ""
 }
 
 func (a *App) newDocumentStruct(rel, standalone, rawMarkdown string, info os.FileInfo) *document {
@@ -147,7 +259,6 @@ func (a *App) newDocumentStruct(rel, standalone, rawMarkdown string, info os.Fil
 	d := &document{
 		rel:                rel,
 		standalonePath:     standalone,
-		untitledName:       i18n.T("未命名"),
 		ed:                 ed,
 		lineEnding:         le,
 		savedRev:           ed.Revision(),
@@ -195,46 +306,54 @@ func (a *App) setActiveDocument(d *document) {
 }
 
 func (a *App) newUntitledDoc() {
-	initial := ""
-	if a.prefs != nil && !a.prefs.NoDefaultTitle {
-		initial = ""
+	d := a.newDocumentStruct("", "", "", nil)
+	if a.host != nil {
+		d.untitledIndex = a.host.nextUntitledIndex(a)
 	}
-	d := a.newDocumentStruct("", "", initial, nil)
 	a.setActiveDocument(d)
 }
 
+// resetToUntitledDoc turns this window into a clean in-memory untitled draft
+// with no bound disk folder (Typora behavior: nothing is created on disk).
+func (a *App) resetToUntitledDoc() {
+	a.flushPendingSave()
+	a.projectRoot = ""
+	a.projectDocs = nil
+	a.history = nil
+	a.historyIdx = -1
+	a.sidebarOpen = false
+	a.stopWatcher()
+	a.clearImageCache()
+	a.resetSearchIndex()
+	a.newUntitledDoc()
+}
+
+// newDocAction creates a fresh in-memory untitled draft — NEVER writing a file
+// to disk before the user explicitly saves. When a multi-window host is active,
+// it opens the new draft in a separate window (Typora model without tabs).
 func (a *App) newDocAction() {
-	if a.projectRoot != "" {
-		a.createProjectFile("", i18n.T("未命名"))
+	if a.host != nil {
+		a.host.OpenNewUntitled(a)
 		return
 	}
 	a.confirmUnsaved(func() {
-		a.newUntitledDoc()
+		a.resetToUntitledDoc()
 		a.modelChanged()
 	})
 }
 
-func (a *App) createProjectFile(dirRel, baseName string) {
-	if a.projectRoot == "" {
-		a.newUntitledDoc()
+func (a *App) newWindowAction() {
+	a.newDocAction()
+}
+
+func (a *App) closeWindowAction() {
+	if a.host != nil {
+		a.host.RequestWindowClose(a)
 		return
 	}
-	name := vault.SanitizeName(baseName)
-	if name == "" {
-		name = "Untitled"
+	if a.win != nil {
+		a.win.Close()
 	}
-	initial := ""
-	if a.prefs != nil && !a.prefs.NoDefaultTitle {
-		initial = "# " + name + "\n\n"
-	}
-	rel, err := vault.CreateFile(a.projectRoot, dirRel, name, ".md", initial)
-	if err != nil {
-		a.notifyError("创建文档失败：%v", err)
-		return
-	}
-	a.refreshProjectDocs()
-	_ = a.openProjectDoc(rel, true)
-	a.scheduleSearchRefresh()
 }
 
 func (a *App) serializeDocument(d *document) string {
@@ -289,6 +408,9 @@ func (a *App) saveCurrentSync() error {
 	d.markSaved(data, info)
 	a.scheduleSearchRefresh()
 	a.syncWindowChrome()
+	if a.host != nil {
+		a.host.onDocumentFileSaved(a, full)
+	}
 	return nil
 }
 
@@ -392,34 +514,48 @@ func (a *App) saveDocumentAsync(d *document) {
 				a.scheduleAutosave(d)
 			}
 			a.scheduleSearchRefresh()
+			if a.host != nil {
+				a.host.onDocumentFileSaved(a, full)
+			}
 			a.modelChanged()
 		})
 	}()
 }
 
 func (a *App) saveAsDialog() {
+	a.saveAsDialogThen(nil)
+}
+
+func (a *App) saveAsDialogThen(onSaved func()) {
 	if a.doc == nil || a.disableNativeDialog {
+		if a.host != nil {
+			a.host.cancelQuitAll()
+		}
 		return
 	}
 	defaultPath := a.docDiskPath(a.doc)
 	if defaultPath == "" {
-		name := a.docDisplayTitle(a.doc)
+		name := a.suggestedSaveBaseName(a.doc)
 		if name == "" {
 			name = "Untitled"
 		}
 		if !vault.IsMarkdown(name) {
 			name += ".md"
 		}
-		if a.projectRoot != "" {
-			defaultPath = filepath.Join(a.projectRoot, name)
+		if dir := a.defaultDialogDir(); dir != "" {
+			defaultPath = filepath.Join(dir, name)
 		} else {
 			defaultPath = name
 		}
 	}
+	title := i18n.T("另存为")
+	if a.doc.isUntitled() {
+		title = i18n.T("保存")
+	}
 	go func() {
 		dst, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent:            a.win,
-			Title:             i18n.T("另存为"),
+			Title:             title,
 			DefaultPath:       defaultPath,
 			CreateDirectories: true,
 			Filters: []mygo.FileFilter{
@@ -427,6 +563,9 @@ func (a *App) saveAsDialog() {
 			},
 		})
 		if err != nil || dst == "" {
+			if a.host != nil {
+				a.runOnMain(func() { a.host.cancelQuitAll() })
+			}
 			return
 		}
 		if !vault.IsMarkdown(dst) {
@@ -434,7 +573,14 @@ func (a *App) saveAsDialog() {
 		}
 		a.runOnMain(func() {
 			if err := a.saveAsPath(dst); err != nil {
+				if a.host != nil {
+					a.host.cancelQuitAll()
+				}
 				a.notifyError("另存为失败：%v", err)
+				return
+			}
+			if onSaved != nil {
+				onSaved()
 			}
 		})
 	}()
@@ -452,32 +598,56 @@ func (a *App) saveAsPath(dst string) error {
 	if a.sourceMode && d.sourceDirty {
 		a.syncSourceToEditor(d)
 	}
+	wasUntitled := d.isUntitled()
+	oldRoot := a.projectRoot
+	oldRel, oldStandalone := d.rel, d.standalonePath
+
+	// Bind document to its destination folder context cleanly (Typora model:
+	// saving an untitled draft or saving to a new folder rebinds the sibling
+	// directory context to the destination directory).
+	targetRoot := filepath.Dir(abs)
+	targetRel := filepath.Base(abs)
+	if !wasUntitled && a.projectRoot != "" {
+		if rel, inside, err := vault.RelWithin(a.projectRoot, abs); err == nil && inside {
+			targetRoot = a.projectRoot
+			targetRel = rel
+		}
+	}
+	a.projectRoot = targetRoot
+	d.rel = targetRel
+	d.standalonePath = ""
+
+	// If saving an untitled draft for the first time, migrate any staged
+	// untitled clipboard/dropped images into the document's local assets so
+	// the saved Markdown file uses portable relative image links.
+	if wasUntitled {
+		a.migrateUntitledImages(d)
+	}
+
 	data := []byte(a.serializeDocument(d))
 	if err := fsutil.WriteFileAtomic(abs, data, 0o644); err != nil {
+		a.projectRoot = oldRoot
+		d.rel = oldRel
+		d.standalonePath = oldStandalone
 		return err
 	}
 	info, _ := os.Stat(abs)
-	if a.projectRoot != "" {
-		if rel, inside, err := vault.RelWithin(a.projectRoot, abs); err == nil && inside {
-			d.rel = rel
-			d.standalonePath = ""
-			a.refreshProjectDocs()
-			a.scheduleSearchRefresh()
-		} else {
-			d.rel = ""
-			d.standalonePath = abs
-		}
-	} else {
-		d.rel = ""
-		d.standalonePath = abs
-		a.startWatcher()
-	}
+	d.untitledIndex = 0
+	d.untitledName = ""
 	d.markSaved(data, info)
-	if a.prefs != nil {
-		a.prefs.LastFile = abs
-		a.prefs.AddRecentFile(abs)
+	if oldRoot != a.projectRoot {
+		a.resetSearchIndex()
 	}
+	a.refreshProjectDocs()
+	a.startWatcher()
+	if !isBroadUserDir(a.projectRoot) {
+		a.scheduleSearchRefresh()
+	}
+	a.recordOpenedFile(abs)
 	a.persistSession()
+	if a.host != nil {
+		a.host.onDocumentFileSaved(a, abs)
+	}
 	a.modelChanged()
 	return nil
 }

@@ -1,9 +1,9 @@
-// NonSenseLit is a pure-Go, native, Typora-style single-project-folder
-// Markdown editor built with MyGo Native UI.
+// NonSenseLit is a pure-Go, native, Typora-style multi-window Markdown editor
+// built with MyGo Native UI.
 //
 //	go run ./cmd/nonsenselit
-//	go run ./cmd/nonsenselit path/to/project
 //	go run ./cmd/nonsenselit path/to/note.md
+//	go run ./cmd/nonsenselit note1.md note2.md
 package main
 
 import (
@@ -29,11 +29,7 @@ func main() {
 	}
 	_ = installCrashLog(cfg.ConfigDir)
 	cfg.StartupGuard = true
-	a, err := app.New(cfg)
-	if err != nil {
-		fatalStartup(cfg.ConfigDir, "startup", err)
-	}
-	if err := a.Run(); err != nil {
+	if err := app.Run(cfg); err != nil {
 		fatalStartup(cfg.ConfigDir, "run", err)
 	}
 }

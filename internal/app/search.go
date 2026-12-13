@@ -1,9 +1,13 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/KHWLGH/NonSenseLit/internal/fsutil"
@@ -15,11 +19,31 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *App) searchCacheFilePath() string {
+	if a.cfg.ConfigDir == "" || a.projectRoot == "" {
+		return ""
+	}
+	clean := filepath.Clean(a.projectRoot)
+	if runtime.GOOS == "windows" {
+		clean = strings.ToLower(clean)
+	}
+	sum := sha256.Sum256([]byte(clean))
+	return filepath.Join(a.cfg.ConfigDir, "cache", "search", hex.EncodeToString(sum[:12])+".bin")
+}
+
+func (a *App) resetSearchIndex() {
+	a.searchMu.Lock()
+	a.searchIx = nil
+	a.searchRescanPending = false
+	a.searchMu.Unlock()
+}
+
 func (a *App) loadSearchCache() {
-	if a.searchCachePath == "" {
+	p := a.searchCacheFilePath()
+	if p == "" {
 		return
 	}
-	if ix, err := search.LoadCache(a.searchCachePath); err == nil && ix != nil {
+	if ix, err := search.LoadCache(p); err == nil && ix != nil {
 		a.searchMu.Lock()
 		a.searchIx = ix
 		a.searchMu.Unlock()
@@ -64,7 +88,7 @@ func (a *App) refreshSearchSync() {
 	prev := a.searchIx
 	a.searchMu.Unlock()
 
-	next, _ := search.RefreshToCache(prev, roots, a.searchCachePath, nil, nil)
+	next, _ := search.RefreshToCache(prev, roots, a.searchCacheFilePath(), nil, nil)
 	a.searchMu.Lock()
 	a.searchIx = next
 	a.searchMu.Unlock()
@@ -87,7 +111,7 @@ func (a *App) scheduleSearchRefresh() {
 	a.searchIndexing = true
 	prev := a.searchIx
 	roots := a.projectSearchRoots()
-	cachePath := a.searchCachePath
+	cachePath := a.searchCacheFilePath()
 	a.searchMu.Unlock()
 
 	go func() {
@@ -188,6 +212,8 @@ func (a *App) ReplaceInProject(query, replacement string, caseSensitive bool) (f
 		if a.doc != nil && a.doc.rel == rel {
 			info, _ := os.Stat(full)
 			a.applyDiskReload(a.doc, []byte(replaced), info)
+		} else if a.host != nil {
+			a.host.onDocumentFileSaved(a, full)
 		}
 		filesChanged++
 		totalReplacements += count
@@ -202,6 +228,8 @@ func (a *App) ReplaceInProject(query, replacement string, caseSensitive bool) (f
 					if a.doc != nil && a.doc.rel == rel {
 						info, _ := os.Stat(full)
 						a.applyDiskReload(a.doc, prevBytes, info)
+					} else if a.host != nil {
+						a.host.onDocumentFileSaved(a, full)
 					}
 				}
 			}
@@ -383,9 +411,25 @@ func (a *App) searchModalView() {
 						)
 						row.OnClick(func() {
 							a.closeModal()
-							if err := a.openProjectDoc(hit.Path, true); err == nil && a.doc != nil && a.doc.ed != nil {
-								a.doc.ed.FindText(q)
+							if a.host != nil && a.projectRoot != "" {
+								if full, err := vault.Resolve(a.projectRoot, hit.Path); err == nil {
+									if existing := a.host.FindWindowByFile(full); existing != nil && existing != a {
+										a.host.FocusWindow(existing)
+										existing.runOnMain(func() {
+											if existing.doc != nil && existing.doc.ed != nil {
+												existing.doc.ed.FindText(q)
+											}
+											existing.modelChanged()
+										})
+										return
+									}
+								}
 							}
+							a.confirmUnsaved(func() {
+								if err := a.openProjectDoc(hit.Path, true); err == nil && a.doc != nil && a.doc.ed != nil {
+									a.doc.ed.FindText(q)
+								}
+							})
 						})
 						row.Children(func() {
 							ui.Text(fmt.Sprintf("L%d", hit.Line)).Style(

@@ -286,6 +286,8 @@ func (a *App) registerShortcuts() {
 	a.commandShortcut("palette", func() { a.openPalette(false) })
 	a.commandShortcut("project-search", a.openProjectSearch)
 	a.commandShortcut("new-doc", a.newDocAction)
+	a.commandShortcut("new-window", a.newWindowAction)
+	a.commandShortcut("close-window", a.closeWindowAction)
 	a.commandShortcut("open-file", a.openFileDialog)
 	a.commandShortcut("save", a.saveAction)
 	a.commandShortcut("save-as", a.saveAsDialog)
@@ -538,7 +540,30 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 		Open:      a.projectSwitcherOpen,
 	})
 	editor.GlassPopupPage(parts, opts, a.currentPageStyle, func() s.Color { return a.palette().accent }, a.modelChanged, func(m *editor.PopupMenu) {
-		if a.projectRoot != "" {
+		if others := a.otherOpenWindows(); len(others) > 0 && a.host != nil {
+			allWins := a.host.Windows()
+			const maxInlineWins = 8
+			shownWins := allWins
+			if len(shownWins) > maxInlineWins {
+				shownWins = shownWins[:maxInlineWins]
+			}
+			for _, w := range shownWins {
+				winApp := w
+				if winApp == nil || winApp.closed {
+					continue
+				}
+				lbl := winApp.docDisplayTitle(winApp.doc)
+				if winApp.doc != nil && winApp.doc.isDirty() {
+					lbl = "● " + lbl
+				}
+				editor.GlassChoiceItem(m, lbl, winApp == a).OnClick(func() {
+					a.host.FocusWindow(winApp)
+				})
+			}
+			m.Separator()
+		}
+
+		if a.projectRoot != "" && len(a.projectDocs) > 1 {
 			const maxInlineNotes = 24
 			shown := a.projectDocs
 			more := false
@@ -555,9 +580,7 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 				}
 				active := a.doc != nil && a.doc.rel == r
 				editor.GlassChoiceItem(m, label, active).OnClick(func() {
-					if err := a.openProjectDoc(r, true); err != nil {
-						a.notifyError("打开文档失败：%v", err)
-					}
+					a.switchToProjectDoc(r)
 				})
 			}
 			if more {
@@ -579,10 +602,8 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 				for _, fp := range recents {
 					p := fp
 					lbl := vault.Title(filepath.Base(p)) + "  ·  " + filepath.Base(filepath.Dir(p))
-					editor.GlassChoiceItem(sub, lbl, curPath != "" && strings.EqualFold(curPath, p)).OnClick(func() {
-						if err := a.openDocumentFile(p); err != nil {
-							a.notifyError("打开文档失败：%v", err)
-						}
+					editor.GlassChoiceItem(sub, lbl, curPath != "" && sameDiskFile(curPath, p)).OnClick(func() {
+						a.openRecentDocument(p)
 					})
 				}
 			})
@@ -654,6 +675,8 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 	editor.GlassPopupPage(parts, opts, a.currentPageStyle, func() s.Color { return a.palette().accent }, a.modelChanged, func(m *editor.PopupMenu) {
 		a.menuKey(editor.GlassMenuItem(m, iconFilePlus, i18n.T("新建文档")), "new-doc").OnClick(a.newDocAction)
 		a.menuKey(editor.GlassMenuItem(m, iconFile, tr("打开文档…", "Open Document…")), "open-file").OnClick(a.openFileDialog)
+		a.menuKey(editor.GlassMenuItem(m, iconCheck, i18n.T("保存")), "save").OnClick(a.saveAction)
+		a.menuKey(editor.GlassMenuItem(m, iconDownload, i18n.T("另存为…")), "save-as").OnClick(a.saveAsDialog)
 		m.Separator()
 
 		a.menuKey(editor.GlassCheckMenuItem(m, iconCode, i18n.T("源码模式"), a.sourceMode), "source").OnClick(a.toggleSourceMode)
@@ -737,9 +760,7 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 			controlTransition,
 		)
 		closeBtn.OnClick(func() {
-			if a.win != nil {
-				a.win.Close()
-			}
+			a.closeWindowAction()
 		})
 		closeBtn.Children(func() {
 			iconView(iconX, 13, pal.textMuted)
@@ -1000,10 +1021,23 @@ func (a *App) modalOverlayView(kind modalKind) {
 }
 
 func (a *App) closeModal() {
+	wasUnsaved := a.modal == modalUnsaved
+	a.modal = modalNone
+	a.recording = ""
+	a.unsavedProceed = nil
+	if wasUnsaved && a.host != nil {
+		a.host.cancelQuitAll()
+	}
+	a.modelChanged()
+}
+
+func (a *App) dismissModalForProceed() func() {
+	proceed := a.unsavedProceed
 	a.modal = modalNone
 	a.recording = ""
 	a.unsavedProceed = nil
 	a.modelChanged()
+	return proceed
 }
 
 func (a *App) renameModalView() {
@@ -1078,21 +1112,23 @@ func (a *App) unsavedModalView() {
 		row.Children(func() {
 			a.zineSmallBtn("unsaved-cancel", i18n.T("取消"), false, a.closeModal)
 			a.zineDangerBtn("unsaved-discard", i18n.T("不保存"), func() {
-				proceed := a.unsavedProceed
-				a.closeModal()
+				proceed := a.dismissModalForProceed()
 				if proceed != nil {
 					proceed()
 				}
 			})
 			a.zineSmallBtn("unsaved-save", i18n.T("保存"), true, func() {
-				proceed := a.unsavedProceed
-				a.closeModal()
+				proceed := a.dismissModalForProceed()
 				if a.doc != nil && a.doc.isUntitled() {
-					a.saveAsDialog()
+					a.saveAsDialogThen(proceed)
 					return
 				}
-				if err := a.saveCurrentSync(); err == nil && proceed != nil {
-					proceed()
+				if err := a.saveCurrentSync(); err == nil {
+					if proceed != nil {
+						proceed()
+					}
+				} else if a.host != nil {
+					a.host.cancelQuitAll()
 				}
 			})
 		})
@@ -1103,19 +1139,41 @@ func (a *App) handleWindowDrop(files []string) {
 	if len(files) == 0 {
 		return
 	}
-	if len(files) == 1 {
-		p := files[0]
-		if strings.HasSuffix(strings.ToLower(p), ".md") || strings.HasSuffix(strings.ToLower(p), ".markdown") {
-			_ = a.openSystemPath(p)
+	var docPaths []string
+	var otherPaths []string
+	for _, p := range files {
+		if vault.IsMarkdown(p) {
+			docPaths = append(docPaths, p)
+			continue
+		}
+		if len(files) == 1 {
+			if err := a.openDroppedFolder(p); err == nil {
+				return
+			}
+		}
+		otherPaths = append(otherPaths, p)
+	}
+	if len(docPaths) > 0 {
+		if a.host != nil {
+			a.host.OpenPaths(docPaths, a)
 			return
 		}
-		if err := a.openSystemPath(p); err == nil {
-			return
-		}
+		a.confirmUnsaved(func() {
+			_ = a.openSystemPath(docPaths[0])
+		})
+		return
 	}
-	if a.doc != nil {
-		a.handleDroppedFiles(a.doc, files, -1)
+	if a.doc != nil && len(otherPaths) > 0 {
+		a.handleDroppedFiles(a.doc, otherPaths, -1)
 	}
+}
+
+func (a *App) openDroppedFolder(p string) error {
+	if a.host != nil {
+		_, err := a.host.OpenPath(p, a)
+		return err
+	}
+	return a.openSystemPath(p)
 }
 
 // Reusable Zine controls.

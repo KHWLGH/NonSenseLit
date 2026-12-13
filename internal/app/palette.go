@@ -43,8 +43,10 @@ func (a *App) openPalette(commandsOnly bool) {
 func (a *App) paletteCommandsList() []paletteItem {
 	return []paletteItem{
 		{id: "new-doc", label: i18n.T("新建文档"), shortcut: a.keyLabel("new-doc"), icon: iconFilePlus, isCmd: true, run: a.newDocAction},
+		{id: "new-window", label: tr("新建窗口", "New Window"), shortcut: a.keyLabel("new-window"), icon: iconSquare, isCmd: true, run: a.newWindowAction},
 		{id: "open-file", label: tr("打开文档…", "Open Document…"), shortcut: a.keyLabel("open-file"), icon: iconFile, isCmd: true, run: a.openFileDialog},
 		{id: "save", label: i18n.T("保存文档"), shortcut: a.keyLabel("save"), icon: iconCheck, isCmd: true, run: a.saveAction},
+		{id: "close-window", label: tr("关闭窗口", "Close Window"), shortcut: a.keyLabel("close-window"), icon: iconX, isCmd: true, run: a.closeWindowAction},
 		{id: "source", label: i18n.T("切换源码模式"), shortcut: a.keyLabel("source"), icon: iconCode, isCmd: true, run: a.toggleSourceMode},
 		{id: "source-split", label: i18n.T("切换分屏实时预览"), icon: iconColumns2, isCmd: true, run: a.toggleSourceSplit},
 		{id: "sidebar", label: i18n.T("收起/展开大纲侧边栏"), shortcut: a.keyLabel("sidebar"), icon: iconSidebar, isCmd: true, run: a.toggleSidebar},
@@ -82,6 +84,39 @@ func (a *App) paletteResults(rawQuery string) []paletteItem {
 	}
 	var results []scored
 
+	if !cmdsOnly {
+		if others := a.otherOpenWindows(); len(others) > 0 && a.host != nil {
+			for i, w := range others {
+				winApp := w
+				if winApp == nil || winApp.closed {
+					continue
+				}
+				title := winApp.docDisplayTitle(winApp.doc)
+				hint := tr("已打开窗口", "Open Window")
+				sc := 150
+				if q != "" {
+					s1, ok := fuzzy.ScoreWithHint(q, title, winApp.docDiskPath(winApp.doc))
+					if !ok {
+						continue
+					}
+					sc = s1 + 35
+				}
+				results = append(results, scored{
+					item: paletteItem{
+						id:    "win:" + title + ":" + string(rune('a'+i%26)),
+						label: title,
+						hint:  hint,
+						icon:  iconSquare,
+						run: func() {
+							a.host.FocusWindow(winApp)
+						},
+					},
+					score: sc,
+				})
+			}
+		}
+	}
+
 	if !cmdsOnly && a.projectRoot != "" {
 		for _, rel := range a.projectMarkdownList() {
 			r := rel
@@ -105,7 +140,7 @@ func (a *App) paletteResults(rawQuery string) []paletteItem {
 					hint:  dir,
 					icon:  iconFile,
 					run: func() {
-						_ = a.openProjectDoc(r, true)
+						a.switchToProjectDoc(r)
 					},
 				},
 				score: sc,

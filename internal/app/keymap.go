@@ -31,6 +31,8 @@ var bindings = []binding{
 	{id: "palette", label: "快速切换文档 / 命令面板", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyP), combo(ui.Cmd, ui.KeyK)}},
 	{id: "project-search", label: "同目录搜索和替换", defaults: []editor.Combo{combo(ui.Cmd|ui.Shift, ui.KeyF)}},
 	{id: "new-doc", label: "新建文档", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyN)}},
+	{id: "new-window", label: "新建窗口", defaults: []editor.Combo{combo(ui.Cmd|ui.Shift, ui.KeyN)}},
+	{id: "close-window", label: "关闭窗口", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyW)}},
 	{id: "open-file", label: "打开文档…", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyO)}},
 	{id: "save", label: "保存", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyS)}},
 	{id: "save-as", label: "另存为…", defaults: []editor.Combo{combo(ui.Cmd|ui.Shift, ui.KeyS)}},
@@ -221,7 +223,7 @@ func (a *App) setKeyBinding(id string, c editor.Combo) {
 		a.prefs.Keys[id] = c.String()
 	}
 	a.bindingsChanged()
-	a.savePrefs()
+	a.saveKeyPrefs()
 }
 
 func (a *App) resetKeyBinding(id string) {
@@ -234,5 +236,5 @@ func (a *App) resetKeyBinding(id string) {
 		delete(a.prefs.Keys, id)
 	}
 	a.bindingsChanged()
-	a.savePrefs()
+	a.saveKeyPrefs()
 }

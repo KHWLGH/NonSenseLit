@@ -103,7 +103,7 @@ func writeAtomic(path string, data []byte, perm os.FileMode, exclusive, syncFile
 		}
 		return writeExclusiveFallback(path, data, perm)
 	}
-	return os.Rename(tmp, path)
+	return renameAtomic(tmp, path)
 }
 
 func writeExclusiveFallback(path string, data []byte, perm os.FileMode) error {

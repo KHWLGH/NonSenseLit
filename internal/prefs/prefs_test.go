@@ -19,6 +19,7 @@ func TestRoundTripAndDefaults(t *testing.T) {
 		t.Fatalf("expected SidebarOpen=true and ImageCopyExternal=true by default, got %+v", p)
 	}
 	if p.EffectiveTheme() != ThemeBungaku || p.EffectiveSidebarTab() != SidebarTabFiles ||
+		p.EffectiveStartupAction() != StartupNewFile ||
 		p.EffectiveImageInsertMode() != ImageInsertInPlace ||
 		p.EffectiveImageAssetsStyle() != ImageAssetsSubdir ||
 		p.EffectiveImageClipboardFallback() != ImageClipboardAssets {
@@ -33,6 +34,7 @@ func TestRoundTripAndDefaults(t *testing.T) {
 	p.CodeNoWrap = true
 	p.NoCodeAutoFormat = true
 	p.NoDefaultTitle = true
+	p.StartupAction = StartupReopenLast
 	p.Keys = map[string]string{"palette": "Ctrl+P"}
 	if err := s.Save(p); err != nil {
 		t.Fatal(err)
@@ -40,6 +42,7 @@ func TestRoundTripAndDefaults(t *testing.T) {
 	q, err := s.Load()
 	if err != nil || !q.Typewriter || !q.DrawAnnotations || !q.NoDim || !q.NoAutosave ||
 		!q.AutoSpace || !q.CodeNoWrap || !q.NoCodeAutoFormat || !q.NoDefaultTitle ||
+		q.EffectiveStartupAction() != StartupReopenLast ||
 		q.Keys["palette"] != "Ctrl+P" {
 		t.Fatalf("loaded %+v %v", q, err)
 	}

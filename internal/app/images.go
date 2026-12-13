@@ -97,6 +97,66 @@ func (a *App) untitledImagesDir() string {
 	return filepath.Join(a.cfg.ConfigDir, "cache", "untitled-images")
 }
 
+// migrateUntitledImages copies any images staged under untitledImagesDir while
+// the document was an unsaved draft into its newly saved local assets directory
+// and rewrites their Markdown URLs to clean relative paths.
+func (a *App) migrateUntitledImages(d *document) {
+	if d == nil || d.ed == nil || d.isUntitled() {
+		return
+	}
+	stageDir, err := filepath.Abs(a.untitledImagesDir())
+	if err != nil {
+		return
+	}
+	urls := d.ed.ImageURLs()
+	if len(urls) == 0 {
+		return
+	}
+	mode := prefs.ImageInsertInPlace
+	fallback := prefs.ImageClipboardAssets
+	if a.prefs != nil {
+		mode = a.prefs.EffectiveImageInsertMode()
+		fallback = a.prefs.EffectiveImageClipboardFallback()
+	}
+	var targetDir string
+	if mode == prefs.ImageInsertInPlace && fallback == prefs.ImageClipboardSameDir {
+		if p := a.docDiskPath(d); p != "" {
+			targetDir = filepath.Dir(p)
+		}
+	}
+	if targetDir == "" {
+		targetDir = a.targetAssetsDiskDir(d)
+	}
+	imgMap := make(map[string]string)
+	for _, rawURL := range urls {
+		if _, seen := imgMap[rawURL]; seen {
+			continue
+		}
+		diskPath, local := a.resolveImageDiskPath(d, rawURL)
+		if !local || diskPath == "" {
+			continue
+		}
+		absImg, err := filepath.Abs(diskPath)
+		if err != nil {
+			continue
+		}
+		if _, inside, err := vault.RelWithin(stageDir, absImg); err != nil || !inside {
+			continue
+		}
+		relURL, err := a.copyImageIntoDir(d, absImg, nil, targetDir, filepath.Base(absImg))
+		if err == nil && relURL != "" && relURL != rawURL {
+			imgMap[rawURL] = relURL
+		}
+	}
+	if len(imgMap) > 0 {
+		d.ed.RelocateImages(imgMap)
+		if a.sourceMode {
+			a.syncEditorToSource(d)
+		}
+		a.clearImageCache()
+	}
+}
+
 // targetAssetsDiskDir returns the disk directory where new assets for doc d
 // should be placed according to prefs.ImageAssetsStyle ("assets",
 // "filename.assets", or "root-assets").
@@ -388,11 +448,12 @@ func (a *App) pickImagesDialog(d *document, at int) {
 	if d == nil || a.disableNativeDialog {
 		return
 	}
+	defaultDir := a.defaultDialogDir()
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:      a.win,
 			Title:       i18n.T("插入图片"),
-			DefaultPath: a.projectRoot,
+			DefaultPath: defaultDir,
 			Multiple:    true,
 			Filters: []mygo.FileFilter{
 				{Name: i18n.T("图片"), Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}},
@@ -755,11 +816,12 @@ func (a *App) replaceImageDialog(d *document, id, oldURL string) {
 	if d == nil || a.disableNativeDialog {
 		return
 	}
+	defaultDir := a.defaultDialogDir()
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:      a.win,
 			Title:       i18n.T("替换图片"),
-			DefaultPath: a.projectRoot,
+			DefaultPath: defaultDir,
 			Filters:     []mygo.FileFilter{{Name: i18n.T("图片"), Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}}},
 		})
 		if err != nil || len(paths) == 0 {
@@ -784,11 +846,12 @@ func (a *App) replaceInlineImageDialog(d *document, at int, oldURL string) {
 	if d == nil || a.disableNativeDialog {
 		return
 	}
+	defaultDir := a.defaultDialogDir()
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:      a.win,
 			Title:       i18n.T("替换行内图片"),
-			DefaultPath: a.projectRoot,
+			DefaultPath: defaultDir,
 			Filters:     []mygo.FileFilter{{Name: i18n.T("图片"), Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "svg"}}},
 		})
 		if err != nil || len(paths) == 0 {

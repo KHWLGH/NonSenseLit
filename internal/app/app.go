@@ -39,10 +39,20 @@ func DefaultConfig() (Config, error) {
 }
 
 // AcquireSingleInstance acquires the platform single-instance lock so a second
-// launch forwards its file/folder arguments to the running window.
+// launch forwards its file/folder arguments (or new-window request) to the
+// running multi-window process. Launches with a custom NONSENSELIT_HOME profile
+// or --new-process run independently without colliding with the primary app.
 func AcquireSingleInstance(_ Config) bool {
 	mygo.App.SetName("NonSenseLit")
 	mygo.App.SetVersion(Version)
+	if strings.TrimSpace(os.Getenv("NONSENSELIT_HOME")) != "" {
+		return true
+	}
+	for _, arg := range os.Args[1:] {
+		if arg == "--new-process" {
+			return true
+		}
+	}
 	return mygo.App.RequestSingleInstanceLock()
 }
 
@@ -140,7 +150,6 @@ type App struct {
 	searchReplaceOpen   bool
 	searchFocusReq      bool
 	searchIx            *search.Index
-	searchCachePath     string
 	searchIndexing      bool
 	searchRescanPending bool
 	searchMu            sync.Mutex
@@ -185,11 +194,14 @@ type App struct {
 	cachedReserved       []editor.Combo
 
 	// Window & platform integration.
-	win        *mygo.Window
-	uiCtx      *ui.Context
-	menuBar    *mygo.Menu
-	mainThread func(func())
-	quitting   bool
+	host            *Manager
+	win             *mygo.Window
+	uiCtx           *ui.Context
+	menuBar         *mygo.Menu
+	mainThread      func(func())
+	closed          bool
+	allowCloseDirty bool
+	quitting        bool
 
 	// Testability hooks (zero overhead in production).
 	disableWatch        bool
@@ -199,8 +211,41 @@ type App struct {
 	onTrash             func(string) error
 }
 
-// New initializes NonSenseLit with the given configuration without starting
-// the OS event loop, making it suitable for both main() and headless ui.Tester.
+func newAppWithPrefs(cfg Config, store prefs.Store, p *prefs.Prefs, host *Manager) *App {
+	if p == nil {
+		p = prefs.Default()
+	}
+	a := &App{
+		cfg:                 cfg,
+		prefsStore:          store,
+		prefs:               p,
+		host:                host,
+		historyIdx:          -1,
+		sidebarOpen:         p.SidebarOpen,
+		sidebarWidth:        p.EffectiveSidebarWidth(),
+		projectSwitcherOpen: ui.NewSignal(false),
+		moreMenuOpen:        ui.NewSignal(false),
+		topBarHovered:       ui.NewSignal(false),
+		statusBarHovered:    ui.NewSignal(false),
+		sidebarEdgeHovered:  ui.NewSignal(false),
+		renameInput:         ui.NewSignal(""),
+		paletteQuery:        ui.NewSignal(""),
+		searchQuery:         ui.NewSignal(""),
+		searchReplace:       ui.NewSignal(""),
+		images:              make(map[string]*imageEntry),
+		imageDecodeSem:      make(chan struct{}, max(2, runtime.NumCPU()/2)),
+		remoteCacheDir:      filepath.Join(cfg.ConfigDir, "cache", "remote-images"),
+		modelRev:            ui.NewSignal(uint64(1)),
+		modelGen:            1,
+		optionsRevision:     1,
+	}
+	a.applyLanguage()
+	a.ensureStyleConfigLoaded()
+	return a
+}
+
+// New initializes a single NonSenseLit document window controller without
+// starting the OS event loop, making it suitable for headless ui.Tester tests.
 func New(cfg Config) (*App, error) {
 	if cfg.ConfigDir == "" {
 		var err error
@@ -219,60 +264,37 @@ func New(cfg Config) (*App, error) {
 		p = prefs.Default()
 	}
 
-	a := &App{
-		cfg:                 cfg,
-		prefsStore:          store,
-		prefs:               p,
-		historyIdx:          -1,
-		sidebarOpen:         p.SidebarOpen,
-		sidebarWidth:        p.EffectiveSidebarWidth(),
-		projectSwitcherOpen: ui.NewSignal(false),
-		moreMenuOpen:        ui.NewSignal(false),
-		topBarHovered:       ui.NewSignal(false),
-		statusBarHovered:    ui.NewSignal(false),
-		sidebarEdgeHovered:  ui.NewSignal(false),
-		renameInput:         ui.NewSignal(""),
-		paletteQuery:        ui.NewSignal(""),
-		searchQuery:         ui.NewSignal(""),
-		searchReplace:       ui.NewSignal(""),
-		searchCachePath:     filepath.Join(cfg.ConfigDir, "search-cache.bin"),
-		images:              make(map[string]*imageEntry),
-		imageDecodeSem:      make(chan struct{}, max(2, runtime.NumCPU()/2)),
-		remoteCacheDir:      filepath.Join(cfg.ConfigDir, "cache", "remote-images"),
-		modelRev:            ui.NewSignal(uint64(1)),
-		modelGen:            1,
-		optionsRevision:     1,
-	}
+	a := newAppWithPrefs(cfg, store, p, nil)
 
-	a.applyLanguage()
-	a.ensureStyleConfigLoaded()
-	a.loadSearchCache()
-
-	// Determine initial open target: explicit OpenPath > CLI args > LastFile > LastProject > blank untitled.
+	// Determine initial open target (Typora document-first logic):
+	// explicit OpenPath > CLI args > LastFile (only when StartupReopenLast) > blank untitled draft.
 	target := strings.TrimSpace(cfg.OpenPath)
+	forceNew := false
 	if target == "" && cfg.StartupGuard {
-		if args := documentArguments(os.Args[1:], ""); len(args) > 0 {
+		args, newWin := parseInstanceArgs(os.Args[1:], "")
+		forceNew = newWin
+		if len(args) > 0 {
 			target = args[0]
 		}
 	}
 	if target != "" {
 		if err := a.openSystemPath(target); err != nil {
+			a.sidebarOpen = false
 			a.newUntitledDoc()
 		}
-	} else if lf := strings.TrimSpace(p.LastFile); lf != "" {
-		if info, err := os.Stat(lf); err == nil && !info.IsDir() && vault.IsMarkdown(lf) {
-			if err := a.openDocumentFile(lf); err != nil {
+	} else if !forceNew && p.EffectiveStartupAction() == prefs.StartupReopenLast {
+		if lf := strings.TrimSpace(p.LastFile); lf != "" {
+			if info, err := os.Stat(lf); err == nil && !info.IsDir() && vault.IsMarkdown(lf) {
+				if err := a.openDocumentFile(lf); err != nil {
+					a.sidebarOpen = false
+					a.newUntitledDoc()
+				}
+			} else {
+				a.sidebarOpen = false
 				a.newUntitledDoc()
 			}
 		} else {
-			a.newUntitledDoc()
-		}
-	} else if lp := strings.TrimSpace(p.LastProject); lp != "" {
-		if info, err := os.Stat(lp); err == nil && info.IsDir() {
-			if err := a.openProject(lp); err != nil {
-				a.newUntitledDoc()
-			}
-		} else {
+			a.sidebarOpen = false
 			a.newUntitledDoc()
 		}
 	} else {
@@ -283,45 +305,104 @@ func New(cfg Config) (*App, error) {
 	return a, nil
 }
 
-// Run creates the native MyGo window and enters the platform event loop.
+// Run creates the native MyGo window(s) via Manager and enters the platform
+// event loop so multi-window / multi-instance routing works seamlessly.
 func (a *App) Run() error {
+	m := &Manager{
+		cfg:                 a.cfg,
+		prefsStore:          a.prefsStore,
+		prefs:               a.prefs,
+		disableWatch:        a.disableWatch,
+		disableNativeDialog: a.disableNativeDialog,
+	}
+	a.host = m
+
 	mygo.App.SetName("NonSenseLit")
 	mygo.App.SetVersion(Version)
 	mygo.App.SetOpenFileExtensions("md", "markdown", "mdx")
 
 	mygo.App.OnOpenFile(func(path string) {
-		a.runOnMain(func() {
-			_ = a.openSystemPath(path)
-			if a.win != nil {
-				a.win.Show()
-				a.win.Focus()
-			}
+		m.onMain(func() {
+			_, _ = m.OpenPath(path, m.activeWindow())
 		})
 	})
 
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
-		a.runOnMain(func() {
-			for _, p := range documentArguments(args, workingDir) {
-				if err := a.openSystemPath(p); err == nil {
-					break
-				}
-			}
-			if a.win != nil {
-				a.win.Show()
-				a.win.Focus()
+		m.onMain(func() {
+			m.HandleSecondInstance(args, workingDir)
+		})
+	})
+
+	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		m.onMain(func() {
+			if !hasVisibleWindows && len(m.windows) == 0 {
+				m.OpenNewUntitled(nil)
 			}
 		})
 	})
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if e != nil && e.SessionEnding {
+			m.sessionEnding = true
+			for _, w := range append([]*App(nil), m.windows...) {
+				w.flushPendingSave()
+				w.persistSession()
+				w.stopWatcher()
+				w.stopStyleConfigPoll()
+			}
+			return
+		}
+		m.quittingAll = true
+	})
+
+	mygo.App.OnWindowAllClosed(func() {
+		if runtime.GOOS != "darwin" {
+			mygo.App.Quit()
+			return
+		}
+		m.refreshAllMenus()
+	})
+
+	mygo.App.OnReady(func() {
+		m.installPlatformTaskbarAndDock()
+		opts := m.windowOptionsFor(nil, a)
+		a.attachWindow(opts)
+		m.windows = append(m.windows, a)
+		m.active = a
+		if a.cfg.StartupGuard {
+			if extra, _ := parseInstanceArgs(os.Args[1:], ""); len(extra) > 1 {
+				m.OpenPaths(extra[1:], nil)
+			}
+		}
+		m.refreshAllMenus()
+	})
+
+	return mygo.App.Run()
+}
+
+func (a *App) attachWindow(opts mygo.WindowOptions) {
+	a.win = newAppWindow(opts, a.View)
+	a.mainThread = a.win.Update
+	a.syncWindowChrome()
+	if a.host == nil {
+		a.installNativeMenu()
+	}
+
+	a.win.OnClose(func(e *mygo.CloseEvent) {
+		if a.host != nil {
+			a.host.handleWindowCloseEvent(a, e.PreventDefault)
+			return
+		}
 		if a.doc != nil && a.doc.isDirty() {
-			if !a.prefs.NoAutosave && !a.doc.isUntitled() {
+			if !a.needsUnsavedPrompt() {
 				_ = a.saveCurrentSync()
-			} else if !a.quitting {
+			} else if !a.allowCloseDirty {
 				e.PreventDefault()
 				a.promptUnsaved(func() {
-					a.quitting = true
-					mygo.App.Quit()
+					a.allowCloseDirty = true
+					if a.win != nil {
+						a.win.Close()
+					}
 				})
 				return
 			}
@@ -331,90 +412,54 @@ func (a *App) Run() error {
 		a.stopStyleConfigPoll()
 	})
 
-	mygo.App.OnWindowAllClosed(func() {
-		if runtime.GOOS != "darwin" {
-			mygo.App.Quit()
+	a.win.OnClosed(func() {
+		if a.host != nil {
+			a.host.finalizeWindowClose(a)
+			return
 		}
+		a.closed = true
+		a.persistSession()
+		a.stopWatcher()
+		a.stopStyleConfigPoll()
 	})
 
-	mygo.App.OnReady(func() {
-		opts := mygo.WindowOptions{
-			Title:         a.windowTitle(),
-			Width:         1220,
-			Height:        800,
-			MinWidth:      640,
-			MinHeight:     440,
-			TitleBarStyle: mygo.TitleBarHiddenInset,
-		}
-		a.win = newAppWindow(opts, a.View)
-		a.mainThread = a.win.Update
-		a.syncWindowChrome()
-		a.installNativeMenu()
-
-		a.win.OnClose(func(e *mygo.CloseEvent) {
-			if a.doc != nil && a.doc.isDirty() {
-				if !a.prefs.NoAutosave && !a.doc.isUntitled() {
-					_ = a.saveCurrentSync()
-				} else if !a.quitting {
-					e.PreventDefault()
-					a.promptUnsaved(func() {
-						a.quitting = true
-						if a.win != nil {
-							a.win.Close()
-						}
-					})
-					return
-				}
+	a.win.OnFocus(func() {
+		a.runOnMain(func() {
+			if a.host != nil {
+				a.host.onWindowFocused(a)
 			}
-			a.persistSession()
-			a.stopWatcher()
-			a.stopStyleConfigPoll()
-		})
-
-		a.win.OnFocus(func() {
-			a.runOnMain(func() {
-				if a.doc != nil {
-					a.checkDisk(a.doc)
+			if a.doc != nil {
+				a.checkDisk(a.doc)
+			}
+			if a.checkStyleConfig(false) {
+				a.optionsRevision++
+				if a.host != nil {
+					a.host.broadcastStyleReloaded(a)
 				}
-				if a.checkStyleConfig(false) {
-					a.optionsRevision++
-					a.modelChanged()
-				}
-			})
+				a.modelChanged()
+			}
 		})
-
-		a.win.Show()
 	})
 
-	return mygo.App.Run()
+	a.win.Show()
 }
 
 func documentArguments(args []string, workingDir string) []string {
-	var out []string
-	for _, raw := range args {
-		if raw == "" || strings.HasPrefix(raw, "-") {
-			continue
-		}
-		p := raw
-		if !filepath.IsAbs(p) && workingDir != "" {
-			p = filepath.Join(workingDir, p)
-		}
-		p = filepath.Clean(p)
-		if info, err := os.Stat(p); err == nil {
-			if info.IsDir() || vault.IsMarkdown(p) {
-				out = append(out, p)
-			}
-		}
-	}
-	return out
+	paths, _ := parseInstanceArgs(args, workingDir)
+	return paths
 }
 
 func (a *App) runOnMain(fn func()) {
-	if fn == nil {
+	if fn == nil || a.closed {
 		return
 	}
 	if a.mainThread != nil {
-		a.mainThread(fn)
+		a.mainThread(func() {
+			if a.closed {
+				return
+			}
+			fn()
+		})
 		return
 	}
 	fn()
@@ -435,23 +480,25 @@ func (a *App) watchModel() {
 }
 
 func (a *App) syncWindowChrome() {
-	if a.win == nil {
-		return
-	}
-	a.win.SetTitle(a.windowTitle())
-	if a.doc != nil {
-		a.win.SetDocumentEdited(a.doc.isDirty())
-		if p := a.docDiskPath(a.doc); p != "" {
-			a.win.SetRepresentedFile(p)
+	if a.win != nil && !a.win.IsDestroyed() {
+		a.win.SetTitle(a.windowTitle())
+		if a.doc != nil {
+			a.win.SetDocumentEdited(a.doc.isDirty())
+			if p := a.docDiskPath(a.doc); p != "" {
+				a.win.SetRepresentedFile(p)
+			} else {
+				a.win.SetRepresentedFile("")
+			}
+		}
+		pal := a.palette()
+		if pal.dark {
+			a.win.SetWindowButtonsTheme(mygo.ThemeDark)
 		} else {
-			a.win.SetRepresentedFile("")
+			a.win.SetWindowButtonsTheme(mygo.ThemeLight)
 		}
 	}
-	pal := a.palette()
-	if pal.dark {
-		a.win.SetWindowButtonsTheme(mygo.ThemeDark)
-	} else {
-		a.win.SetWindowButtonsTheme(mygo.ThemeLight)
+	if a.host != nil {
+		a.host.onWindowChromeChanged()
 	}
 }
 
@@ -479,6 +526,10 @@ func (a *App) setLanguage(lang string) {
 		return
 	}
 	a.prefs.Language = lang
+	if a.host != nil {
+		a.host.broadcastLanguageChanged(a)
+		return
+	}
 	a.applyLanguage()
 	a.savePrefs()
 	a.installNativeMenu()
@@ -486,12 +537,37 @@ func (a *App) setLanguage(lang string) {
 }
 
 func (a *App) savePrefs() {
+	if a.host != nil {
+		a.host.broadcastPrefsChanged(a, false)
+		return
+	}
 	if a.prefs == nil || a.prefsStore.Path == "" {
 		return
 	}
 	_ = a.prefsStore.Save(a.prefs)
 	a.optionsRevision++
 	a.modelChanged()
+}
+
+func (a *App) saveKeyPrefs() {
+	if a.host != nil {
+		a.host.broadcastPrefsChanged(a, true)
+		return
+	}
+	a.savePrefs()
+}
+
+func (a *App) recordOpenedFile(abs string) {
+	if abs == "" {
+		return
+	}
+	if a.prefs != nil {
+		a.prefs.LastFile = abs
+		a.prefs.AddRecentFile(abs)
+	}
+	if a.host != nil {
+		a.host.onRecentFilesChanged(a, abs)
+	}
 }
 
 func (a *App) persistSession() {
@@ -572,16 +648,65 @@ func (a *App) openDocumentFile(path string) error {
 	a.pushHistory(historyEntry{rel: rel})
 	a.refreshProjectDocs()
 	a.startWatcher()
+	a.resetSearchIndex()
 	if !isBroadUserDir(dir) {
+		a.loadSearchCache()
 		a.scheduleSearchRefresh()
 	}
-	if a.prefs != nil {
-		a.prefs.LastFile = abs
-		a.prefs.AddRecentFile(abs)
-	}
+	a.recordOpenedFile(abs)
 	a.persistSession()
 	a.modelChanged()
 	return nil
+}
+
+// openRecentDocument opens a file chosen from Recent Documents (Typora style:
+// focuses an existing window if open, reuses a clean empty untitled window,
+// otherwise spawns a new independent window).
+func (a *App) openRecentDocument(path string) {
+	if a.host != nil {
+		if _, err := a.host.OpenPath(path, a); err != nil {
+			a.notifyError("打开文档失败：%v", err)
+		}
+		return
+	}
+	a.confirmUnsaved(func() {
+		if err := a.openDocumentFile(path); err != nil {
+			a.notifyError("打开文档失败：%v", err)
+		}
+	})
+}
+
+// switchToProjectDoc opens a sibling document in-place (confirming unsaved
+// changes if needed), or focuses an existing window if already open elsewhere.
+func (a *App) switchToProjectDoc(rel string) {
+	if a.projectRoot == "" {
+		return
+	}
+	full, err := vault.Resolve(a.projectRoot, rel)
+	if err != nil {
+		a.notifyError("打开文档失败：%v", err)
+		return
+	}
+	run := func() error {
+		a.confirmUnsaved(func() {
+			if err := a.openProjectDoc(rel, true); err != nil {
+				a.notifyError("打开文档失败：%v", err)
+			}
+		})
+		return nil
+	}
+	if a.host != nil {
+		_ = a.host.SwitchOrFocusFile(a, full, run)
+		return
+	}
+	_ = run()
+}
+
+func (a *App) otherOpenWindows() []*App {
+	if a.host == nil {
+		return nil
+	}
+	return a.host.OtherWindows(a)
 }
 
 func (a *App) openAbout() {
@@ -633,6 +758,8 @@ func (a *App) openProject(dir string) error {
 	a.prefs.AddRecentProject(abs)
 	a.refreshProjectDocs()
 	a.startWatcher()
+	a.resetSearchIndex()
+	a.loadSearchCache()
 	a.scheduleSearchRefresh()
 
 	// Restore last opened document in this project, else first .md file, else blank untitled.
@@ -675,10 +802,7 @@ func (a *App) openProjectDoc(rel string, recordHistory bool) error {
 		return err
 	}
 	a.setActiveDocument(d)
-	if a.prefs != nil {
-		a.prefs.LastFile = full
-		a.prefs.AddRecentFile(full)
-	}
+	a.recordOpenedFile(full)
 	if recordHistory || len(a.history) == 0 {
 		a.pushHistory(historyEntry{rel: rel})
 	}
@@ -798,7 +922,11 @@ func (a *App) renameCurrentNote(newName string) {
 			return
 		}
 		a.doc.standalonePath = dst
+		a.recordOpenedFile(dst)
 		a.startWatcher()
+		if a.host != nil {
+			a.host.onDocumentFileSaved(a, dst)
+		}
 		a.modelChanged()
 	}
 }
@@ -817,8 +945,10 @@ func (a *App) trashCurrentNote() {
 			a.notifyError("移至回收站失败：%v", err)
 			return
 		}
-		a.stopWatcher()
-		a.newUntitledDoc()
+		a.resetToUntitledDoc()
+		if a.host != nil {
+			a.host.onDocumentFileSaved(a, full)
+		}
 		a.notify("已移至系统回收站：%s", filepath.Base(full))
 	}
 }
@@ -876,6 +1006,12 @@ func (a *App) onProjectPathMoved(oldRel, newRel string, isDir bool, oldDocs []st
 
 	updated := a.rewriteProjectLinksOnMove(oldRel, newRel, isDir, oldDocs)
 	a.refreshProjectDocs()
+	if full := a.docDiskPath(a.doc); full != "" {
+		a.recordOpenedFile(full)
+		if a.host != nil {
+			a.host.onDocumentFileSaved(a, full)
+		}
+	}
 	a.persistSession()
 	a.scheduleSearchRefresh()
 	if updated > 0 {
@@ -900,11 +1036,10 @@ func (a *App) deleteProjectItem(rel string, isDir bool) {
 	wasActive := a.doc != nil && (a.doc.rel == rel || (isDir && strings.HasPrefix(a.doc.rel, rel+"/")))
 	a.refreshProjectDocs()
 	if wasActive {
-		if first := a.firstProjectDoc(); first != "" {
-			_ = a.openProjectDoc(first, false)
-		} else {
-			a.newUntitledDoc()
-		}
+		a.resetToUntitledDoc()
+	}
+	if a.host != nil {
+		a.host.onDocumentFileSaved(a, full)
 	}
 	a.scheduleSearchRefresh()
 	a.notify("已移至系统回收站：%s", filepath.Base(rel))
@@ -1038,11 +1173,13 @@ func (a *App) openFileDialog() {
 	if a.disableNativeDialog {
 		return
 	}
+	defaultDir := a.defaultDialogDir()
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:      a.win,
 			Title:       tr("打开文档", "Open Document"),
-			DefaultPath: a.projectRoot,
+			DefaultPath: defaultDir,
+			Multiple:    true,
 			Filters: []mygo.FileFilter{
 				{Name: "Markdown", Extensions: []string{"md", "markdown", "mdx"}},
 			},
@@ -1051,9 +1188,15 @@ func (a *App) openFileDialog() {
 			return
 		}
 		a.runOnMain(func() {
-			if err := a.openSystemPath(paths[0]); err != nil {
-				a.notifyError("打开文档失败：%v", err)
+			if a.host != nil {
+				a.host.OpenPaths(paths, a)
+				return
 			}
+			a.confirmUnsaved(func() {
+				if err := a.openSystemPath(paths[0]); err != nil {
+					a.notifyError("打开文档失败：%v", err)
+				}
+			})
 		})
 	}()
 }

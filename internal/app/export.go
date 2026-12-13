@@ -342,16 +342,13 @@ func buildDOCXPalette(th *ui.Theme, pg editor.Page) docx.Palette {
 // Native export dialogs.
 
 func (a *App) defaultExportFilename(ext string) string {
-	name := a.docDisplayTitle(a.doc)
+	name := a.suggestedSaveBaseName(a.doc)
 	if name == "" {
 		name = "NonSenseLit"
 	}
 	base := name + ext
-	if a.projectRoot != "" {
-		return filepath.Join(a.projectRoot, base)
-	}
-	if a.doc != nil && a.doc.standalonePath != "" {
-		return filepath.Join(filepath.Dir(a.doc.standalonePath), base)
+	if dir := a.defaultDialogDir(); dir != "" {
+		return filepath.Join(dir, base)
 	}
 	return base
 }

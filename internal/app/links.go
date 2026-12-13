@@ -83,16 +83,32 @@ func (a *App) followLink(raw string) {
 		if err == nil {
 			if info, statErr := os.Stat(full); statErr == nil && !info.IsDir() {
 				if vault.IsMarkdown(targetRel) {
-					if err := a.openProjectDoc(targetRel, true); err != nil {
-						a.notifyError("打开链接失败：%v", err)
-						return
+					openTarget := func() error {
+						if err := a.openProjectDoc(targetRel, true); err != nil {
+							a.notifyError("打开链接失败：%v", err)
+							return err
+						}
+						if hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
+							a.doc.ed.JumpToAnchor(anchor)
+							if a.historyIdx >= 0 && a.historyIdx < len(a.history) {
+								a.history[a.historyIdx].anchor = anchor
+							}
+						}
+						return nil
 					}
-					if hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
-						a.doc.ed.JumpToAnchor(anchor)
-						if a.historyIdx >= 0 && a.historyIdx < len(a.history) {
-							a.history[a.historyIdx].anchor = anchor
+					if a.host != nil {
+						if existing := a.host.FindWindowByFile(full); existing != nil && existing != a {
+							a.host.FocusWindow(existing)
+							if hasAnchor && anchor != "" && existing.doc != nil && existing.doc.ed != nil {
+								existing.runOnMain(func() {
+									existing.doc.ed.JumpToAnchor(anchor)
+									existing.modelChanged()
+								})
+							}
+							return
 						}
 					}
+					a.confirmUnsaved(func() { _ = openTarget() })
 					return
 				}
 				a.revealPath(full)
@@ -105,9 +121,23 @@ func (a *App) followLink(raw string) {
 			candidate := filepath.Clean(filepath.Join(filepath.Dir(docPath), filepath.FromSlash(pathPart)))
 			if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
 				if vault.IsMarkdown(candidate) {
-					if err := a.openDocumentFile(candidate); err == nil && hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
-						a.doc.ed.JumpToAnchor(anchor)
+					if a.host != nil {
+						if existing := a.host.FindWindowByFile(candidate); existing != nil && existing != a {
+							a.host.FocusWindow(existing)
+							if hasAnchor && anchor != "" && existing.doc != nil && existing.doc.ed != nil {
+								existing.runOnMain(func() {
+									existing.doc.ed.JumpToAnchor(anchor)
+									existing.modelChanged()
+								})
+							}
+							return
+						}
 					}
+					a.confirmUnsaved(func() {
+						if err := a.openDocumentFile(candidate); err == nil && hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
+							a.doc.ed.JumpToAnchor(anchor)
+						}
+					})
 					return
 				}
 				a.revealPath(candidate)
@@ -124,9 +154,23 @@ func (a *App) followLink(raw string) {
 		candidate := filepath.Clean(filepath.Join(baseDir, filepath.FromSlash(pathPart)))
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			if vault.IsMarkdown(candidate) {
-				if err := a.openDocumentFile(candidate); err == nil && hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
-					a.doc.ed.JumpToAnchor(anchor)
+				if a.host != nil {
+					if existing := a.host.FindWindowByFile(candidate); existing != nil && existing != a {
+						a.host.FocusWindow(existing)
+						if hasAnchor && anchor != "" && existing.doc != nil && existing.doc.ed != nil {
+							existing.runOnMain(func() {
+								existing.doc.ed.JumpToAnchor(anchor)
+								existing.modelChanged()
+							})
+						}
+						return
+					}
 				}
+				a.confirmUnsaved(func() {
+					if err := a.openDocumentFile(candidate); err == nil && hasAnchor && anchor != "" && a.doc != nil && a.doc.ed != nil {
+						a.doc.ed.JumpToAnchor(anchor)
+					}
+				})
 				return
 			}
 			a.revealPath(candidate)

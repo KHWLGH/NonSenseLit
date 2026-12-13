@@ -66,6 +66,14 @@ const (
 	ThemeMono     = "mono"     // crisp monochrome paper-ink
 )
 
+// Startup action values when NonSenseLit launches without a file argument.
+const (
+	// StartupNewFile opens a fresh in-memory untitled draft (Typora default).
+	StartupNewFile = ""
+	// StartupReopenLast reopens LastFile if it still exists on disk.
+	StartupReopenLast = "reopen-last"
+)
+
 // Left sidebar tabs.
 const (
 	SidebarTabFiles   = "files"
@@ -194,6 +202,11 @@ type Prefs struct {
 	// "Ctrl+Shift+K"; a command left out keeps its default.
 	Keys map[string]string `json:"keys,omitempty"`
 
+	// StartupAction controls what happens when NonSenseLit launches with no
+	// file argument: "" (StartupNewFile, Typora default: open blank untitled
+	// draft) or "reopen-last" (reopen LastFile if it exists).
+	StartupAction string `json:"startupAction,omitempty"`
+
 	// NonSenseLit Typora UI preferences.
 	// Theme selects the active visual theme: "bungaku" (default), "midnight",
 	// "sepia", or "mono".
@@ -316,6 +329,15 @@ func IsValidTheme(id string) bool {
 // IsDarkTheme reports whether theme is a dark appearance theme.
 func IsDarkTheme(theme string) bool {
 	return theme == ThemeMidnight
+}
+
+// EffectiveStartupAction returns StartupReopenLast when explicitly configured,
+// otherwise StartupNewFile (Typora default: open blank untitled draft).
+func (p *Prefs) EffectiveStartupAction() string {
+	if p != nil && p.StartupAction == StartupReopenLast {
+		return StartupReopenLast
+	}
+	return StartupNewFile
 }
 
 // EffectiveSidebarTab returns SidebarTabOutline when set to "outline",
@@ -622,6 +644,9 @@ func (p *Prefs) normalize() {
 	}
 	if !IsValidTheme(p.LastLightTheme) || IsDarkTheme(p.LastLightTheme) {
 		p.LastLightTheme = ""
+	}
+	if p.StartupAction != StartupReopenLast {
+		p.StartupAction = StartupNewFile
 	}
 	if p.SidebarTab != SidebarTabFiles && p.SidebarTab != SidebarTabOutline {
 		p.SidebarTab = ""

@@ -491,6 +491,17 @@ func (a *App) settingsGeneralTab(pal zinePalette) {
 		})
 	})
 
+	a.settingsRow(tr("启动行为", "On Launch"), "", pal, func() {
+		opts := [][2]string{
+			{prefs.StartupNewFile, tr("新建空白文档", "New Blank File")},
+			{prefs.StartupReopenLast, tr("恢复上次文档", "Reopen Last File")},
+		}
+		a.settingsSegment("set-startup", opts, p.EffectiveStartupAction(), pal, func(v string) {
+			p.StartupAction = v
+			a.savePrefs()
+		})
+	})
+
 	a.settingsRow(i18n.T("自动保存"), "", pal, func() {
 		a.zineSwitch("set-autosave", !p.NoAutosave, func() {
 			p.NoAutosave = !p.NoAutosave
@@ -673,6 +684,9 @@ func (a *App) settingsAppearanceTab(pal zinePalette) {
 			a.zineSmallBtn("style-reload", tr("重载", "Reload"), false, func() {
 				a.checkStyleConfig(true)
 				a.optionsRevision++
+				if a.host != nil {
+					a.host.broadcastStyleReloaded(a)
+				}
 				a.modelChanged()
 				a.notify("已重新加载 style.json")
 			})

@@ -745,6 +745,9 @@ func (a *App) styleConfigTick() {
 		a.styleCfg.lastCheck = c.Now()
 		if a.checkStyleConfig(false) {
 			a.optionsRevision++
+			if a.host != nil {
+				a.host.broadcastStyleReloaded(a)
+			}
 			a.modelChanged()
 		}
 	})
