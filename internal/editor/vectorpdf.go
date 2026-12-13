@@ -102,7 +102,6 @@ func (e *Editor) ExportVectorPage(vp *pdf.VectorPage, o Options, top, bottom flo
 	vp.FillRect(0, 0, vp.Width, vp.Height, 0, pdfRGBA(t.Background))
 
 	vp.PushClip(0, float64(paperMargin)*sy, vp.Width, float64(bottom-top)*sy, 0)
-	e.exportVectorHeader(vp, o, top, bottom, sx, sy, sc, px, py, pw, ph)
 	e.exportVectorDecorations(vp, t, pg, top, bottom, sx, sy, sc, px, py, pw, ph)
 	e.exportVectorRows(vp, o, t, pg, top, bottom, tops, paperH, paperMargin, 0, sx, sy, sc, px, py, pw, ph)
 	vp.PopClip()
@@ -120,60 +119,6 @@ func estimateVectorTextWidth(s string, size float64) float64 {
 	w, _ := l.Size()
 	return float64(w)
 }
-
-func (e *Editor) exportVectorHeader(
-	vp *pdf.VectorPage, o Options, top, bottom float32,
-	sx, sy, sc float64,
-	px, py, pw, ph func(float32) float64,
-) {
-	h := &e.header
-	pg := e.page
-	if h.coverRect.H > 0 && h.coverRect.Y+h.coverRect.H > top && h.coverRect.Y < bottom {
-		r := h.coverRect
-		if !strings.HasPrefix(e.Doc.Cover, "gradient:") && o.LoadRawImage != nil {
-			if img := o.LoadRawImage(e.Doc.Cover); img != nil {
-				b := img.Bounds()
-				iw, ih := b.Dx(), b.Dy()
-				if iw > 0 && ih > 0 {
-					s := max(r.W/float32(iw), r.H/float32(ih))
-					w, hh := float32(iw)*s, float32(ih)*s
-					place := ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-hh)*float32(e.coverY()+1)/2, W: w, H: hh}
-					vp.PushClip(px(r.X), py(r.Y), pw(r.W), ph(r.H), 0)
-					vp.DrawImage(img, px(place.X), py(place.Y), pw(place.W), ph(place.H), 0)
-					vp.PopClip()
-					goto afterCover
-				}
-			}
-		}
-		colors, ok := pg.Covers[strings.TrimPrefix(e.Doc.Cover, "gradient:")]
-		if !ok {
-			colors = [2]mygostyle.Color{pg.Hover, pg.Hover}
-		}
-		const bands = 24
-		bandH := r.H / bands
-		for i := 0; i < bands; i++ {
-			u := (float32(i) + 0.5) / bands
-			col := colors[0].Mix(colors[1], u)
-			vp.FillRect(px(r.X), py(r.Y+float32(i)*bandH), pw(r.W), ph(bandH+0.5), 0, pdfRGBA(col))
-		}
-	}
-afterCover:
-	if h.iconRect.H > 0 && e.Doc.Icon != "" && h.iconRect.Y+h.iconRect.H > top && h.iconRect.Y < bottom {
-		ir := h.iconRect
-		sz := float32(iconSize * .82)
-		span := ui.Span{Text: e.Doc.Icon, Style: mygostyle.FontSize(sz)}
-		w, th := textlayout.ShapeRichText([]ui.Span{span}, mygostyle.FontSize(sz), 0).Size()
-		if containsColorEmoji(e.Doc.Icon) {
-			vp.DrawText(e.Doc.Icon, px(ir.X+(ir.W-w)/2), py(ir.Y+(ir.H+th)/2-th*0.18), pw(w), float64(sz)*sy, pdf.TextStyle{Family: pdf.FontSans}, pdfRGBA(tTextFallback(e.Doc.Icon)))
-			e.drawEmojiSprite(vp, e.Doc.Icon, sz, mygostyle.Color{}, px(ir.X+(ir.W-w)/2), py(ir.Y+(ir.H-th)/2), sx, sy)
-		} else {
-			vp.DrawText(e.Doc.Icon, px(ir.X+(ir.W-w)/2), py(ir.Y+(ir.H+th)/2-th*0.18), pw(w), float64(sz)*sy, pdf.TextStyle{Family: pdf.FontSans}, pdfRGBA(pg.Marker))
-		}
-	}
-	_ = sc
-}
-
-func tTextFallback(_ string) mygostyle.Color { return mygostyle.RGB(31, 35, 41) }
 
 func (e *Editor) exportVectorDecorations(
 	vp *pdf.VectorPage, t *ui.Theme, pg Page, top, bottom float32,

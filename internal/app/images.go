@@ -407,32 +407,6 @@ func (a *App) pickImagesDialog(d *document, at int) {
 	}()
 }
 
-func (a *App) pickCoverDialog(d *document, done func(url string)) {
-	if d == nil || done == nil || a.disableNativeDialog {
-		return
-	}
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent:      a.win,
-			Title:       i18n.T("选择封面图片"),
-			DefaultPath: a.projectRoot,
-			Filters: []mygo.FileFilter{
-				{Name: i18n.T("图片"), Extensions: []string{"png", "jpg", "jpeg", "webp"}},
-			},
-		})
-		if err != nil || len(paths) == 0 {
-			return
-		}
-		a.runOnMain(func() {
-			if u, err := a.InsertImageFromDisk(d, paths[0]); err == nil {
-				done(u)
-				a.scheduleAutosave(d)
-				a.modelChanged()
-			}
-		})
-	}()
-}
-
 // Async image decode & cache.
 
 func (a *App) clearImageCache() {

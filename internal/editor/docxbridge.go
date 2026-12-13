@@ -303,6 +303,21 @@ func RenderMathPNG(src string, display bool, fontSize, width float32, theme *ui.
 	return data, float32(canvasW), float32(canvasH), nil
 }
 
+const (
+	coverHeight = 200
+	coverMax    = 360
+)
+
+func coverPlace(b *ui.Bitmap, r ui.Rect, y float64) ui.Rect {
+	iw, ih := b.Size()
+	if iw <= 0 || ih <= 0 {
+		return r
+	}
+	s := max(r.W/float32(iw), r.H/float32(ih))
+	w, h := float32(iw)*s, float32(ih)*s
+	return ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-h)*float32(y+1)/2, W: w, H: h}
+}
+
 // RenderCoverPNG renders a document header cover banner (Oklab gradient or
 // repositioned CoverY picture) offscreen as PNG, returning the encoded PNG bytes
 // and its logical DIP width and height.

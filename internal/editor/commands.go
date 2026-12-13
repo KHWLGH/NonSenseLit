@@ -13,34 +13,6 @@ func (e *Editor) InsertMath() {
 	e.Focus()
 }
 
-// EditPageIcon gives the page an icon when it has none and opens the icon
-// picker.
-func (e *Editor) EditPageIcon() {
-	if e.Doc.Icon == "" {
-		e.Engine.SetPageIcon(pageEmoji[0])
-	}
-	e.header.iconOpen, e.header.coverOpen = true, false
-}
-
-// EditCover gives the page a cover when it has none and opens the cover
-// picker.
-func (e *Editor) EditCover() {
-	if e.Doc.Cover == "" {
-		e.Engine.SetCover("gradient:" + document.CoverGradients[0])
-	}
-	e.header.coverOpen, e.header.iconOpen = true, false
-}
-
-// EditFrontmatter opens the inline YAML frontmatter editor at the top of the page.
-func (e *Editor) EditFrontmatter() {
-	if e.ReadOnly || e.hideFrontmatter {
-		return
-	}
-	e.closeHeader()
-	e.startFrontmatterEdit()
-	e.Scroll.SetY(0)
-}
-
 // sectionHeadings are the indexes of the top-level headings of the
 // section level of the heading holding the caret: the caret's section
 // heading, and its siblings.

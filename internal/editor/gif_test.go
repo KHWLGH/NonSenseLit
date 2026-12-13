@@ -388,31 +388,6 @@ func TestAnimatedGIFPlaybackInBlockInlineLightboxAndCover(t *testing.T) {
 			t.Fatalf("closing lightbox should clear frames: open=%v frames=%d", e.imageViewer.open, len(e.imageViewer.frames))
 		}
 	})
-
-	t.Run("document cover GIF animates across frames", func(t *testing.T) {
-		e := New("# Title\n\nBody")
-		e.Doc.Cover = "cover.gif"
-		tt := ui.NewTester(func() {
-			c := ui.Current()
-			View(e, Options{
-				Width:     600,
-				Theme:     c.Theme(),
-				LoadImage: func(string) ImageResource { return res },
-			})
-		}, 600, 600)
-		tt.Frame()
-		cr := e.header.coverRect
-		if cr.W <= 0 || cr.H <= 0 {
-			t.Fatalf("empty coverRect %+v", cr)
-		}
-		cx, cy := int(cr.X+cr.W/2), int(cr.Y+cr.H/2)
-
-		alignGIFPhase(e, tt, cycle, 50*time.Millisecond)
-		assertMostlyRed(t, "cover frame 0", tt.Image().RGBAAt(cx, cy))
-
-		tt.Advance(100 * time.Millisecond)
-		assertMostlyBlue(t, "cover frame 1", tt.Image().RGBAAt(cx, cy))
-	})
 }
 
 func TestPasteClipboardGIFPreservesAnimation(t *testing.T) {

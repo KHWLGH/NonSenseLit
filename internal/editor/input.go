@@ -426,9 +426,6 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 	if e.blockKeys(ev, write) {
 		return true
 	}
-	if key == ui.KeyEscape && e.closeHeader() {
-		return true
-	}
 	cmd := e.boundCommand(mods, key)
 	if e.tableSel.ok && cmd != "move-line-up" && cmd != "move-line-down" {
 		// A selected row or column takes Backspace and Delete; any other

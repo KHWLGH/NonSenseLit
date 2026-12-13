@@ -13,39 +13,62 @@ import (
 
 func TestAppProjectOpenAndZeroPollution(t *testing.T) {
 	a, projDir := newTestAppWithProject(t, map[string]string{
-		"01-intro.md":         "# Welcome to NonSenseLit\n\nParagraph text.\n",
+		"01-intro.md":         "# Welcome to NonSenseLit\n\n## Quick Start\n\nParagraph text.\n",
 		"essays/manifesto.md": "# Manifesto\n\n## Core Values\n\nFlat and clean.\n",
 	})
+	a.prefs.Language = "en"
+	a.applyLanguage()
 
 	tester := ui.NewTester(a.View, 1280, 800)
 	defer tester.Close()
 
 	if !a.sidebarOpen {
-		t.Fatalf("expected sidebar open by default when opening project folder")
+		t.Fatalf("expected Outline sidebar open by default when opening project folder")
 	}
-	if !tester.HasText("01-intro") {
-		t.Fatalf("expected sidebar Files tree to show 01-intro; texts=%v", tester.Texts())
+	// Pure Outline-only sidebar: shows Outline header & headings, NO Files tab.
+	if !tester.HasText("Outline") {
+		t.Fatalf("expected pure-Outline sidebar header; texts=%v", tester.Texts())
+	}
+	if tester.HasExactText("Files") {
+		t.Fatalf("unexpected legacy Files sidebar tab present; texts=%v", tester.Texts())
+	}
+	if !tester.HasText("Welcome to NonSenseLit") || !tester.HasText("Quick Start") {
+		t.Fatalf("expected Outline sidebar to render headings of 01-intro.md; texts=%v", tester.Texts())
 	}
 	if !tester.HasText("LF") {
 		t.Fatalf("expected bottom status bar to display line ending LF")
 	}
 
-	// Switch to Outline tab and verify heading renders.
-	a.setSidebarTab(prefs.SidebarTabOutline)
-	tester.Frame()
-	if !tester.HasText("Welcome to NonSenseLit") {
-		items, active := a.docOutlineItems(a.doc)
-		t.Fatalf("expected Outline tab to render document heading (rel=%q, tab=%q, items=%+v, active=%d, texts=%v)",
-			a.doc.rel, a.sidebarTab, items, active, tester.Texts())
+	// Click centered document title pill to open the Project Notes Switcher popover
+	// and switch directly to essays/manifesto.md.
+	if err := tester.Click("01-intro"); err != nil {
+		t.Fatalf("click topbar title switcher pill: %v", err)
+	}
+	if !a.projectSwitcherOpen.Peek() {
+		t.Fatalf("clicking title pill did not open project switcher popover")
+	}
+	if err := tester.Click("manifesto  ·  essays"); err != nil {
+		t.Fatalf("click manifesto in title-bar notes switcher (texts=%v): %v", tester.Texts(), err)
+	}
+	if a.doc == nil || a.doc.rel != "essays/manifesto.md" {
+		t.Fatalf("after title switcher click, active doc = %v, want essays/manifesto.md", a.doc)
+	}
+	if !tester.HasText("Core Values") {
+		t.Fatalf("expected Outline sidebar to update with Core Values heading; texts=%v", tester.Texts())
 	}
 
-	// Open second document inside subdirectory.
-	if err := a.openProjectDoc("essays/manifesto.md", true); err != nil {
-		t.Fatal(err)
-	}
+	// Rename current note via rename modal and verify UI + disk update cleanly.
+	a.openRenameModal()
 	tester.Frame()
-	if !tester.HasText("Core Values") {
-		t.Fatalf("expected Outline to update with Core Values heading")
+	a.renameInput.Set("zine-manifesto")
+	if err := tester.Click("Rename"); err != nil {
+		t.Fatalf("click Rename confirm: %v", err)
+	}
+	if a.doc.rel != "essays/zine-manifesto.md" {
+		t.Fatalf("after rename, active doc = %q, want essays/zine-manifesto.md", a.doc.rel)
+	}
+	if !tester.HasText("zine-manifesto") {
+		t.Fatalf("expected top bar title to update to zine-manifesto; texts=%v", tester.Texts())
 	}
 
 	// Verify ZERO hidden directories/files inside project directory; state lives under ConfigDir.

@@ -743,22 +743,15 @@ func TestOverlayBlocksEditorHover(t *testing.T) {
 		t.Fatalf("overlay failed to block editor hover: inside=%v hoverID=%q", e.pointerInside, e.hoverID)
 	}
 
-	// Moving onto the sibling "添加图标" header button keeps pointerInside true
-	// and does not flicker/unmount the button.
+	// Closing the overlay restores editor hover without showing any Notion header controls.
 	overlayOpen.Set(false)
 	tt.Frame()
 	tt.MoveTo(ui.Point{X: b.X + e.padding + 10, Y: b.Y + 16})
 	tt.Frame()
-	addIcon, ok := tt.Find("添加图标")
-	if !ok {
-		t.Fatal("expected 添加图标 button when pointer is near top of page")
-	}
-	tt.MoveTo(ui.Point{X: addIcon.X + addIcon.W/2, Y: addIcon.Y + addIcon.H/2})
-	tt.Frame()
 	if !e.pointerInside {
-		t.Fatal("pointerInside became false when hovering sibling header button")
+		t.Fatal("pointerInside stayed false after overlay closed")
 	}
-	if _, ok := tt.Find("添加图标"); !ok {
-		t.Fatal("添加图标 button unmounted while hovered")
+	if tt.HasText("添加图标") || tt.HasText("添加封面") || tt.HasText("添加元数据") {
+		t.Fatalf("unexpected Notion header controls after overlay closed: %v", tt.Texts())
 	}
 }

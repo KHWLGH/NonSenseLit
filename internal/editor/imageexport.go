@@ -155,7 +155,6 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 		ed.codeNoWrap = eo.CodeNoWrap
 		ed.codeMaxHeight = eo.CodeMaxHeight
 		ed.imageMaxHeight = eo.ImageMaxHeight
-		ed.hideFrontmatter = eo.HideFrontmatter
 		ed.loadImage = eo.LoadImage
 		ed.probeImage = eo.ProbeImage
 		ed.loadRawImage = eo.LoadRawImage
@@ -164,19 +163,8 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 	}, 1, 1, scale)
 
 	docEnd := max(float32(1), ed.contentEnd)
-	if ch := ed.header.coverRect.Y + ed.header.coverRect.H; ch > docEnd {
-		docEnd = ch
-	}
-	if ih := ed.header.iconRect.Y + ed.header.iconRect.H; ih > docEnd {
-		docEnd = ih
-	}
 
-	hasCover := ed.Doc.Cover != ""
 	padTop0 := max(0, opts.MarginTop)
-	if hasCover {
-		// Cover banner starts at Y=0 in layoutHeader; keep it flush against the top edge.
-		padTop0 = 0
-	}
 	splitPadTop := pageTop
 	if opts.MarginTop > 0 {
 		splitPadTop += opts.MarginTop
@@ -269,12 +257,11 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 
 func collectLongImageCuts(ed *Editor, scale float32) []float32 {
 	var raw []float32
-	hasHeaderVisual := ed.Doc != nil && (ed.Doc.Cover != "" || ed.Doc.Icon != "")
 
 	var walk func(current *Editor, offset float32, isRoot bool)
 	walk = func(current *Editor, offset float32, isRoot bool) {
 		for i, handle := range current.handles {
-			if isRoot && i == 0 && !hasHeaderVisual {
+			if isRoot && i == 0 {
 				continue
 			}
 			raw = append(raw, snapCutToPixel(offset+handle.top-4, scale))

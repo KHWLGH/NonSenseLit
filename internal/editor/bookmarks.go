@@ -310,16 +310,10 @@ func (e *Editor) BlockBand(id string) (top, bottom float32, ok bool) {
 }
 
 // FrontmatterBand returns the vertical [top, bottom] band of the rendered YAML
-// frontmatter card when visible.
+// frontmatter card when visible. Frontmatter is preserved passively without a
+// WYSIWYG card, so this always reports false.
 func (e *Editor) FrontmatterBand() (top, bottom float32, ok bool) {
-	if e == nil || e.Doc == nil || e.Doc.Frontmatter == "" || e.hideFrontmatter {
-		return 0, 0, false
-	}
-	r, ok := e.blockSpan(frontmatterFlashID)
-	if !ok {
-		return 0, 0, false
-	}
-	return r.Y, r.Y + r.H, true
+	return 0, 0, false
 }
 
 func (e *Editor) leafContentY(leafID string, utf16Off int) (float32, bool) {
@@ -487,9 +481,6 @@ func (e *Editor) ResolveClickAnchor(seenSeq *uint64) SourceAnchor {
 	if seenSeq != nil && e.clickSeq != *seenSeq {
 		*seenSeq = e.clickSeq
 		py := e.clickPoint.Y
-		if len(e.handles) > 0 && py < e.indexedHandle(0).top-8 && e.Doc.Frontmatter != "" && !e.hideFrontmatter {
-			return SourceAnchor{}
-		}
 		if hi := sort.Search(len(e.handles), func(i int) bool { return e.indexedHandle(i).top > py+4 }) - 1; hi >= 0 {
 			hid := e.indexedHandle(hi).id
 			if ca.BlockID == hid {
@@ -498,9 +489,6 @@ func (e *Editor) ResolveClickAnchor(seenSeq *uint64) SourceAnchor {
 			return SourceAnchor{BlockID: hid}
 		}
 		return ca
-	}
-	if e.Doc.Frontmatter != "" && !e.hideFrontmatter && e.Scroll.Y() < 48 && len(e.handles) > 0 && !e.focused {
-		return SourceAnchor{}
 	}
 	return ca
 }
@@ -625,10 +613,6 @@ func (e *Editor) revealPending() {
 			e.Scroll.SetY(0)
 			e.updateAfter(0)
 		}
-		if locateFlash && e.Doc.Frontmatter != "" && !e.hideFrontmatter {
-			b.flash, b.flashAt = frontmatterFlashID, c.Now()
-			e.updateAfter(0)
-		}
 		return
 	}
 	hi, ok := e.handleIDs[id]
@@ -716,17 +700,7 @@ func (e *Editor) revealPending() {
 // to the next block's.
 func (e *Editor) blockSpan(id string) (ui.Rect, bool) {
 	if id == frontmatterFlashID {
-		if e.Doc.Frontmatter == "" || e.hideFrontmatter {
-			return ui.Rect{}, false
-		}
-		bottom := e.contentEnd
-		if len(e.handles) > 0 {
-			bottom = e.indexedHandle(0).top
-		}
-		if bottom <= 16 {
-			return ui.Rect{}, false
-		}
-		return ui.Rect{X: e.padding - 8, Y: 12, W: e.bodyWidth() + 16, H: max(28, bottom-20)}, true
+		return ui.Rect{}, false
 	}
 	if j, ok := e.handleIDs[id]; ok {
 		h := *e.indexedHandle(j)

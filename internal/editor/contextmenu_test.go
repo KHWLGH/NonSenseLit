@@ -563,36 +563,8 @@ func TestContextMenuMultiBlockReadOnlyBookmarksAndSetReadOnly(t *testing.T) {
 	}
 }
 
-func TestFrontmatterInlineEditorGlassMenuAndSubmenuReduceMotionFlip(t *testing.T) {
-	// 1. YAML frontmatter editor right-click keeps editing open on first Escape.
-	e, tt := newTester("---\ntitle: Glass\n---\n\nBody text")
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	focus(e, tt)
-	e.startFrontmatterEdit()
-	tt.Frame()
-	tt.Frame()
-	if !e.header.fmEditing {
-		t.Fatal("expected frontmatter editing active")
-	}
-	fmR, ok := tt.Find("元数据编辑器")
-	if !ok {
-		t.Fatalf("missing 元数据编辑器 bounds; texts=%q", tt.Texts())
-	}
-	tt.RightClickAt(ui.Point{X: fmR.X + 24, Y: fmR.Y + 18})
-	tt.Frame()
-	if !e.header.fmEditing {
-		t.Fatal("right-click inside frontmatter editor exited editing")
-	}
-	if !tt.HasText("全选") && !tt.HasText("Select All") {
-		t.Fatalf("expected glass edit menu on frontmatter editor; texts=%q", tt.Texts())
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if !e.header.fmEditing {
-		t.Fatal("first Escape closed frontmatter editor instead of only closing the edit menu")
-	}
-
-	// 2. PopoverMenu submenu near right edge settles without overlapping parent under ReduceMotion.
+func TestGlassSubmenuReduceMotionFlip(t *testing.T) {
+	// PopoverMenu submenu near right edge settles without overlapping parent under ReduceMotion.
 	ptt := ui.NewTester(func() {
 		c := ui.Current()
 		box := ui.Box().Key("right-edge-target").Style(s.Position(s.Absolute), s.Left(760), s.Top(80)).Style(s.Width(120), s.Height(40)).Label("右缘触发")

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"html"
-	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -218,17 +217,6 @@ func (a *App) ExportDOCX(d *document) ([]byte, error) {
 		},
 		LoadImage: func(src string) (*docx.RenderedMedia, error) {
 			return a.loadDOCXImage(d, src)
-		},
-		LoadCoverPNG: func(cover string, coverY float64) (*docx.RenderedMedia, error) {
-			var raw image.Image
-			if cover != "" && !strings.HasPrefix(cover, "gradient:") {
-				raw = a.loadRawImage(d, cover)
-			}
-			data, w, h, err := editor.RenderCoverPNG(cover, coverY, raw, 600, 180, lightPage, 2)
-			if err != nil {
-				return nil, err
-			}
-			return &docx.RenderedMedia{Data: data, Ext: "png", WidthDIP: w, HeightDIP: h}, nil
 		},
 		LexCode: func(code, lang string) [][]docx.CodeToken {
 			lines := editor.LexCodeForDOCX(code, lang, lightPage)

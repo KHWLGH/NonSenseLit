@@ -32,7 +32,6 @@ func (e *Editor) SetReadOnly(on bool) {
 	e.resizing = nil
 	e.imageResize = imageResize{}
 	e.imageCaptionID = ""
-	e.closeHeader()
 	for m := range e.mounts {
 		m.applyOptions()
 	}

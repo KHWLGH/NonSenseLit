@@ -54,6 +54,7 @@ const (
 	modalSearch
 	modalSettings
 	modalUnsaved
+	modalRename
 )
 
 type toastKind int
@@ -67,25 +68,6 @@ type historyEntry struct {
 	rel     string
 	anchor  string
 	blockID string
-}
-
-type inlineEditState struct {
-	isNew     bool
-	isDir     bool
-	parentDir string // project-relative dir for creation
-	targetRel string // existing project-relative path for rename
-	value     *ui.Signal[string]
-	focusReq  bool
-}
-
-type fileDragState struct {
-	srcRel   string
-	isDir    bool
-	startPt  ui.Point
-	curPt    ui.Point
-	active   bool
-	hoverDir string // target folder rel ("" for project root)
-	hoverOK  bool
 }
 
 type outlineDragState struct {
@@ -102,12 +84,12 @@ type App struct {
 	prefsStore prefs.Store
 	prefs      *prefs.Prefs
 
-	// Workspace state: either a single open project folder, a standalone .md
+	// Workspace state: either a single open project folder (invisible writing
+	// context for notes, relative links, search, and images), a standalone .md
 	// file (projectRoot == ""), or an untitled blank document.
-	projectRoot  string
-	tree         []*vault.Node
-	expandedDirs map[string]bool
-	doc          *document
+	projectRoot string
+	projectDocs []string
+	doc         *document
 
 	// Navigation history across project documents & heading jumps (Alt+Left/Right).
 	history    []historyEntry
@@ -119,21 +101,16 @@ type App struct {
 	sourceSplitSwapped bool
 	focusMode          bool
 	sidebarOpen        bool
-	sidebarTab         string
 	sidebarWidth       float32
 	sidebarResizing    bool
 	sidebarDragStartX  float32
 	sidebarDragStartW  float32
-	sidebarFileHover   bool
 
 	// Popovers & menus.
 	projectSwitcherOpen *ui.Signal[bool]
 	moreMenuOpen        *ui.Signal[bool]
-	themeMenuOpen       *ui.Signal[bool]
 
-	// Sidebar interactions.
-	inlineEdit  *inlineEditState
-	fileDrag    *fileDragState
+	// Outline sidebar drag-reorder state.
 	outlineDrag *outlineDragState
 
 	// Modals.
@@ -142,6 +119,8 @@ type App struct {
 	unsavedTitle    string
 	unsavedBody     string
 	unsavedProceed  func()
+	renameInput     *ui.Signal[string]
+	renameFocusReq  bool
 
 	// Palette (Ctrl+P / Ctrl+K).
 	paletteQuery    *ui.Signal[string]
@@ -239,14 +218,12 @@ func New(cfg Config) (*App, error) {
 		cfg:                 cfg,
 		prefsStore:          store,
 		prefs:               p,
-		expandedDirs:        make(map[string]bool),
 		historyIdx:          -1,
 		sidebarOpen:         p.SidebarOpen,
-		sidebarTab:          p.EffectiveSidebarTab(),
 		sidebarWidth:        p.EffectiveSidebarWidth(),
 		projectSwitcherOpen: ui.NewSignal(false),
 		moreMenuOpen:        ui.NewSignal(false),
-		themeMenuOpen:       ui.NewSignal(false),
+		renameInput:         ui.NewSignal(""),
 		paletteQuery:        ui.NewSignal(""),
 		searchQuery:         ui.NewSignal(""),
 		searchReplace:       ui.NewSignal(""),
@@ -509,25 +486,18 @@ func (a *App) persistSession() {
 		return
 	}
 	a.prefs.SidebarWidth = prefs.NormalizeSidebarWidth(a.sidebarWidth)
-	a.prefs.SidebarTab = a.sidebarTab
+	a.prefs.SidebarTab = prefs.SidebarTabOutline
 	if a.projectRoot != "" {
 		a.prefs.SidebarOpen = a.sidebarOpen
 		a.prefs.LastProject = a.projectRoot
-		var expanded []string
-		for dir, on := range a.expandedDirs {
-			if on {
-				expanded = append(expanded, dir)
-			}
-		}
 		lastDoc := ""
 		if a.doc != nil && a.doc.rel != "" {
 			lastDoc = a.doc.rel
 		}
 		a.prefs.SetProjectSession(a.projectRoot, prefs.ProjectSession{
-			LastDoc:      lastDoc,
-			SidebarOpen:  a.sidebarOpen,
-			SidebarTab:   a.sidebarTab,
-			ExpandedDirs: expanded,
+			LastDoc:     lastDoc,
+			SidebarOpen: a.sidebarOpen,
+			SidebarTab:  prefs.SidebarTabOutline,
 		})
 	}
 	_ = a.prefsStore.Save(a.prefs)
@@ -582,20 +552,14 @@ func (a *App) openProject(dir string) error {
 	a.projectRoot = abs
 	a.history = nil
 	a.historyIdx = -1
-	a.inlineEdit = nil
 	a.clearImageCache()
 
 	sess, _ := a.prefs.ProjectSessionOf(abs)
 	a.sidebarOpen = sess.SidebarOpen
-	a.sidebarTab = sess.EffectiveSidebarTab()
-	a.expandedDirs = make(map[string]bool, len(sess.ExpandedDirs))
-	for _, d := range sess.ExpandedDirs {
-		a.expandedDirs[d] = true
-	}
 
 	a.prefs.LastProject = abs
 	a.prefs.AddRecentProject(abs)
-	a.refreshTree()
+	a.refreshProjectDocs()
 	a.startWatcher()
 	a.scheduleSearchRefresh()
 
@@ -607,7 +571,7 @@ func (a *App) openProject(dir string) error {
 		}
 	}
 	if !opened {
-		if first := firstMarkdownRel(a.tree); first != "" {
+		if first := a.firstProjectDoc(); first != "" {
 			if err := a.openProjectDoc(first, false); err == nil {
 				opened = true
 			}
@@ -629,12 +593,10 @@ func (a *App) closeProject() {
 		a.persistSession()
 		a.stopWatcher()
 		a.projectRoot = ""
-		a.tree = nil
-		a.expandedDirs = make(map[string]bool)
+		a.projectDocs = nil
 		a.history = nil
 		a.historyIdx = -1
 		a.sidebarOpen = false
-		a.inlineEdit = nil
 		a.clearImageCache()
 		if a.prefs != nil {
 			a.prefs.LastProject = ""
@@ -655,12 +617,10 @@ func (a *App) openStandaloneFile(path string) error {
 	a.flushPendingSave()
 	a.persistSession()
 	a.projectRoot = ""
-	a.tree = nil
-	a.expandedDirs = make(map[string]bool)
+	a.projectDocs = nil
 	a.history = nil
 	a.historyIdx = -1
 	a.sidebarOpen = false
-	a.inlineEdit = nil
 	a.clearImageCache()
 
 	d, err := a.loadDocumentFromDisk("", abs)
@@ -688,10 +648,6 @@ func (a *App) openProjectDoc(rel string, recordHistory bool) error {
 	d, err := a.loadDocumentFromDisk(rel, full)
 	if err != nil {
 		return err
-	}
-	// Expand ancestor directories so the active file is visible in the Files tree.
-	for dir := filepath.ToSlash(filepath.Dir(rel)); dir != "" && dir != "."; dir = filepath.ToSlash(filepath.Dir(dir)) {
-		a.expandedDirs[dir] = true
 	}
 	a.setActiveDocument(d)
 	if recordHistory || len(a.history) == 0 {
@@ -750,32 +706,179 @@ func (a *App) goHistory(delta int) bool {
 	return true
 }
 
-func (a *App) refreshTree() {
+func (a *App) refreshProjectDocs() {
 	if a.projectRoot == "" {
-		a.tree = nil
+		a.projectDocs = nil
 		return
 	}
-	nodes, err := vault.Tree(a.projectRoot)
+	a.projectDocs = a.projectMarkdownList()
+}
+
+func (a *App) firstProjectDoc() string {
+	// Prefer top-level Markdown files first, then nested files in sorted order.
+	for _, rel := range a.projectDocs {
+		if !strings.Contains(rel, "/") {
+			return rel
+		}
+	}
+	if len(a.projectDocs) > 0 {
+		return a.projectDocs[0]
+	}
+	return ""
+}
+
+func (a *App) openRenameModal() {
+	if a.doc == nil || a.doc.isUntitled() {
+		return
+	}
+	a.renameInput.Set(a.docDisplayTitle(a.doc))
+	a.renameFocusReq = true
+	a.modal = modalRename
+	a.modelChanged()
+}
+
+func (a *App) renameCurrentNote(newName string) {
+	newName = strings.TrimSpace(newName)
+	if a.doc == nil || a.doc.isUntitled() || newName == "" {
+		return
+	}
+	if a.doc.rel != "" && a.projectRoot != "" {
+		a.renameProjectItem(a.doc.rel, newName, false)
+		return
+	}
+	if a.doc.standalonePath != "" {
+		a.flushPendingSave()
+		dir := filepath.Dir(a.doc.standalonePath)
+		ext := filepath.Ext(a.doc.standalonePath)
+		if ext == "" {
+			ext = ".md"
+		}
+		clean := vault.SanitizeName(newName)
+		if clean == "" {
+			return
+		}
+		if !vault.IsMarkdown(clean) {
+			clean += ext
+		}
+		dst := filepath.Join(dir, clean)
+		if dst == a.doc.standalonePath {
+			return
+		}
+		if err := os.Rename(a.doc.standalonePath, dst); err != nil {
+			a.notifyError("重命名失败：%v", err)
+			return
+		}
+		a.doc.standalonePath = dst
+		a.startWatcher()
+		a.modelChanged()
+	}
+}
+
+func (a *App) trashCurrentNote() {
+	if a.doc == nil || a.doc.isUntitled() {
+		return
+	}
+	if a.doc.rel != "" && a.projectRoot != "" {
+		a.deleteProjectItem(a.doc.rel, false)
+		return
+	}
+	if a.doc.standalonePath != "" {
+		full := a.doc.standalonePath
+		if err := a.trashPath(full); err != nil {
+			a.notifyError("移至回收站失败：%v", err)
+			return
+		}
+		a.stopWatcher()
+		a.newUntitledDoc()
+		a.notify("已移至系统回收站：%s", filepath.Base(full))
+	}
+}
+
+func (a *App) renameProjectItem(oldRel, newName string, isDir bool) {
+	if a.projectRoot == "" {
+		return
+	}
+	a.flushPendingSave()
+	oldDocs := a.projectMarkdownList()
+	newRel, err := vault.Rename(a.projectRoot, oldRel, newName)
+	if err != nil {
+		a.notifyError("重命名失败：%v", err)
+		return
+	}
+	if newRel == oldRel {
+		a.modelChanged()
+		return
+	}
+	a.onProjectPathMoved(oldRel, newRel, isDir, oldDocs)
+}
+
+func (a *App) moveProjectItem(srcRel, dstDirRel string, isDir bool) {
+	if a.projectRoot == "" {
+		return
+	}
+	curParent := filepath.ToSlash(filepath.Dir(srcRel))
+	if curParent == "." {
+		curParent = ""
+	}
+	if curParent == dstDirRel {
+		return
+	}
+	a.flushPendingSave()
+	oldDocs := a.projectMarkdownList()
+	newRel, err := vault.Move(a.projectRoot, srcRel, dstDirRel)
+	if err != nil {
+		a.notifyError("移动失败：%v", err)
+		return
+	}
+	a.onProjectPathMoved(srcRel, newRel, isDir, oldDocs)
+}
+
+func (a *App) onProjectPathMoved(oldRel, newRel string, isDir bool, oldDocs []string) {
+	if a.doc != nil && a.doc.rel != "" {
+		if updated, ok := remapMovedPath(a.doc.rel, oldRel, newRel, isDir); ok {
+			a.doc.rel = updated
+		}
+	}
+	for i := range a.history {
+		if updated, ok := remapMovedPath(a.history[i].rel, oldRel, newRel, isDir); ok {
+			a.history[i].rel = updated
+		}
+	}
+
+	updated := a.rewriteProjectLinksOnMove(oldRel, newRel, isDir, oldDocs)
+	a.refreshProjectDocs()
+	a.persistSession()
+	a.scheduleSearchRefresh()
+	if updated > 0 {
+		a.notify("已更新 %d 篇文档中的相对路径引用", updated)
+	} else {
+		a.modelChanged()
+	}
+}
+
+func (a *App) deleteProjectItem(rel string, isDir bool) {
+	if a.projectRoot == "" {
+		return
+	}
+	full, err := vault.Resolve(a.projectRoot, rel)
 	if err != nil {
 		return
 	}
-	a.tree = nodes
-}
-
-func firstMarkdownRel(nodes []*vault.Node) string {
-	for _, n := range nodes {
-		if !n.Dir && vault.IsMarkdown(n.Name) {
-			return n.Path
+	if err := a.trashPath(full); err != nil {
+		a.notifyError("移至回收站失败：%v", err)
+		return
+	}
+	wasActive := a.doc != nil && (a.doc.rel == rel || (isDir && strings.HasPrefix(a.doc.rel, rel+"/")))
+	a.refreshProjectDocs()
+	if wasActive {
+		if first := a.firstProjectDoc(); first != "" {
+			_ = a.openProjectDoc(first, false)
+		} else {
+			a.newUntitledDoc()
 		}
 	}
-	for _, n := range nodes {
-		if n.Dir {
-			if got := firstMarkdownRel(n.Children); got != "" {
-				return got
-			}
-		}
-	}
-	return ""
+	a.scheduleSearchRefresh()
+	a.notify("已移至系统回收站：%s", filepath.Base(rel))
 }
 
 // View toggle helpers.
@@ -784,18 +887,6 @@ func (a *App) toggleSidebar() {
 	a.sidebarOpen = !a.sidebarOpen
 	if a.focusMode && a.sidebarOpen {
 		a.focusMode = false
-	}
-	a.persistSession()
-	a.modelChanged()
-}
-
-func (a *App) setSidebarTab(tab string) {
-	if tab != prefs.SidebarTabFiles && tab != prefs.SidebarTabOutline {
-		return
-	}
-	a.sidebarTab = tab
-	if !a.sidebarOpen {
-		a.sidebarOpen = true
 	}
 	a.persistSession()
 	a.modelChanged()

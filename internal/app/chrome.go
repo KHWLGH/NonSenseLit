@@ -8,6 +8,8 @@ import (
 
 	"github.com/KHWLGH/NonSenseLit/internal/editor"
 	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/uimenu"
+	"github.com/KHWLGH/NonSenseLit/internal/vault"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -224,7 +226,7 @@ func (a *App) topBarView(c *ui.Context, th *ui.Theme, pal zinePalette) {
 		// Left actions: Sidebar toggle + Navigation history (when in project).
 		leftGrp := ui.Row().Key("topbar-left").Style(s.Align(s.Center), s.Gap(2))
 		leftGrp.Children(func() {
-			a.zineIconBtn("topbar-sidebar", iconSidebar, "", a.sidebarOpen && !a.focusMode, a.withKey("侧边栏", "sidebar"), a.toggleSidebar)
+			a.zineIconBtn("topbar-sidebar", iconSidebar, "", a.sidebarOpen && !a.focusMode, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
 			if a.projectRoot != "" {
 				backBtn := a.zineIconBtn("topbar-back", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
 				if !a.canGoHistory(-1) {
@@ -237,32 +239,12 @@ func (a *App) topBarView(c *ui.Context, th *ui.Theme, pal zinePalette) {
 			}
 		})
 
-		// Center: Document title + dirty vermilion dot + subtle project crumb.
+		// Center: Clickable document title pill -> Project Notes Switcher popover.
 		center := ui.Row().Key("topbar-center").Style(
-			s.Grow(1), s.MinWidth(0), s.Justify(s.Center), s.Align(s.Center), s.Gap(6), s.PaddingX(12),
+			s.Grow(1), s.MinWidth(0), s.Justify(s.Center), s.Align(s.Center), s.PaddingX(12),
 		)
 		center.Children(func() {
-			title := a.docDisplayTitle(a.doc)
-			if a.doc != nil && a.doc.isDirty() {
-				ui.Box().Key("dirty-dot").Style(
-					s.Size(6), s.Radius(999), s.Background(pal.accent),
-				)
-			}
-			ui.Text(title).Key("topbar-title").Style(
-				s.FontSize(13), s.FontWeight(550), s.TextColor(pal.text), s.MaxLines(1),
-			)
-			if a.doc != nil && a.doc.rel != "" {
-				dir := filepath.ToSlash(filepath.Dir(a.doc.rel))
-				if dir != "" && dir != "." {
-					ui.Text("· "+dir).Key("topbar-rel-dir").Style(
-						s.FontSize(11.5), s.TextColor(pal.textSubtle), s.MaxLines(1),
-					)
-				}
-			} else if a.doc != nil && a.doc.standalonePath != "" {
-				ui.Text("· "+filepath.Base(filepath.Dir(a.doc.standalonePath))).Style(
-					s.FontSize(11.5), s.TextColor(pal.textSubtle), s.MaxLines(1),
-				)
-			}
+			a.titleSwitcherView(th, pal)
 		})
 
 		// Right actions: Quick Switcher, Theme toggle, More menu, Window controls.
@@ -283,6 +265,117 @@ func (a *App) topBarView(c *ui.Context, th *ui.Theme, pal zinePalette) {
 				a.windowButtonsView(th, pal)
 			}
 		})
+	})
+}
+
+func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
+	parts := ui.MenuBase(a.projectSwitcherOpen)
+	trig := parts.Trigger
+	trig.Key("topbar-title-switcher")
+	trig.Style(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6),
+		s.Height(26), s.PaddingX(10), s.Radius(6),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(pal.surfaceHover)),
+		s.Pressed(s.Background(pal.surfaceActive)),
+	)
+	if a.projectRoot != "" {
+		trig.Tooltip(filepath.Base(a.projectRoot) + " — " + tr("点击切换文档", "Switch note"))
+	} else {
+		trig.Tooltip(tr("文档操作", "Document actions"))
+	}
+	trig.Children(func() {
+		title := a.docDisplayTitle(a.doc)
+		if a.doc != nil && a.doc.isDirty() {
+			ui.Box().Key("dirty-dot").Style(
+				s.Size(6), s.Radius(999), s.Background(pal.accent),
+			)
+		}
+		ui.Text(title).Key("topbar-title").Style(
+			s.FontSize(13), s.FontWeight(550), s.TextColor(pal.text), s.MaxLines(1),
+		)
+		if a.doc != nil && a.doc.rel != "" {
+			dir := filepath.ToSlash(filepath.Dir(a.doc.rel))
+			if dir != "" && dir != "." {
+				ui.Text("· "+dir).Key("topbar-rel-dir").Style(
+					s.FontSize(11.5), s.TextColor(pal.textSubtle), s.MaxLines(1),
+				)
+			}
+		} else if a.doc != nil && a.doc.standalonePath != "" {
+			ui.Text("· "+filepath.Base(filepath.Dir(a.doc.standalonePath))).Style(
+				s.FontSize(11.5), s.TextColor(pal.textSubtle), s.MaxLines(1),
+			)
+		}
+		iconView(iconChevronDown, 11.5, pal.textSubtle)
+	})
+
+	opts := editor.GlassPopoverMenuButtonOptions(th, a.currentPageStyle(), ui.PopoverMenuButtonOptions{
+		Placement: ui.Placement{Align: s.Center},
+		Open:      a.projectSwitcherOpen,
+	})
+	editor.GlassPopupPage(parts, opts, a.currentPageStyle, func() s.Color { return a.palette().accent }, a.modelChanged, func(m *editor.PopupMenu) {
+		if a.projectRoot != "" {
+			const maxInlineNotes = 24
+			shown := a.projectDocs
+			more := false
+			if len(shown) > maxInlineNotes {
+				shown = shown[:maxInlineNotes]
+				more = true
+			}
+			for _, rel := range shown {
+				r := rel
+				label := vault.Title(r)
+				dir := filepath.ToSlash(filepath.Dir(r))
+				if dir != "" && dir != "." {
+					label = label + "  ·  " + dir
+				}
+				active := a.doc != nil && a.doc.rel == r
+				editor.GlassChoiceItem(m, label, active).OnClick(func() {
+					if err := a.openProjectDoc(r, true); err != nil {
+						a.notifyError("打开文档失败：%v", err)
+					}
+				})
+			}
+			if more {
+				a.menuKey(editor.GlassMenuItem(m, iconSearch, tr("更多文档…", "More Notes…")), "palette").OnClick(func() {
+					a.openPalette(false)
+				})
+			}
+			if len(shown) > 0 {
+				m.Separator()
+			}
+		}
+
+		a.menuKey(editor.GlassMenuItem(m, iconFilePlus, tr("新建文档", "New Note")), "new-doc").OnClick(a.newDocAction)
+		a.menuKey(editor.GlassMenuItem(m, iconFolderOpen, tr("打开项目文件夹…", "Open Folder…")), "open-folder").OnClick(a.openFolderDialog)
+		a.menuKey(editor.GlassMenuItem(m, iconFile, tr("打开文件…", "Open File…")), "open-file").OnClick(a.openFileDialog)
+
+		if a.prefs != nil && len(a.prefs.RecentProjects) > 0 {
+			editor.GlassSubmenuItem(m, iconFolder, tr("最近项目", "Recent Projects"), func(sub *editor.PopupMenu) {
+				for _, rp := range a.prefs.RecentProjects {
+					dir := rp
+					editor.GlassChoiceItem(sub, filepath.Base(dir), dir == a.projectRoot).OnClick(func() {
+						if err := a.openProject(dir); err != nil {
+							a.notifyError("打开项目失败：%v", err)
+						}
+					})
+				}
+			})
+		}
+
+		if a.doc != nil && !a.doc.isUntitled() {
+			m.Separator()
+			editor.GlassMenuItem(m, iconPencil, tr("重命名当前文档…", "Rename Current Note…")).OnClick(a.openRenameModal)
+			editor.GlassMenuItem(m, iconExternalLink, i18n.RevealInFileManager()).OnClick(func() {
+				a.revealPath(a.docDiskPath(a.doc))
+			})
+			editor.GlassDangerMenuItem(m, iconTrash, tr("移至回收站", "Move to Trash")).OnClick(a.trashCurrentNote)
+		}
+
+		if a.projectRoot != "" {
+			m.Separator()
+			editor.GlassMenuItem(m, iconX, tr("关闭项目文件夹", "Close Folder")).OnClick(a.closeProject)
+		}
 	})
 }
 
@@ -588,6 +681,8 @@ func (a *App) modalOverlayView(th *ui.Theme, pal zinePalette) {
 			a.settingsModalView(th, pal)
 		case modalUnsaved:
 			a.unsavedModalView(pal)
+		case modalRename:
+			a.renameModalView(pal)
 		}
 	})
 }
@@ -597,6 +692,53 @@ func (a *App) closeModal() {
 	a.recording = ""
 	a.unsavedProceed = nil
 	a.modelChanged()
+}
+
+func (a *App) renameModalView(pal zinePalette) {
+	card := ui.Column().Key("rename-modal").Style(
+		s.Width(380), s.Radius(10), s.Background(pal.modalBg),
+		s.BorderWidth(1), s.BorderColor(pal.border),
+		s.Shadow(s.BoxShadow{Y: 14, Blur: 34, Color: pal.shadow}),
+		s.Padding(20), s.Gap(12),
+	)
+	card.OnClick(func() {})
+	card.Children(func() {
+		ui.Text(tr("重命名文档", "Rename Note")).Style(s.FontSize(14.5), s.FontWeight(650), s.TextColor(pal.text))
+		inp := uimenu.BoundTextInput(a.renameInput)
+		inp.Key("rename-modal-input")
+		inp.Style(
+			s.Width(s.Fill), s.Height(32), s.Padding(4, 10),
+			s.FontSize(13), s.Radius(5),
+			s.Background(pal.paper), s.BorderWidth(1), s.BorderColor(pal.accent),
+			s.TextColor(pal.text),
+		)
+		if a.renameFocusReq {
+			a.renameFocusReq = false
+			inp.AutoFocus()
+		}
+		commit := func() {
+			name := strings.TrimSpace(a.renameInput.Peek())
+			a.closeModal()
+			if name != "" {
+				a.renameCurrentNote(name)
+			}
+		}
+		inp.OnSubmit(commit)
+		inp.OnKey(func(e ui.KeyEvent) bool {
+			if e.Key == ui.KeyEscape {
+				a.closeModal()
+				return true
+			}
+			return false
+		})
+		a.textInputMenu(inp.Element)
+
+		row := ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.PaddingTop(4))
+		row.Children(func() {
+			a.zineSmallBtn("rename-cancel", i18n.T("取消"), false, a.closeModal)
+			a.zineSmallBtn("rename-confirm", tr("确定", "Rename"), true, commit)
+		})
+	})
 }
 
 func (a *App) unsavedModalView(pal zinePalette) {

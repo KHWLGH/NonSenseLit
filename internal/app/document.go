@@ -232,10 +232,7 @@ func (a *App) createProjectFile(dirRel, baseName string) {
 		a.notifyError("创建文档失败：%v", err)
 		return
 	}
-	if dirRel != "" {
-		a.expandedDirs[dirRel] = true
-	}
-	a.refreshTree()
+	a.refreshProjectDocs()
 	_ = a.openProjectDoc(rel, true)
 	a.scheduleSearchRefresh()
 }
@@ -464,7 +461,7 @@ func (a *App) saveAsPath(dst string) error {
 		if rel, inside, err := vault.RelWithin(a.projectRoot, abs); err == nil && inside {
 			d.rel = rel
 			d.standalonePath = ""
-			a.refreshTree()
+			a.refreshProjectDocs()
 			a.scheduleSearchRefresh()
 		} else {
 			d.rel = ""
@@ -775,9 +772,6 @@ func (a *App) editorOptionsFor(d *document, th *ui.Theme) editor.Options {
 		},
 		TrashImageFile: func(url string) bool {
 			return a.trashImageFile(d, url)
-		},
-		PickCover: func(done func(url string)) {
-			a.pickCoverDialog(d, done)
 		},
 	}
 	if d != nil {

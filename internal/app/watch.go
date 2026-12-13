@@ -121,7 +121,7 @@ func (a *App) handleWatchEvents(events []mygo.FileEvent, singleFile string) {
 			}
 		}
 		if treeDirty {
-			a.refreshTree()
+			a.refreshProjectDocs()
 			a.scheduleSearchRefresh()
 		}
 		if a.doc != nil {

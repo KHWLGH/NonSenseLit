@@ -261,38 +261,35 @@ func TestLongImageSeamFreeEquivalenceLightAndDark(t *testing.T) {
 	}
 }
 
-func TestLongImageCoverFlushAndNoCoverTopSpacing(t *testing.T) {
+func TestLongImageCleanTopSpacingHeaderless(t *testing.T) {
 	theme := ui.LightTheme()
 	bg := theme.Background.SRGB()
 	isBg := func(c color.RGBA) bool {
 		return c.R == bg.R && c.G == bg.G && c.B == bg.B
 	}
 
-	// 1. With Cover: cover sits flush against Y=0 with zero blank gap above it.
+	// 1. Even if legacy Doc.Cover metadata exists, headerless export honors MarginTop
+	// and renders clean background at y=0 (no Notion cover banner).
 	edCover, optsCover := buildRichExportDocument(t, true)
 	optsCover.Theme = theme
 	planCover := PlanLongImage(edCover, LongImageOptions{
 		Editor:    optsCover,
 		Scale:     2,
-		MarginTop: 32, // must be ignored when cover is present
+		MarginTop: 32,
 	})
-	if planCover.Parts[0].PadTop != 0 || planCover.Parts[0].DocTop != 0 {
-		t.Fatalf("with cover: expected PadTop=0 DocTop=0, got PadTop=%d DocTop=%v",
+	if planCover.Parts[0].PadTop != 32 || planCover.Parts[0].DocTop != 0 {
+		t.Fatalf("headerless MarginTop: expected PadTop=32 DocTop=0, got PadTop=%d DocTop=%v",
 			planCover.Parts[0].PadTop, planCover.Parts[0].DocTop)
 	}
 	topBandCover := planCover.RenderBand(0, 0)
-	nonBgTopRow := 0
 	for x := 0; x < topBandCover.Bounds().Dx(); x++ {
 		if !isBg(topBandCover.RGBAAt(x, 0)) {
-			nonBgTopRow++
+			t.Fatalf("expected clean background at scanline y=0 on headerless export, got %v at x=%d",
+				topBandCover.RGBAAt(x, 0), x)
 		}
 	}
-	if nonBgTopRow < topBandCover.Bounds().Dx()/2 {
-		t.Fatalf("expected cover banner flush at scanline y=0, but only %d/%d pixels differed from background",
-			nonBgTopRow, topBandCover.Bounds().Dx())
-	}
 
-	// 2. Without Cover: layoutHeader already starts at pageTop=48 DIP, so PadTop defaults to 0
+	// 2. Default MarginTop: layout already starts at pageTop=48 DIP, so PadTop defaults to 0
 	// (no double-counted 96 DIP blank header) while preserving ~48 DIP clean top breathing room.
 	docNoCover := document.New()
 	docNoCover.Blocks = []*document.Block{

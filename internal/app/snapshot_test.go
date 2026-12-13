@@ -103,15 +103,13 @@ $$
 		return a, projDir
 	}
 
-	// 1. Bungaku (Light) snapshot — Files sidebar active, rich Bungaku editorial doc.
+	// 1. Bungaku (Light) snapshot — Pure Outline sidebar, clean paper top, rich Bungaku editorial doc.
 	aLight, projLight := newNamedProjectApp("nonsense-zine")
 	aLight.prefs.Theme = prefs.ThemeBungaku
 	aLight.prefs.Language = "en"
 	aLight.applyLanguage()
 	aLight.prefs.DrawAnnotations = false // draw annotations fully visible immediately
-	aLight.expandedDirs["essays"] = true
 	aLight.sidebarOpen = true
-	aLight.sidebarTab = prefs.SidebarTabFiles
 	if err := aLight.openProjectDoc("01-manifesto.md", true); err != nil {
 		t.Fatal(err)
 	}
@@ -129,14 +127,13 @@ $$
 	}
 	assertZeroProjectPollution(t, projLight)
 
-	// 2. Midnight (Dark) snapshot — Outline sidebar active, rich Midnight doc.
+	// 2. Midnight (Dark) snapshot — Pure Outline sidebar, clean paper top, rich Midnight doc.
 	aDark, projDark := newNamedProjectApp("nonsense-zine")
 	aDark.prefs.Theme = prefs.ThemeMidnight
 	aDark.prefs.Language = "en"
 	aDark.applyLanguage()
 	aDark.prefs.DrawAnnotations = false
 	aDark.sidebarOpen = true
-	aDark.sidebarTab = prefs.SidebarTabOutline
 	if err := aDark.openProjectDoc("essays/midnight.md", true); err != nil {
 		t.Fatal(err)
 	}

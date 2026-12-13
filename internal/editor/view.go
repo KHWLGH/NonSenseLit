@@ -201,8 +201,6 @@ type Editor struct {
 	disableFind               bool
 	hideReadOnlyNotice        bool
 	readOnlyNotice            string
-	hideFrontmatter           bool
-	laidFM                    frontmatterLayoutKey
 	outline                   []outlineItem
 	outlineState              outlineState
 	minimap                   minimapState
@@ -248,9 +246,7 @@ type Editor struct {
 	printPageH     float32
 	// typewriter keeps the caret's line at the middle of the page; dim
 	// fades the blocks but the caret's, as focus mode does.
-	typewriter, dim bool
-	// header is the page's icon and cover (header.go).
-	header                      headerState
+	typewriter, dim             bool
 	sourcePreview               sourcePreview
 	mathEditing, laidMath       string
 	mermaidEditing, laidMermaid string
@@ -733,9 +729,6 @@ type Options struct {
 	// Typewriter keeps the caret's line in the middle of the page; Dim
 	// fades every block but the caret's.
 	Typewriter, Dim bool
-	// PickCover, when set, lets the cover be a picture: the host picks one,
-	// puts it beside the document and returns its URL.
-	PickCover func(done func(url string))
 	// Bindings rebind the editor's commands (DefaultBindings) to other
 	// keys; a command left out keeps its default.
 	Bindings           map[string]Combo
@@ -986,7 +979,6 @@ func View(e *Editor, o Options) ui.Element {
 			o.PasteImage = nil
 			o.ReplaceImage = nil
 			o.ReplaceInlineImage = nil
-			o.PickCover = nil
 			o.CropImage = nil
 			o.TransformImage = nil
 			o.CanOverwriteImage = nil
@@ -1010,9 +1002,8 @@ func View(e *Editor, o Options) ui.Element {
 			e.openReveal = openReveal{checked: true, pending: o.DrawAnnotations && hasAnnotations(e.Doc.Blocks)}
 		}
 		e.openLink = o.OpenLink
-		e.directLinks, e.disableFind, e.hideReadOnlyNotice, e.hideFrontmatter = o.DirectLinks, o.DisableFind, o.HideReadOnlyNotice, o.HideFrontmatter
+		e.directLinks, e.disableFind, e.hideReadOnlyNotice = o.DirectLinks, o.DisableFind, o.HideReadOnlyNotice
 		e.readOnlyNotice = o.ReadOnlyNotice
-		e.header.pickCover = o.PickCover
 		e.bookmarks.marks, e.bookmarks.toggle, e.bookmarks.label, e.bookmarks.key = o.Bookmarks, o.ToggleBookmark, o.LabelBookmark, o.BookmarkKey
 		e.reserved = o.Reserved
 
@@ -1087,20 +1078,11 @@ func View(e *Editor, o Options) ui.Element {
 					}
 				})
 				content.OnHover(func(inside bool) {
-					prevHeaderShown := !e.ReadOnly && e.headerShown()
-					prevCoverHover := !e.ReadOnly && !e.header.moving && e.hovered(e.header.coverRect, 0)
 					prevHoverID := e.hoverID
 					e.pointerInside = inside
 					if !inside {
 						e.hoverID = ""
-						if prevHeaderShown || prevCoverHover || (e.bookmarks.toggle != nil && prevHoverID != "") {
-							e.invalidate()
-							return
-						}
-					} else {
-						curHeaderShown := !e.ReadOnly && e.headerShown()
-						curCoverHover := !e.ReadOnly && !e.header.moving && e.hovered(e.header.coverRect, 0)
-						if prevHeaderShown != curHeaderShown || prevCoverHover != curCoverHover {
+						if e.bookmarks.toggle != nil && prevHoverID != "" {
 							e.invalidate()
 							return
 						}
@@ -1129,8 +1111,6 @@ func View(e *Editor, o Options) ui.Element {
 				hasCursor := false
 				updatePointer := func(px, py float32) bool {
 					prevBookmark := e.hoveredBookmarkID()
-					prevHeaderShown := !e.ReadOnly && e.headerShown()
-					prevCoverHover := !e.ReadOnly && !e.header.moving && e.hovered(e.header.coverRect, 0)
 					inside := surface.Bounds().Contains(ui.Point{X: surface.Bounds().X + px, Y: surface.Bounds().Y + py})
 					e.pointer = ui.Point{X: px, Y: py}
 					e.pointerWindow = ui.Point{X: surface.Bounds().X + px, Y: surface.Bounds().Y + py}
@@ -1178,11 +1158,7 @@ func View(e *Editor, o Options) ui.Element {
 							e.hoverID = e.indexedHandle(i).id
 						}
 					}
-					curHeaderShown := !e.ReadOnly && e.headerShown()
-					curCoverHover := !e.ReadOnly && !e.header.moving && e.hovered(e.header.coverRect, 0)
-					return prevHeaderShown != curHeaderShown ||
-						prevCoverHover != curCoverHover ||
-						(e.bookmarks.toggle != nil && prevBookmark != e.hoveredBookmarkID())
+					return e.bookmarks.toggle != nil && prevBookmark != e.hoveredBookmarkID()
 				}
 				services := c
 
@@ -1450,20 +1426,6 @@ func View(e *Editor, o Options) ui.Element {
 						e.starter()
 					}
 				})
-				type headerControls struct {
-					visible, coverHover, moving, editable, fm, movable bool
-					icon, cover                                        ui.Rect
-					left, right                                        float32
-				}
-				ui.DynamicOn(func() headerControls {
-					layoutUpdate.Get()
-					h := &e.header
-					return headerControls{e.headerShown(), !h.moving && (e.hovered(h.coverRect, 0) || h.coverOpen), h.moving, !e.ReadOnly, !e.hideFrontmatter && e.Doc.Frontmatter == "" && !h.fmEditing, h.coverMovable(), h.iconRect, h.coverRect, e.padding, e.rightPadding}
-				}, func(v headerControls) {
-					if v.editable {
-						e.headerControls()
-					}
-				})
 				e.bookmarkMarks(layoutUpdate, bookmarkScroll)
 				if o.Footer != nil {
 					footer := ui.Column().Key("page-footer").Style(s.Position(s.Absolute),
@@ -1480,18 +1442,6 @@ func View(e *Editor, o Options) ui.Element {
 						}
 					})
 				}
-				type metadataState struct {
-					bounds                             ui.Rect
-					bar, zoom                          float32
-					editing, collapsed, locked, hidden bool
-					content                            string
-					copied                             bool
-				}
-				ui.DynamicOn(func() metadataState {
-					layoutUpdate.Get()
-					h := &e.header
-					return metadataState{h.fmRect, h.fmBarH, e.zoomFactor(), h.fmEditing, h.fmCollapsed, e.ReadOnly, e.hideFrontmatter, e.Doc.Frontmatter, !h.fmCopiedAt.IsZero() && c.Now().Sub(h.fmCopiedAt) < 1500*time.Millisecond}
-				}, func(metadataState) { e.frontmatterControls() })
 				e.imageControls(&o)
 			})
 		})
@@ -1601,29 +1551,6 @@ func View(e *Editor, o Options) ui.Element {
 	}, func(st langPickerState) {
 		if st.open {
 			e.codeLanguagePopover(surface)
-		}
-	})
-	type headerPopup struct {
-		icon, cover        string
-		pos                ui.Rect
-		coverHeight, right float32
-	}
-	ui.DynamicOn(func() headerPopup {
-		layoutUpdate.Get()
-		if e.ReadOnly || !(e.header.iconOpen || e.header.coverOpen) {
-			return headerPopup{}
-		}
-		state := headerPopup{pos: surface.Bounds(), coverHeight: e.header.coverRect.H, right: e.rightPadding}
-		if e.header.iconOpen {
-			state.icon = e.Doc.Icon
-		}
-		if e.header.coverOpen {
-			state.cover = e.Doc.Cover
-		}
-		return state
-	}, func(state headerPopup) {
-		if state.icon != "" || state.cover != "" {
-			e.headerPopups(surface)
 		}
 	})
 	type blockMenuState struct {
@@ -1765,8 +1692,7 @@ func (e *Editor) layout(o Options) {
 	if e.find.open {
 		findKey = e.find.query
 	}
-	fmKey := e.frontmatterLayoutState(o)
-	same := !finishResize && !refreshResize && e.ready && e.width == o.Width && e.cacheTheme == *o.Theme && pageSame && e.laidFM == fmKey && e.laidMath == e.mathEditing && e.laidMermaid == e.mermaidEditing && e.laidFindKey == findKey && e.laidInline == e.inlineEditing
+	same := !finishResize && !refreshResize && e.ready && e.width == o.Width && e.cacheTheme == *o.Theme && pageSame && e.laidMath == e.mathEditing && e.laidMermaid == e.mermaidEditing && e.laidFindKey == findKey && e.laidInline == e.inlineEditing
 	if same && e.cacheRevision == e.Revision() {
 		return
 	}
@@ -1799,7 +1725,6 @@ func (e *Editor) layout(o Options) {
 	e.resizePending = false
 	e.resizeScroll = e.Scroll.Y()
 	e.ready, e.width, e.cacheRevision, e.cacheTheme, e.laidPage = true, o.Width, e.Revision(), *o.Theme, pageKey
-	e.laidFM = fmKey
 	e.laidMath = e.mathEditing
 	e.laidMermaid = e.mermaidEditing
 	e.laidFindKey = findKey
@@ -1862,7 +1787,7 @@ func (e *Editor) layout(o Options) {
 		return document.Leaf{}
 	}
 	blockLayout := e.blockLayouter(o, leafOf, hidden, false)
-	y := e.layoutHeader(o)
+	y := float32(pageTop)
 	anchorPlaced := false
 	e.outline = e.outline[:0]
 	e.foldButtons = e.foldButtons[:0]
@@ -2428,7 +2353,6 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 		}
 	}
 	offset := func(r ui.Rect) ui.Rect { r.X += bounds.X; r.Y += bounds.Y; return r }
-	e.paintHeader(p, bounds)
 	if plan.active && !e.printing {
 		slot := ui.Rect{
 			X: bounds.X + e.padding,
@@ -2823,7 +2747,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 	}
 	if len(e.Doc.Blocks) == 1 && e.Doc.Blocks[0].Kind == "paragraph" && e.Len() == 0 && !e.focused {
 		// The starter below says the rest.
-		p.Text(p.ShapeText(i18n.T("开始写作"), s.FontSize(16*e.zoomFactor()), 0), bounds.X+e.padding, bounds.Y+e.header.titleTop+4, t.TextMuted.Alpha(.8))
+		p.Text(p.ShapeText(i18n.T("开始写作"), s.FontSize(16*e.zoomFactor()), 0), bounds.X+e.padding, bounds.Y+pageTop+4, t.TextMuted.Alpha(.8))
 	}
 	inlineCaretDoc, hasInlineCaret := e.paintInlineMathPopover(p, bounds, t)
 	caretMoving := false
@@ -3327,8 +3251,6 @@ func (e *Editor) structuralPointer(ev canvasinput.Event) bool {
 		return false
 	}
 	if ev.Kind == canvasinput.PointerDown && ev.Button == 0 {
-		e.commitFrontmatterEdit()
-		e.closeHeader()
 		if e.hoverControl(ev.X, ev.Y, ev.Clicks) {
 			return true
 		}
@@ -3560,8 +3482,6 @@ func (e *Editor) blur() {
 	e.annotatePanel = false
 	e.tableSel = tableSelection{}
 	e.cellFillOpen = false
-	e.closeHeader()
-	e.commitFrontmatterEdit()
 	if e.imageCaptionID != "" {
 		e.imageCaptionID = ""
 		e.ready = false

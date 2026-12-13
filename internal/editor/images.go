@@ -252,8 +252,6 @@ func (e *Editor) EvictBitmaps() {
 			}
 		}
 	}
-	e.header.coverImage = nil
-	e.header.coverRes = ImageResource{}
 	e.ready = false
 }
 
@@ -605,7 +603,7 @@ func (e *Editor) syncViewportImages(o Options) bool {
 	if e.printing || o.ProbeImage == nil || o.LoadImage == nil {
 		return false
 	}
-	if !e.hasLayoutImages && len(e.images) == 0 && (e.Doc.Cover == "" || strings.HasPrefix(e.Doc.Cover, "gradient:")) {
+	if !e.hasLayoutImages && len(e.images) == 0 {
 		return false
 	}
 	overscan := e.imagePreloadOverscan()
@@ -613,17 +611,6 @@ func (e *Editor) syncViewportImages(o Options) bool {
 	winTop, winBottom := e.Scroll.Y()-overscan, e.Scroll.Y()+vp+overscan
 
 	changed := false
-	if cover := e.Doc.Cover; cover != "" && !strings.HasPrefix(cover, "gradient:") {
-		cr := e.header.coverRect
-		if cr.Y+cr.H >= winTop && cr.Y <= winBottom && e.header.coverImage == nil {
-			res := e.imageResource(cover, o)
-			if res.Bitmap != nil {
-				e.header.coverImage = res.Bitmap
-				e.header.coverRes = res
-				changed = true
-			}
-		}
-	}
 
 	needRelayout := false
 	for i := range e.visibleRows(overscan) {
@@ -670,12 +657,6 @@ func (e *Editor) syncViewportImages(o Options) bool {
 		keepMargin := max(float32(3200), vp*3.5)
 		keepTop, keepBottom := e.Scroll.Y()-keepMargin, e.Scroll.Y()+vp+keepMargin
 		keep := make(map[string]bool, 16)
-		if cover := e.Doc.Cover; cover != "" && !strings.HasPrefix(cover, "gradient:") {
-			cr := e.header.coverRect
-			if cr.Y+cr.H >= keepTop && cr.Y <= keepBottom {
-				keep[cover] = true
-			}
-		}
 		for i := range e.visibleRows(keepMargin) {
 			ir := e.indexedRow(i)
 			if ir.rect.Y+ir.rect.H < keepTop || ir.rect.Y > keepBottom {
@@ -698,10 +679,6 @@ func (e *Editor) syncViewportImages(o Options) bool {
 			for _, u := range evicted {
 				evictSet[u] = true
 				delete(e.images, u)
-			}
-			if cover := e.Doc.Cover; evictSet[cover] {
-				e.header.coverImage = nil
-				e.header.coverRes = ImageResource{}
 			}
 			for i := range e.rows {
 				r := &e.rows[i]
