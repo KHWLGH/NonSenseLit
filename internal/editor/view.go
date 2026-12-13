@@ -1031,7 +1031,7 @@ func View(e *Editor, o Options) ui.Element {
 	pane.ObserveInput(func(ui.InputEvent) { e.invalidate() })
 	// The outline, open, takes room beside the page: the page slides over
 	// as it opens, keeping offscreen shaping while it moves.
-	e.reduceMotion = c.Preferences().ReduceMotion
+	e.reduceMotion = ui.Untrack(func() bool { return c.Preferences().ReduceMotion })
 	if e.viewport <= 0 {
 
 		e.viewport = c.Size().Peek().Height
@@ -1538,6 +1538,10 @@ func View(e *Editor, o Options) ui.Element {
 		})
 
 	})
+	type modalKey struct {
+		open bool
+		size ui.Size
+	}
 	for _, modal := range []struct {
 		open func() bool
 		view func()
@@ -1548,7 +1552,13 @@ func View(e *Editor, o Options) ui.Element {
 		{func() bool { return e.listNumOpen }, func() { e.listNumPopover(surface) }},
 		{func() bool { return e.linkOpen }, func() { e.linkPopover(surface) }},
 	} {
-		ui.DynamicOn(func() bool { layoutUpdate.Get(); return modal.open() }, func(bool) { modal.view() })
+		ui.DynamicOn(func() modalKey {
+			layoutUpdate.Get()
+			if !modal.open() {
+				return modalKey{}
+			}
+			return modalKey{open: true, size: c.Size().Get()}
+		}, func(modalKey) { modal.view() })
 	}
 	type langPickerState struct {
 		open bool

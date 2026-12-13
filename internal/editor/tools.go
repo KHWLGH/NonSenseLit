@@ -97,7 +97,7 @@ func (e *Editor) moreMenu() {
 	c := ui.Current()
 	parts := ui.MenuBase(ui.NewSignal(false))
 	styleToolButton(parts.Trigger, "more", iconFormat, i18n.T("更多格式"), false)
-	opts := GlassPopoverMenuButtonOptions(c.Theme(), e.page, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: mygostyle.End, Offset: 4}})
+	opts := GlassPopoverMenuButtonOptions(ui.Untrack(func() *ui.Theme { return c.Theme() }), e.page, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: mygostyle.End, Offset: 4}})
 	GlassPopup(parts, opts, func() mygostyle.Color { return e.page.MenuAccent }, func(m *PopupMenu) {
 		leaf := e.Engine.LeafAt(e.Caret)
 		style := e.Engine.CurrentStyle()
@@ -311,7 +311,7 @@ func (e *Editor) emojiGrid(id string, done func()) {
 					}
 					cell.Children(func() {
 						if emoji == "" {
-							ui.Icon(calloutIcon(b.Color)).Style(mygostyle.FontSize(16), mygostyle.TextColor(e.calloutHue(b.Color, c.Theme())))
+							ui.Icon(calloutIcon(b.Color)).Style(mygostyle.FontSize(16), mygostyle.TextColor(e.calloutHue(b.Color, ui.Untrack(func() *ui.Theme { return c.Theme() }))))
 						} else {
 							ui.Text(emoji).Style(mygostyle.FontSize(17))
 						}
@@ -332,7 +332,7 @@ func (e *Editor) emojiGrid(id string, done func()) {
 // named for assistive technology and tooltips; done runs after a pick.
 func (e *Editor) colorSwatches(id string, done func()) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 	b := e.blockByID(id)
 	if b == nil {
 		return
@@ -781,7 +781,7 @@ func (e *Editor) wordCornerBadge(rightOffset float32) {
 			}
 		})
 	})
-	opts := GlassPopoverMenuButtonOptions(c.Theme(), e.page, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideTop, Align: mygostyle.End}})
+	opts := GlassPopoverMenuButtonOptions(ui.Untrack(func() *ui.Theme { return c.Theme() }), e.page, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideTop, Align: mygostyle.End}})
 	GlassPopupPage(parts, opts, func() Page { return e.page }, nil, nil, func(m *PopupMenu) {
 		e.sync()
 		GlassMenuItem(m, iconClock, fmt.Sprintf(i18n.T("约 %d 分钟读完"), e.readingMinutes())).Disabled(true)

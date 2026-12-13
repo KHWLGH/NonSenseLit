@@ -238,7 +238,7 @@ func (e *Editor) imageCanvas(w, h float32, updates *ui.Signal[uint64], pal light
 		targetScale := v.scaleFor(w, h)
 		targetPan := v.pan
 		now := p.Now()
-		reduceMotion := c.Preferences().ReduceMotion
+		reduceMotion := p.Preferences().ReduceMotion
 		if v.shownScale <= 0 || reduceMotion {
 			v.shownScale, v.shownPan, v.zoomAtTime = targetScale, targetPan, now
 		} else {

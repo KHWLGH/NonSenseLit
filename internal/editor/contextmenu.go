@@ -332,7 +332,7 @@ func StyleGlassMenuPanel(panel ui.Element, t *ui.Theme, pg Page, drawExtra ...fu
 // across DynamicOn rebuilds (where MyGo removes the transient scaffolding group
 // after build, dropping layer.from's theme lookup).
 func themedOverlay(fn func()) {
-	t := ui.Current().Theme()
+	t := ui.Untrack(func() *ui.Theme { return ui.Current().Theme() })
 	ui.Overlay(func() {
 		ui.Themed(t).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent)).PassThrough(true).Children(fn)
 	})
@@ -343,7 +343,7 @@ func themedOverlay(fn func()) {
 // editor's context menus.
 func (e *Editor) glassPopover(el ui.Element, drawExtra ...func(*ui.Painter, ui.Rect)) (ui.Element, glassMenuPalette) {
 	c := ui.Current()
-	pal := glassMenuColors(c.Theme(), e.page)
+	pal := glassMenuColors(ui.Untrack(func() *ui.Theme { return c.Theme() }), e.page)
 	return styleGlassSurface(el, pal, drawExtra...).Style(s.Overflow(s.Clip)).KeepFocus(), pal
 }
 
@@ -371,7 +371,9 @@ func GlassPopoverMenuOptions(t *ui.Theme, pg Page) s.Attr {
 	)
 }
 func glassContextMenu(el ui.Element, _ *ui.Theme, pg Page, build func(*PopupMenu)) ui.Element {
-	return GlassContextMenuPage(el, s.Attr{}, func() Page { return pg }, func() s.Color { return glassMenuColors(ui.Current().Theme(), pg).accent }, nil, build)
+	return GlassContextMenuPage(el, s.Attr{}, func() Page { return pg }, func() s.Color {
+		return glassMenuColors(ui.Untrack(func() *ui.Theme { return ui.Current().Theme() }), pg).accent
+	}, nil, build)
 }
 func GlassPopoverMenuButtonOptions(t *ui.Theme, pg Page, base ...ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
 	var opts ui.PopoverMenuButtonOptions
@@ -399,7 +401,7 @@ func GlassTextInputPage(el ui.Element, page func() Page) ui.Element {
 		if page != nil {
 			pg = page()
 		}
-		m.Style(GlassPopoverMenuOptions(ui.Current().Theme(), pg), s.Width(204))
+		m.Style(GlassPopoverMenuOptions(ui.Untrack(func() *ui.Theme { return ui.Current().Theme() }), pg), s.Width(204))
 		DismissNativeIME()
 		m.EditItems()
 	})
@@ -658,7 +660,7 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 				}
 			}
 		}
-		t := c.Theme()
+		t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 		pal := glassMenuColors(t, e.page)
 		hasSelection := e.Anchor != e.Caret || len(e.blocks.ids) > 0
 		noContent := e.Len() == 0 && len(e.blocks.ids) == 0

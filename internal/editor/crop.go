@@ -94,9 +94,10 @@ func (e *Editor) cropView() {
 		k.bitmap = nil
 		return
 	}
-	t := c.Theme()
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 
-	ww, wh := c.Size().Get().Width, c.Size().Get().Height
+	sz := c.Size().Peek()
+	ww, wh := sz.Width, sz.Height
 	iw, ih := k.bitmap.Size()
 	// The picture fits the dialog, never enlarged.
 	areaW, areaH := min(720, ww-80), min(460, wh-180)

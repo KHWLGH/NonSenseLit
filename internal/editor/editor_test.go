@@ -20,9 +20,8 @@ func newTester(markdown string) (*Editor, *ui.Tester) {
 	e := New(markdown)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-
-		w := c.Size().Get().Width
-		View(e, Options{Width: w, Theme: c.Theme()})
+		w := c.Size().Peek().Width
+		View(e, Options{Width: w, Theme: ui.Untrack(func() *ui.Theme { return c.Theme() })})
 	}, 900, 650)
 	tt.Frame()
 	return e, tt

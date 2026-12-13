@@ -687,3 +687,108 @@ func TestAppSourceModeNoInnerScrollbarAndAlignedGutter(t *testing.T) {
 		t.Fatalf("detected unexpected vertical bar along right edge of source-textarea (x=%d): %d/600 non-paper pixels", barX, nonBg)
 	}
 }
+
+func TestAppAndEditorNoUntrackedSignalReads(t *testing.T) {
+	cfgDir := t.TempDir()
+	projDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(projDir, "sample.png"), makeTestPNGBytes(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projDir, "signal.md"), []byte("# Heading\n\nParagraph text here.\n\n![pic](sample.png)\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n```go\nfmt.Println(1)\n```\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projDir, "other.md"), []byte("# Other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Config{ConfigDir: cfgDir, OpenPath: filepath.Join(projDir, "signal.md")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.disableWatch = true
+	a.stopWatcher()
+	a.disableNativeDialog = true
+	a.prefs.Language = "en"
+	a.applyLanguage()
+
+	tt := ui.NewTester(a.View, 1280, 800)
+	defer tt.Close()
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+
+	// 1. Open top-bar title switcher popover (exercises GlassPopupPage + drawPanel + NewGlassMenuPanel).
+	if err := tt.Click("signal"); err != nil {
+		t.Fatalf("click title switcher: %v", err)
+	}
+	tt.Frame()
+	tt.CloseMenu()
+	tt.Frame()
+
+	// 2. Right-click prose, select text, and open link popover.
+	tt.RightClickAt(ui.Point{X: 600, Y: 180})
+	tt.Frame()
+	tt.CloseMenu()
+	tt.Frame()
+	a.doc.ed.SetSelection(0, 5)
+	tt.Frame()
+	a.doc.ed.EditLink()
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	a.doc.ed.SetSelection(0, 0)
+	tt.Frame()
+
+	// 3. Hover image, right-click image, ACTUALLY open image lightbox via Enter,
+	//    zoom in, resize window while lightbox is open, then dismiss!
+	pic, ok := tt.Find("View image: sample.png")
+	if !ok {
+		pic, ok = tt.Find("查看图片：sample.png")
+	}
+	if !ok {
+		t.Fatalf("expected rendered image element to exercise image context menu & lightbox")
+	}
+	center := ui.Point{X: pic.X + pic.W/2, Y: pic.Y + pic.H/2}
+	tt.MoveTo(center)
+	tt.Frame()
+	tt.RightClickAt(center)
+	tt.Frame()
+	tt.CloseMenu()
+	tt.Frame()
+
+	// Focus the image and press Enter to open the floating image lightbox!
+	tt.ClickAt(center)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(180 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("sample.png") {
+		t.Fatalf("image lightbox did not actually open; texts=%v", tt.Texts())
+	}
+	// Resize window while lightbox is open (verifies modalKey tracks c.Size reactively without untracked reads).
+	tt.Resize(1120, 740)
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(180 * time.Millisecond)
+	tt.Frame()
+
+	// 4. Open Settings, Palette (including right-click on TextInput), and Source mode.
+	a.openSettings(settingsTabGeneral)
+	tt.Frame()
+	a.closeModal()
+	tt.Frame()
+	a.openPalette(false)
+	tt.Frame()
+	if inpBox, ok := tt.Find("Search notes"); ok {
+		tt.RightClickAt(ui.Point{X: inpBox.X + 20, Y: inpBox.Y + inpBox.H/2})
+		tt.Frame()
+		tt.CloseMenu()
+		tt.Frame()
+	}
+	a.closeModal()
+	tt.Frame()
+	a.toggleSourceMode()
+	tt.Frame()
+
+	if untracked := tt.Untracked(); len(untracked) != 0 {
+		t.Fatalf("detected untracked signal reads outside bindings:\n%s", strings.Join(untracked, "\n"))
+	}
+}

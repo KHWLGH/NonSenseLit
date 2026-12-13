@@ -1346,7 +1346,7 @@ func (e *Editor) selectionBar(surface ui.Element) {
 				if was {
 					b.Style(mygostyle.Background(e.page.Hover))
 				}
-				opts := GlassPopoverMenuButtonOptions(c.Theme(), e.page, ui.PopoverMenuButtonOptions{Open: shown})
+				opts := GlassPopoverMenuButtonOptions(ui.Untrack(func() *ui.Theme { return c.Theme() }), e.page, ui.PopoverMenuButtonOptions{Open: shown})
 				GlassPopupPage(parts, opts, func() Page { return e.page }, nil, nil, build)
 				ui.Watch(shown.Get, func(on, prev bool) {
 					*open = on

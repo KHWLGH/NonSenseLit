@@ -272,7 +272,7 @@ func (e *Editor) codeLanguagePopover(surface ui.Element) {
 	}, slices.Equal)
 
 	themedOverlay(func() {
-		t := ui.Current().Theme()
+		t := ui.Untrack(func() *ui.Theme { return ui.Current().Theme() })
 		pal := glassMenuColors(t, e.page)
 		panel := ui.Column().Key("code-languages").Style(
 			s.Position(s.Absolute),

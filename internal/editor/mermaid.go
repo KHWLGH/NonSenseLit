@@ -931,7 +931,7 @@ func (e *Editor) mermaidPreview() {
 		return
 	}
 
-	sz := c.Size().Get()
+	sz := c.Size().Peek()
 	w, h := max(float32(240), sz.Width), max(float32(200), sz.Height)
 	if v.needsAlign {
 		v.needsAlign = false
@@ -1121,7 +1121,7 @@ func (e *Editor) mermaidPreviewCanvas(w, h float32, watch func() uint64, notify 
 		targetScale := v.scaleFor(w, h)
 		targetPan := v.pan
 		now := p.Now()
-		if v.shownScale <= 0 || c.Preferences().ReduceMotion {
+		if v.shownScale <= 0 || p.Preferences().ReduceMotion {
 			v.shownScale, v.shownPan, v.zoomAtTime = targetScale, targetPan, now
 		} else {
 			dt := now.Sub(v.zoomAtTime).Seconds()

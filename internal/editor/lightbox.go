@@ -60,7 +60,7 @@ func (e *Editor) lightboxTheme(c *ui.Context) *ui.Theme {
 		t := e.cacheTheme
 		return &t
 	}
-	return c.Theme()
+	return ui.Untrack(func() *ui.Theme { return c.Theme() })
 }
 
 func resolveLightboxPalette(t *ui.Theme, pg Page) lightboxPalette {

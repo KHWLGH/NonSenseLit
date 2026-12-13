@@ -47,7 +47,9 @@ func newTestAppWithProject(t *testing.T, files map[string]string) (*App, string)
 		t.Fatalf("New: %v", err)
 	}
 	a.disableWatch = true
+	a.stopWatcher()
 	a.disableNativeDialog = true
+	t.Cleanup(a.stopWatcher)
 	return a, projDir
 }
 

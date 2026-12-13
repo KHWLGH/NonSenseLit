@@ -16,7 +16,7 @@ func imageTester(markdown string, width int, resource ImageResource, choose func
 	e := New(markdown)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		View(e, Options{Width: float32(width), Theme: c.Theme(),
+		View(e, Options{Width: float32(width), Theme: ui.Untrack(func() *ui.Theme { return c.Theme() }),
 			LoadImage: func(string) ImageResource { return resource }, ReplaceImage: choose, RevealImage: reveal})
 	}, float32(width), 900)
 	tt.Frame()

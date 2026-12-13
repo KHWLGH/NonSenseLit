@@ -159,6 +159,9 @@ func TestLightboxExtremeZoomSVGAndBitmapNeverDisappearAndClipCleanly(t *testing.
 		if e.imageViewer.open {
 			t.Fatal("clicking empty backdrop outside floating image did not dismiss lightbox")
 		}
+		if u := tt.Untracked(); len(u) != 0 {
+			t.Fatalf("bitmap lightbox triggered untracked signal reads: %v", u)
+		}
 	})
 
 	// 3. Mermaid floating lightbox: clips cleanly and dismisses on empty backdrop click.
@@ -180,6 +183,9 @@ func TestLightboxExtremeZoomSVGAndBitmapNeverDisappearAndClipCleanly(t *testing.
 		tt.Frame()
 		if e.mermaidViewer.open {
 			t.Fatal("clicking empty backdrop outside floating mermaid card did not dismiss lightbox")
+		}
+		if u := tt.Untracked(); len(u) != 0 {
+			t.Fatalf("mermaid lightbox triggered untracked signal reads: %v", u)
 		}
 	})
 
@@ -225,6 +231,9 @@ func TestLightboxExtremeZoomSVGAndBitmapNeverDisappearAndClipCleanly(t *testing.
 		corner := tt.Image().RGBAAt(8, 8)
 		if corner.R > 60 || corner.G > 60 || corner.B > 65 {
 			t.Fatalf("expected dark sumi backdrop in dark theme, got %v", corner)
+		}
+		if u := tt.Untracked(); len(u) != 0 {
+			t.Fatalf("dark lightbox triggered untracked signal reads: %v", u)
 		}
 	})
 }

@@ -927,7 +927,7 @@ func (e *Editor) bookmarkSection() {
 		return
 	}
 	m := e.outlineMetrics()
-	t := c.Theme()
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
 	ui.Row().Key("outline-bookmarks").Style(style.Height(m.row), style.Padding(0, 8, 0, 8), style.Margin(12, 0, 0, 0), style.Align(style.Center)).Children(func() {
 		ui.Text(i18n.T("书签 · ")+itoa(len(blocks))).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(style.Palette.Text.Alpha(.5)))
 	})
@@ -957,7 +957,7 @@ func (e *Editor) bookmarkSection() {
 		row := ui.ButtonBase().Key("outline-bookmark:"+id).Style(style.Height(height), style.Radius(m.radius), style.Padding(0, 4, 0, 8), style.Cursor(style.CursorPointer)).Label(i18n.T("跳到书签 ") + title).Tooltip(title).KeepFocus()
 		hovered := hoverSignal(row)
 		row.Style(style.Hover(style.Background(style.Palette.Text.Alpha(.05))))
-		glassContextMenu(row, c.Theme(), e.page, func(m *PopupMenu) {
+		glassContextMenu(row, nil, e.page, func(m *PopupMenu) {
 			GlassMenuItem(m, iconPencil, i18n.T("重命名…")).OnClick(func() {
 				// A context menu on a floating outline lives in its own layer.
 				// Keep the outline visible while its inline field takes focus.

@@ -1139,7 +1139,7 @@ func (e *Editor) imageControls(options *Options, layoutUpdate *ui.Signal[uint64]
 				e.FocusBlock(id)
 				e.Focus()
 			})
-			glassContextMenu(status, c.Theme(), e.page, func(m *PopupMenu) {
+			glassContextMenu(status, nil, e.page, func(m *PopupMenu) {
 				isRemote := !f.resource.Local && isRemoteHTTPImageURL(src)
 				hasTop := false
 				if isRemote && o.ReloadImage != nil {
@@ -1263,7 +1263,7 @@ func (e *Editor) imageControls(options *Options, layoutUpdate *ui.Signal[uint64]
 		handleCanvasInput.Gestures(picture)
 		handleCanvasInput.PointerEvents(picture)
 		picture.Style(style.Focused(style.BorderWidth(2), style.BorderColor(style.Palette.Accent), style.Radius(8)))
-		glassContextMenu(picture, c.Theme(), e.page, func(m *PopupMenu) {
+		glassContextMenu(picture, nil, e.page, func(m *PopupMenu) {
 			blk := row.leaf.Block
 			isRemote := !f.resource.Local && isRemoteHTTPImageURL(src)
 			// 1. View & layout.
@@ -1546,7 +1546,7 @@ func (e *Editor) imagePreview() {
 		return
 	}
 
-	sz := c.Size().Get()
+	sz := c.Size().Peek()
 	w, h := max(float32(240), sz.Width), max(float32(200), sz.Height)
 	open := ui.NewSignal(true)
 	ui.Watch(open.Get, func(on, _ bool) {

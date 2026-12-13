@@ -54,7 +54,7 @@ func (e *Editor) layoutForView(o Options) {
 func (r *windowResize) active(update func(time.Duration)) bool {
 	c := ui.Current()
 
-	width := c.Size().Get().Width
+	width := c.Size().Peek().Width
 	now := c.Now()
 	if r.width > 0 && width != r.width {
 		r.until = now.Add(windowResizeQuiet)

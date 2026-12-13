@@ -76,7 +76,7 @@ func NewGlassMenuPanel(panel ui.Element, panelRadius float32) *GlassMenuPanel {
 		pointer:     ui.NewSignal(false),
 		point:       ui.NewSignal(ui.Point{}),
 		outside:     ui.NewSignal(false),
-		parentHover: uimenu.Highlight(ui.Current().Theme().Dark).ParentFill,
+		parentHover: uimenu.Highlight(ui.Untrack(func() bool { return ui.Current().Theme().Dark })).ParentFill,
 	}
 	panel.OnPointerMove(func(x, y float32) {
 		r := panel.Bounds()
