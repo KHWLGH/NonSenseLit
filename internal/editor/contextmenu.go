@@ -643,20 +643,17 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 			selA, selZ := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 			hasMultiSel := len(e.blocks.ids) > 0 || (selA != selZ && !(selA == at && selZ == r.leaf.Start+obj.end))
 			if !hasMultiSel {
-				surfB := surface.Bounds()
-				origin := ui.Rect{
-					X: surfB.X + r.x + obj.rect.X,
-					Y: surfB.Y + r.y + obj.rect.Y - e.Scroll.Y(),
-					W: obj.rect.W,
-					H: obj.rect.H,
+				res := obj.imageRes
+				if !res.HasVisual() && res.Deferred && o.LoadImage != nil {
+					res = e.imageResourceWithDark(obj.image.URL, obj.image.DarkURL, o)
 				}
 				e.ctxInlineImg = inlineImageContext{
 					active: true,
 					at:     at,
 					image:  obj.image,
 					link:   obj.imageLink,
-					res:    obj.imageRes,
-					origin: origin,
+					res:    res,
+					origin: e.inlineImageWindowRect(surface, r, obj),
 				}
 			}
 		}
@@ -775,7 +772,13 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 					if name == "" {
 						name = imageName(src)
 					}
-					e.openImageLightbox(name, imgCtx.res, imgCtx.origin, src, o)
+					res := imgCtx.res
+					if !res.HasVisual() && (res.Deferred || o.LoadImage != nil) {
+						res = e.imageResourceWithDark(liveImg.URL, liveImg.DarkURL, o)
+					}
+					if res.HasVisual() {
+						e.openImageLightbox(name, res, imgCtx.origin, src, o)
+					}
 				})
 			} else if isRemote && o.ReloadImage != nil {
 				hasViewGroup = true
@@ -800,9 +803,9 @@ func (e *Editor) bodyContextMenu(surface ui.Element, o Options, read func() stri
 					} {
 						checked := false
 						if sz.w == 0 {
-							checked = liveImg.Width == 0 && liveImg.Height == 0
+							checked = liveImg.Width == 0 && liveImg.WidthPercent == 0 && liveImg.Height == 0
 						} else {
-							checked = liveImg.Width == sz.w && liveImg.Height == 0
+							checked = liveImg.Width == sz.w && liveImg.WidthPercent == 0 && liveImg.Height == 0
 						}
 						it, _ := menuRowOpts(m.Item(), nil, sz.label, bodyMenuRowOpts{checked: checked})
 						it.OnClick(func() {

@@ -1083,10 +1083,11 @@ func (h *htmlImporter) walk(n *html.Node, style document.Style) {
 		}
 		if src := htmlImgRemoteSrc(n); src != "" {
 			h.emitPastedImage(n, document.InlineImage{
-				URL:    src,
-				Alt:    attr(n, "alt"),
-				Width:  parseHTMLWidth(n),
-				Height: parseHTMLHeight(n),
+				URL:          src,
+				Alt:          attr(n, "alt"),
+				Width:        parseHTMLWidth(n),
+				WidthPercent: parseHTMLWidthPercent(n),
+				Height:       parseHTMLHeight(n),
 			}, style)
 			return
 		}
@@ -1777,6 +1778,21 @@ func parseHTMLWidth(n *html.Node) float32 {
 	return parseHTMLDimension(n, "width")
 }
 
+func parseHTMLWidthPercent(n *html.Node) float32 {
+	raw := strings.TrimSpace(attr(n, "width"))
+	if raw == "" {
+		raw = strings.TrimSpace(parseCSSProps(attr(n, "style"))["width"])
+	}
+	if !strings.HasSuffix(raw, "%") {
+		return 0
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(raw, "%")), 32)
+	if err != nil || v <= 0 || v > 100 {
+		return 0
+	}
+	return float32(v)
+}
+
 func parseHTMLHeight(n *html.Node) float32 {
 	return parseHTMLDimension(n, "height")
 }
@@ -1805,10 +1821,11 @@ func parseHTMLInlineImage(img *html.Node) (document.InlineImage, string, bool) {
 		return document.InlineImage{}, "", false
 	}
 	return document.InlineImage{
-		URL:    src,
-		Alt:    attr(img, "alt"),
-		Width:  parseHTMLWidth(img),
-		Height: parseHTMLHeight(img),
+		URL:          src,
+		Alt:          attr(img, "alt"),
+		Width:        parseHTMLWidth(img),
+		WidthPercent: parseHTMLWidthPercent(img),
+		Height:       parseHTMLHeight(img),
 	}, parseImageAlign(img), true
 }
 
@@ -1918,6 +1935,7 @@ func parsePictureInlineImage(pic *html.Node) (document.InlineImage, string, bool
 	if imgNode != nil {
 		out.Alt = attr(imgNode, "alt")
 		out.Width = parseHTMLWidth(imgNode)
+		out.WidthPercent = parseHTMLWidthPercent(imgNode)
 		out.Height = parseHTMLHeight(imgNode)
 		align = parseImageAlign(imgNode)
 	}

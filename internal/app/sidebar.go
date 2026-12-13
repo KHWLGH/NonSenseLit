@@ -18,7 +18,7 @@ type outlineActiveBarMatch struct{}
 // header rules), quiet editorial TOC typography, and a sliding vermilion indicator.
 func (a *App) sidebarView(c *ui.Context) {
 	visible := func() bool {
-		a.watchModel()
+		a.watchSidebar()
 		return a.sidebarOpen && !a.focusMode
 	}
 	wrap := ui.Row().Key("sidebar-wrap").Style(
@@ -39,11 +39,17 @@ func (a *App) sidebarView(c *ui.Context) {
 		s.Overflow(s.Clip),
 		s.Background(func() s.Color { a.watchModel(); return a.palette().sidebarBg }),
 		sidebarTransition,
-		s.When(func() bool { a.watchModel(); return a.sidebarResizing }, ui.Animate(nil)),
+		s.When(func() bool { a.watchSidebar(); return a.sidebarResizing }, ui.Animate(nil)),
 	).IgnoreInput(func() bool { return !visible() }).AccessHidden(func() bool { return !visible() })
+	ui.Watch(wrap.Transitioning().Get, func(active, _ bool) {
+		if active != a.sidebarTransitioning {
+			a.sidebarTransitioning = active
+			a.syncEditorResizing()
+		}
+	})
 	wrap.Children(func() {
 		aside := ui.Column().Key("sidebar").Style(
-			s.Width(func() float32 { a.watchModel(); return prefs.NormalizeSidebarWidth(a.sidebarWidth) }),
+			s.Width(func() float32 { a.watchSidebar(); return prefs.NormalizeSidebarWidth(a.sidebarWidth) }),
 			s.Height(s.Fill),
 			s.NoShrink(true),
 			s.MinWidth(0),
@@ -54,7 +60,7 @@ func (a *App) sidebarView(c *ui.Context) {
 				return 0
 			}),
 			sidebarSlideTransition,
-			s.When(func() bool { a.watchModel(); return a.sidebarResizing }, ui.Animate(nil)),
+			s.When(func() bool { a.watchSidebar(); return a.sidebarResizing }, ui.Animate(nil)),
 		)
 		aside.Children(func() {
 			a.sidebarTopStrip(c)
@@ -88,51 +94,16 @@ func (a *App) sidebarView(c *ui.Context) {
 }
 
 func (a *App) sidebarTopStrip(c *ui.Context) {
-	hovered := ui.NewSignal(false)
-	strip := ui.Row().Key("sidebar-top-strip").Style(
+	// Window-drag spacer matching topBarHeight; the actual sidebar toggle and
+	// history controls stay anchored in a single stationary overlay on root so
+	// they never jump or double-mount while the sidebar opens and closes.
+	_ = c
+	strip := ui.Box().Key("sidebar-top-strip").Style(
 		s.Width(s.Fill),
 		s.Height(topBarHeight),
-		s.Align(s.Center),
-		s.Gap(2),
-		s.PaddingRight(10),
-		s.PaddingLeft(func() float32 {
-			leftInset := c.TitleBar().Get().Left
-			if leftInset < 10 {
-				leftInset = 10
-			}
-			return leftInset
-		}),
+		s.NoShrink(true),
 	)
 	strip.DragWindow()
-	strip.OnHover(hovered.Set)
-	strip.Children(func() {
-		grp := ui.Row().Style(
-			s.Align(s.Center), s.Gap(2),
-			s.Opacity(func() float32 {
-				if hovered.Get() {
-					return 1
-				}
-				return 0.55
-			}),
-			recedeTransition,
-		)
-		grp.Children(func() {
-			ui.Dynamic(func() {
-				a.watchModel()
-				a.zineIconBtn("sidebar-toggle-btn", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
-				if a.projectRoot != "" {
-					backBtn := a.zineIconBtn("sidebar-back-btn", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
-					if !a.canGoHistory(-1) {
-						backBtn.Style(s.Opacity(0.30))
-					}
-					fwdBtn := a.zineIconBtn("sidebar-forward-btn", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
-					if !a.canGoHistory(1) {
-						fwdBtn.Style(s.Opacity(0.30))
-					}
-				}
-			})
-		})
-	})
 }
 
 func (a *App) outlineHeadingLabel(pal zinePalette) {
@@ -170,6 +141,7 @@ func (a *App) sidebarResizeHandle() {
 			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(1.5),
 			s.Background(func() s.Color {
 				a.watchModel()
+				a.watchSidebar()
 				pal := a.palette()
 				if a.sidebarResizing {
 					return pal.accent.Alpha(0.55)
@@ -177,7 +149,7 @@ func (a *App) sidebarResizeHandle() {
 				return pal.hairline
 			}),
 			s.Opacity(func() float32 {
-				a.watchModel()
+				a.watchSidebar()
 				if a.sidebarResizing || a.sidebarEdgeHovered.Get() {
 					return 1
 				}
@@ -195,15 +167,16 @@ func (a *App) sidebarResizeHandle() {
 			if e.Clicks >= 2 {
 				a.sidebarWidth = prefs.DefaultSidebarWidth
 				a.sidebarResizing = false
-				a.persistSession()
-				a.modelChanged()
+				a.syncEditorResizing()
+				a.schedulePersistSession()
+				a.sidebarChanged()
 				return
 			}
 			a.sidebarResizing = true
 			a.sidebarDragStartX = e.Window.X
 			a.sidebarDragStartW = a.sidebarWidth
-			a.optionsRevision++
-			a.modelChanged()
+			a.syncEditorResizing()
+			a.sidebarChanged()
 		case ui.PointerMove:
 			if !a.sidebarResizing {
 				return
@@ -211,16 +184,16 @@ func (a *App) sidebarResizeHandle() {
 			next := prefs.NormalizeSidebarWidth(a.sidebarDragStartW + (e.Window.X - a.sidebarDragStartX))
 			if next != a.sidebarWidth {
 				a.sidebarWidth = next
-				a.modelChanged()
+				a.sidebarChanged()
 			}
 		case ui.PointerRelease, ui.PointerCancel:
 			if !a.sidebarResizing {
 				return
 			}
 			a.sidebarResizing = false
-			a.optionsRevision++
-			a.persistSession()
-			a.modelChanged()
+			a.syncEditorResizing()
+			a.schedulePersistSession()
+			a.sidebarChanged()
 		}
 	})
 }
@@ -339,8 +312,8 @@ func (a *App) outlineListItemsView(pal zinePalette, activeIdx int) {
 			if a.doc.rel != "" {
 				a.pushHistory(historyEntry{rel: a.doc.rel, blockID: item.ID})
 			}
-			if a.sourceMode {
-				a.toggleSourceMode()
+			if a.sourceMode && !a.sourceSplit {
+				a.setViewMode(viewWYSIWYG)
 			}
 			a.doc.ed.JumpToBlock(item.ID)
 			a.modelChanged()

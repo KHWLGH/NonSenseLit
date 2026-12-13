@@ -574,10 +574,14 @@ func (m *Manager) handleWindowCloseEvent(a *App, prevent func()) {
 		a.stopStyleConfigPoll()
 		return
 	}
-	if a.doc != nil && a.doc.isDirty() {
-		if !a.needsUnsavedPrompt() {
-			_ = a.saveCurrentSync()
-		} else if !a.allowCloseDirty {
+	if a.doc != nil && (a.doc.isDirty() || a.doc.conflict || a.doc.missingOnDisk) {
+		needPrompt := a.needsUnsavedPrompt()
+		if !needPrompt {
+			if err := a.saveCurrentSync(); err != nil {
+				needPrompt = true
+			}
+		}
+		if needPrompt && !a.allowCloseDirty {
 			if prevent != nil {
 				prevent()
 			}
@@ -1050,6 +1054,13 @@ func (m *Manager) buildNativeMenu(owner *App) *mygo.Menu {
 			Accelerator: "CmdOrCtrl+/",
 			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 				m.withTarget(owner, win, false, func(a *App) { a.toggleSourceMode() })
+			},
+		},
+		{
+			Label:       i18n.T("分屏实时预览"),
+			Accelerator: "CmdOrCtrl+Alt+/",
+			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+				m.withTarget(owner, win, false, func(a *App) { a.toggleSourceSplit() })
 			},
 		},
 		{

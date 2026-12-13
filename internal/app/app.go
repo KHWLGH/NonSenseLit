@@ -12,6 +12,7 @@ import (
 
 	"github.com/KHWLGH/NonSenseLit/internal/editor"
 	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/merge"
 	"github.com/KHWLGH/NonSenseLit/internal/prefs"
 	"github.com/KHWLGH/NonSenseLit/internal/search"
 	"github.com/KHWLGH/NonSenseLit/internal/vault"
@@ -65,6 +66,7 @@ const (
 	modalSettings
 	modalUnsaved
 	modalRename
+	modalConflictMerge
 )
 
 type toastKind int
@@ -106,36 +108,47 @@ type App struct {
 	historyIdx int
 
 	// View & layout state.
-	sourceMode         bool
-	sourceSplit        bool
-	sourceSplitSwapped bool
-	focusMode          bool
-	sidebarOpen        bool
-	sidebarWidth       float32
-	sidebarResizing    bool
-	sidebarDragStartX  float32
-	sidebarDragStartW  float32
+	sourceMode            bool
+	sourceSplit           bool
+	sourceSplitSwapped    bool
+	sourceSplitRatio      float32
+	sourceSplitResizing   bool
+	sourceSplitDragStartX float32
+	sourceSplitDragStartR float32
+	sourceSplitDragWidth  float32
+	focusMode             bool
+	sidebarOpen           bool
+	sidebarWidth          float32
+	sidebarResizing       bool
+	sidebarTransitioning  bool
+	sidebarPersistTimer   *time.Timer
+	sidebarDragStartX     float32
+	sidebarDragStartW     float32
 
 	// Popovers & menus.
 	projectSwitcherOpen *ui.Signal[bool]
 	moreMenuOpen        *ui.Signal[bool]
 
-	// Subtle hover states for receding editorial chrome & resize handle.
+	// Subtle hover states for receding editorial chrome & resize handles.
 	topBarHovered      *ui.Signal[bool]
 	statusBarHovered   *ui.Signal[bool]
 	sidebarEdgeHovered *ui.Signal[bool]
+	sourceSplitHovered *ui.Signal[bool]
 
 	// Outline sidebar drag-reorder state.
 	outlineDrag *outlineDragState
 
 	// Modals.
-	modal           modalKind
-	modalCloseReset bool
-	unsavedTitle    string
-	unsavedBody     string
-	unsavedProceed  func()
-	renameInput     *ui.Signal[string]
-	renameFocusReq  bool
+	modal                modalKind
+	modalCloseReset      bool
+	unsavedTitle         string
+	unsavedBody          string
+	unsavedProceed       func()
+	renameInput          *ui.Signal[string]
+	renameFocusReq       bool
+	conflictMergeDoc     *document
+	conflictMergeRes     *merge.Result
+	conflictMergeDiskRaw []byte
 
 	// Palette (Ctrl+P / Ctrl+K).
 	paletteQuery    *ui.Signal[string]
@@ -183,6 +196,8 @@ type App struct {
 	// Reactive UI signals & caches.
 	modelRev             *ui.Signal[uint64]
 	modelGen             uint64
+	sidebarRev           *ui.Signal[uint64]
+	sidebarGen           uint64
 	optionsRevision      uint64
 	keyGen               uint64
 	shortcutRevision     *ui.Signal[uint64]
@@ -221,6 +236,7 @@ func newAppWithPrefs(cfg Config, store prefs.Store, p *prefs.Prefs, host *Manage
 		prefs:               p,
 		host:                host,
 		historyIdx:          -1,
+		sourceSplitRatio:    0.5,
 		sidebarOpen:         p.SidebarOpen,
 		sidebarWidth:        p.EffectiveSidebarWidth(),
 		projectSwitcherOpen: ui.NewSignal(false),
@@ -228,6 +244,7 @@ func newAppWithPrefs(cfg Config, store prefs.Store, p *prefs.Prefs, host *Manage
 		topBarHovered:       ui.NewSignal(false),
 		statusBarHovered:    ui.NewSignal(false),
 		sidebarEdgeHovered:  ui.NewSignal(false),
+		sourceSplitHovered:  ui.NewSignal(false),
 		renameInput:         ui.NewSignal(""),
 		paletteQuery:        ui.NewSignal(""),
 		searchQuery:         ui.NewSignal(""),
@@ -237,6 +254,8 @@ func newAppWithPrefs(cfg Config, store prefs.Store, p *prefs.Prefs, host *Manage
 		remoteCacheDir:      filepath.Join(cfg.ConfigDir, "cache", "remote-images"),
 		modelRev:            ui.NewSignal(uint64(1)),
 		modelGen:            1,
+		sidebarRev:          ui.NewSignal(uint64(1)),
+		sidebarGen:          1,
 		optionsRevision:     1,
 	}
 	a.applyLanguage()
@@ -393,10 +412,14 @@ func (a *App) attachWindow(opts mygo.WindowOptions) {
 			a.host.handleWindowCloseEvent(a, e.PreventDefault)
 			return
 		}
-		if a.doc != nil && a.doc.isDirty() {
-			if !a.needsUnsavedPrompt() {
-				_ = a.saveCurrentSync()
-			} else if !a.allowCloseDirty {
+		if a.doc != nil && (a.doc.isDirty() || a.doc.conflict || a.doc.missingOnDisk) {
+			needPrompt := a.needsUnsavedPrompt()
+			if !needPrompt {
+				if err := a.saveCurrentSync(); err != nil {
+					needPrompt = true
+				}
+			}
+			if needPrompt && !a.allowCloseDirty {
 				e.PreventDefault()
 				a.promptUnsaved(func() {
 					a.allowCloseDirty = true
@@ -470,12 +493,33 @@ func (a *App) modelChanged() {
 	if a.modelRev != nil {
 		a.modelRev.Set(a.modelGen)
 	}
+	a.sidebarChanged()
 	a.syncWindowChrome()
 }
 
 func (a *App) watchModel() {
 	if a.modelRev != nil {
 		_ = a.modelRev.Get()
+	}
+}
+
+func (a *App) sidebarChanged() {
+	a.sidebarGen++
+	if a.sidebarRev != nil {
+		a.sidebarRev.Set(a.sidebarGen)
+	}
+}
+
+func (a *App) watchSidebar() {
+	if a.sidebarRev != nil {
+		_ = a.sidebarRev.Get()
+	}
+}
+
+func (a *App) syncEditorResizing() {
+	a.optionsRevision++
+	if a.doc != nil && a.doc.ed != nil {
+		a.doc.ed.SetOptions(a.editorOptionsFor(a.doc, a.currentUITheme()))
 	}
 }
 
@@ -570,7 +614,7 @@ func (a *App) recordOpenedFile(abs string) {
 	}
 }
 
-func (a *App) persistSession() {
+func (a *App) updateSessionPrefs() {
 	if a.prefs == nil {
 		return
 	}
@@ -592,7 +636,41 @@ func (a *App) persistSession() {
 			SidebarTab:  prefs.SidebarTabOutline,
 		})
 	}
+}
+
+func (a *App) persistSession() {
+	if a.prefs == nil {
+		return
+	}
+	if a.sidebarPersistTimer != nil {
+		a.sidebarPersistTimer.Stop()
+		a.sidebarPersistTimer = nil
+	}
+	a.updateSessionPrefs()
 	_ = a.prefsStore.Save(a.prefs)
+}
+
+func (a *App) schedulePersistSession() {
+	if a.prefs == nil {
+		return
+	}
+	a.updateSessionPrefs()
+	if a.mainThread == nil {
+		_ = a.prefsStore.Save(a.prefs)
+		return
+	}
+	if a.sidebarPersistTimer != nil {
+		a.sidebarPersistTimer.Stop()
+	}
+	a.sidebarPersistTimer = time.AfterFunc(320*time.Millisecond, func() {
+		a.runOnMain(func() {
+			if a.closed || a.prefs == nil {
+				return
+			}
+			a.sidebarPersistTimer = nil
+			_ = a.prefsStore.Save(a.prefs)
+		})
+	})
 }
 
 // openSystemPath opens a Markdown document (automatically deriving its parent
@@ -840,6 +918,26 @@ func (a *App) goHistory(delta int) bool {
 		return false
 	}
 	entry := a.history[next]
+	if entry.rel != "" && a.projectRoot != "" && (a.doc == nil || a.doc.rel != entry.rel) {
+		if a.doc != nil && (a.doc.conflict || a.doc.missingOnDisk) {
+			a.confirmUnsaved(func() {
+				a.historyIdx = next
+				if err := a.openProjectDoc(entry.rel, false); err != nil {
+					a.notifyError("打开文档失败：%v", err)
+					return
+				}
+				if a.doc != nil && a.doc.ed != nil {
+					if entry.blockID != "" {
+						a.doc.ed.JumpToBlock(entry.blockID)
+					} else if entry.anchor != "" {
+						a.doc.ed.JumpToAnchor(entry.anchor)
+					}
+				}
+				a.modelChanged()
+			})
+			return false
+		}
+	}
 	a.historyIdx = next
 	if entry.rel != "" && a.projectRoot != "" {
 		if a.doc == nil || a.doc.rel != entry.rel {
@@ -893,6 +991,10 @@ func (a *App) openRenameModal() {
 func (a *App) renameCurrentNote(newName string) {
 	newName = strings.TrimSpace(newName)
 	if a.doc == nil || a.doc.isUntitled() || newName == "" {
+		return
+	}
+	if a.doc.conflict || a.doc.missingOnDisk {
+		a.notify("请先解决当前文档的外部冲突")
 		return
 	}
 	if a.doc.rel != "" && a.projectRoot != "" {
@@ -957,6 +1059,10 @@ func (a *App) renameProjectItem(oldRel, newName string, isDir bool) {
 	if a.projectRoot == "" {
 		return
 	}
+	if a.doc != nil && (a.doc.conflict || a.doc.missingOnDisk) && (a.doc.rel == oldRel || (isDir && strings.HasPrefix(a.doc.rel, oldRel+"/"))) {
+		a.notify("请先解决当前文档的外部冲突")
+		return
+	}
 	a.flushPendingSave()
 	oldDocs := a.projectMarkdownList()
 	newRel, err := vault.Rename(a.projectRoot, oldRel, newName)
@@ -973,6 +1079,10 @@ func (a *App) renameProjectItem(oldRel, newName string, isDir bool) {
 
 func (a *App) moveProjectItem(srcRel, dstDirRel string, isDir bool) {
 	if a.projectRoot == "" {
+		return
+	}
+	if a.doc != nil && (a.doc.conflict || a.doc.missingOnDisk) && (a.doc.rel == srcRel || (isDir && strings.HasPrefix(a.doc.rel, srcRel+"/"))) {
+		a.notify("请先解决当前文档的外部冲突")
 		return
 	}
 	curParent := filepath.ToSlash(filepath.Dir(srcRel))
@@ -1049,11 +1159,18 @@ func (a *App) deleteProjectItem(rel string, isDir bool) {
 
 func (a *App) toggleSidebar() {
 	a.sidebarOpen = !a.sidebarOpen
+	exitedFocus := false
 	if a.focusMode && a.sidebarOpen {
 		a.focusMode = false
+		exitedFocus = true
 	}
-	a.persistSession()
-	a.modelChanged()
+	a.schedulePersistSession()
+	if exitedFocus {
+		a.optionsRevision++
+		a.modelChanged()
+	} else {
+		a.sidebarChanged()
+	}
 }
 
 func (a *App) toggleFocusMode() {
@@ -1270,6 +1387,7 @@ func (a *App) installNativeMenu() {
 	viewItems := []*mygo.MenuItem{
 		{Label: i18n.T("收起/展开侧边栏"), Accelerator: "CmdOrCtrl+Shift+L", Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleSidebar() }},
 		{Label: i18n.T("切换源码模式"), Accelerator: "CmdOrCtrl+/", Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleSourceMode() }},
+		{Label: i18n.T("分屏实时预览"), Accelerator: "CmdOrCtrl+Alt+/", Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleSourceSplit() }},
 		{Label: i18n.T("快速切换文件…"), Accelerator: "CmdOrCtrl+P", Click: func(*mygo.MenuItem, *mygo.Window) { a.openPalette(false) }},
 		mygo.Separator(),
 		{Label: i18n.T("专注模式"), Accelerator: "F8", Click: func(*mygo.MenuItem, *mygo.Window) { a.toggleFocusMode() }},

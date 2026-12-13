@@ -1000,6 +1000,9 @@ func splitFloatingImageParagraph(in []parser.Inline, indent int, nextID func() s
 	if len(runs) == 0 && len(comments) == 0 {
 		return nil
 	}
+	if runsAreOnlyInlineImages(runs) {
+		return nil
+	}
 	imgBlock := inlineImageToBlock(img, align, "")
 	imgBlock.ID = nextID()
 	imgBlock.Indent = indent
@@ -1017,6 +1020,20 @@ func splitFloatingImageParagraph(in []parser.Inline, indent int, nextID func() s
 		Comments: comments,
 	}
 	return []*document.Block{imgBlock, para}
+}
+
+func runsAreOnlyInlineImages(runs []document.Run) bool {
+	hasImg := false
+	for _, r := range runs {
+		if r.IsImage() {
+			hasImg = true
+			continue
+		}
+		if strings.TrimSpace(r.Text) != "" {
+			return false
+		}
+	}
+	return hasImg
 }
 
 func trimLeadingSpaceAndBreaks(runs []document.Run, comments []document.InlineComment) ([]document.Run, []document.InlineComment) {
@@ -1333,18 +1350,17 @@ func tryImportLeadingImgHTMLBlock(trimmed string, baseIndent int, explicitLeft m
 		return nil, false
 	}
 	if imgBlock.Align == "left" || imgBlock.Align == "right" {
-		imgBlock.Indent = baseIndent
-		if imgBlock.Align == "left" && explicitLeft != nil {
-			explicitLeft[imgBlock] = true
-		}
 		sub := parseMarkdownSource(rest).doc
-		if sub == nil || len(sub.Blocks) == 0 {
-			return nil, false
+		if sub != nil && len(sub.Blocks) > 0 && !blocksAreOnlyImages(sub.Blocks) {
+			imgBlock.Indent = baseIndent
+			if imgBlock.Align == "left" && explicitLeft != nil {
+				explicitLeft[imgBlock] = true
+			}
+			for _, sb := range sub.Blocks {
+				sb.Indent = min(12, sb.Indent+baseIndent)
+			}
+			return append([]*document.Block{imgBlock}, sub.Blocks...), true
 		}
-		for _, sb := range sub.Blocks {
-			sb.Indent = min(12, sb.Indent+baseIndent)
-		}
-		return append([]*document.Block{imgBlock}, sub.Blocks...), true
 	}
 	// Non-floated leading <img> followed by more inline content/images: re-parse
 	// as a single Markdown paragraph by neutralizing CommonMark's type-7 rule.
@@ -1455,6 +1471,9 @@ func tryImportHTMLBlocks(raw string, baseIndent int, explicitLeft map[*document.
 		return nil, false
 	}
 	if _, _, _, _, ok := parseAlignedWrapperOpen(trimmed); ok {
+		return nil, false
+	}
+	if _, _, _, ok := parseFlexWrapperOpen(trimmed); ok {
 		return nil, false
 	}
 	if hbs, ok := splitUnbalancedAlignedWrapper(trimmed, baseIndent, explicitLeft); ok {
@@ -1570,9 +1589,17 @@ func tryImportHTMLBlocks(raw string, baseIndent int, explicitLeft map[*document.
 		if attr(el, "class") != "" {
 			return nil, false
 		}
-		align := parseBlockAlign(el)
 		bg := parseBlockBackground(el)
+		if flexAlign, hasGap, isFlex := isHorizontalFlexOrGridDiv(el); isFlex {
+			if hbs, ok := importFlexOrGridImageDiv(el, flexAlign, bg, hasGap, baseIndent, explicitLeft); ok {
+				return hbs, true
+			}
+		}
+		align := parseBlockAlign(el)
 		if align == "" && bg == "" {
+			if hasOnlyPlainBlockAttrs(el) && !hasBlockElementChild(el) && !hasUnsupportedInlineMedia(el) && hasInlineImageDescendant(el) {
+				return importAlignedHTMLContainer(el, "", "", baseIndent, explicitLeft)
+			}
 			return nil, false
 		}
 		return importAlignedHTMLContainer(el, align, bg, baseIndent, explicitLeft)
@@ -1638,6 +1665,196 @@ func tryImportHTMLBlocks(raw string, baseIndent int, explicitLeft map[*document.
 		return []*document.Block{b}, true
 	}
 	return nil, false
+}
+
+func blocksAreOnlyImages(blocks []*document.Block) bool {
+	if len(blocks) == 0 {
+		return false
+	}
+	for _, b := range blocks {
+		if b == nil {
+			return false
+		}
+		if b.Kind == "image" {
+			continue
+		}
+		if b.Kind == "paragraph" && runsAreOnlyInlineImages(b.Runs) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isHorizontalFlexOrGridDiv(el *xhtml.Node) (align string, hasGap bool, ok bool) {
+	if el == nil || el.Type != xhtml.ElementNode || el.DataAtom != atom.Div || attr(el, "class") != "" {
+		return "", false, false
+	}
+	props := parseCSSProps(attr(el, "style"))
+	if len(props) == 0 {
+		return "", false, false
+	}
+	disp := strings.ToLower(strings.TrimSpace(props["display"]))
+	switch disp {
+	case "flex", "inline-flex":
+		dir := strings.ToLower(strings.TrimSpace(props["flex-direction"]))
+		if dir == "column" || dir == "column-reverse" {
+			return "", false, false
+		}
+	case "grid", "inline-grid":
+		if strings.TrimSpace(props["grid-template-columns"]) == "" {
+			return "", false, false
+		}
+	default:
+		return "", false, false
+	}
+	align = parseBlockAlign(el)
+	if align == "" {
+		switch strings.ToLower(strings.TrimSpace(props["justify-content"])) {
+		case "center":
+			align = "center"
+		case "flex-end", "end", "right":
+			align = "right"
+		}
+	}
+	hasGap = strings.TrimSpace(props["gap"]) != "" || strings.TrimSpace(props["column-gap"]) != ""
+	return align, hasGap, true
+}
+
+func insertInlineImageGaps(runs []document.Run) []document.Run {
+	if len(runs) < 2 {
+		return runs
+	}
+	out := make([]document.Run, 0, len(runs)+2)
+	for i, r := range runs {
+		if i > 0 && out[len(out)-1].IsImage() && r.IsImage() {
+			out = append(out, document.Run{Text: " "})
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func importFlexOrGridImageDiv(el *xhtml.Node, align, bg string, hasGap bool, baseIndent int, explicitLeft map[*document.Block]bool) ([]*document.Block, bool) {
+	if !hasInlineImageDescendant(el) || hasUnsupportedInlineMedia(el) {
+		return nil, false
+	}
+	if !hasBlockElementChild(el) {
+		runs, comments := parseInlineHTMLNodesWithBreak(el, document.Style{}, "\u2028")
+		if len(runs) == 0 {
+			return nil, false
+		}
+		if hasGap {
+			runs = insertInlineImageGaps(runs)
+		}
+		b := document.NewBlock("paragraph", "")
+		b.Align = align
+		b.Indent = baseIndent
+		b.Background = bg
+		b.Runs = runs
+		b.Comments = comments
+		if align == "" && explicitLeft != nil {
+			explicitLeft[b] = true
+		}
+		return []*document.Block{b}, true
+	}
+
+	var kids []*xhtml.Node
+	for c := el.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == xhtml.TextNode && strings.TrimSpace(c.Data) == "" {
+			continue
+		}
+		if c.Type != xhtml.ElementNode {
+			return nil, false
+		}
+		kids = append(kids, c)
+	}
+	if len(kids) < 2 || len(kids) > 5 {
+		return nil, false
+	}
+	var cols []*document.Block
+	for _, kid := range kids {
+		var colBlocks []*document.Block
+		switch kid.DataAtom {
+		case atom.Img:
+			if b, ok := imgNodeToBlock(kid, align); ok {
+				colBlocks = []*document.Block{b}
+			}
+		case atom.Picture:
+			if b, ok := pictureNodeToBlock(kid, align); ok {
+				colBlocks = []*document.Block{b}
+			}
+		case atom.Figure:
+			var figKids []*xhtml.Node
+			for fc := kid.FirstChild; fc != nil; fc = fc.NextSibling {
+				if fc.Type == xhtml.TextNode && strings.TrimSpace(fc.Data) == "" {
+					continue
+				}
+				figKids = append(figKids, fc)
+			}
+			for _, fc := range figKids {
+				if fc.Type != xhtml.ElementNode {
+					continue
+				}
+				switch fc.DataAtom {
+				case atom.Img:
+					if b, ok := imgNodeToBlock(fc, align); ok {
+						colBlocks = append(colBlocks, b)
+					}
+				case atom.Picture:
+					if b, ok := pictureNodeToBlock(fc, align); ok {
+						colBlocks = append(colBlocks, b)
+					}
+				case atom.Figcaption, atom.P:
+					runs, comments := parseInlineHTMLNodesWithBreak(fc, document.Style{}, "\u2028")
+					if len(runs) > 0 {
+						p := document.NewBlock("paragraph", "")
+						p.Align = align
+						p.Runs = runs
+						p.Comments = comments
+						colBlocks = append(colBlocks, p)
+					}
+				}
+			}
+		case atom.Div, atom.P:
+			childAlign, explicit := parseBlockAlignExplicit(kid)
+			if !explicit {
+				childAlign = align
+			}
+			childBg := parseBlockBackground(kid)
+			if childBg == "" {
+				childBg = bg
+			}
+			if sub, ok := importAlignedHTMLContainer(kid, childAlign, childBg, 0, explicitLeft); ok {
+				colBlocks = sub
+			}
+		case atom.A:
+			runs, comments := parseInlineHTMLNodeSlice([]*xhtml.Node{kid}, document.Style{}, "\u2028", false)
+			if len(runs) > 0 {
+				p := document.NewBlock("paragraph", "")
+				p.Align = align
+				p.Runs = runs
+				p.Comments = comments
+				colBlocks = []*document.Block{p}
+			}
+		default:
+			return nil, false
+		}
+		if len(colBlocks) == 0 {
+			return nil, false
+		}
+		cols = append(cols, &document.Block{
+			ID:       document.NewID(),
+			Kind:     "column",
+			Children: colBlocks,
+		})
+	}
+	return []*document.Block{{
+		ID:       document.NewID(),
+		Kind:     "columns",
+		Indent:   baseIndent,
+		Children: cols,
+	}}, true
 }
 
 func importAlignedHTMLContainer(el *xhtml.Node, align, bg string, baseIndent int, explicitLeft map[*document.Block]bool) ([]*document.Block, bool) {
@@ -2003,7 +2220,9 @@ func splitUnbalancedAlignedWrapper(trimmed string, baseIndent int, explicitLeft 
 		if !firstNonWS {
 			firstNonWS = true
 			if tt == xhtml.StartTagToken && (tok.DataAtom == atom.Div || tok.DataAtom == atom.Center) {
-				if _, _, _, _, ok := parseAlignedWrapperOpen(string(rawTok)); ok {
+				_, _, _, _, alignedOK := parseAlignedWrapperOpen(string(rawTok))
+				_, _, _, flexOK := parseFlexWrapperOpen(string(rawTok))
+				if alignedOK || flexOK {
 					leadEnd = tokEnd
 					leadAtom = tok.DataAtom
 				}
@@ -3028,7 +3247,7 @@ func importRunsAndCommentsWithBreak(in []parser.Inline, base document.Style, har
 			if end > i+1 && node.Kind != parser.Image {
 				walk(i+1, end, next)
 			} else if node.Kind == parser.Text && !next.Code && !next.Kbd {
-				writeHighlightSyntax(&acc, node.Text, next)
+				writeInlineTextRuns(&acc, node.Text, next)
 			} else {
 				text := node.Text
 				switch node.Kind {
@@ -3072,6 +3291,40 @@ func splitHighlightSyntax(s string, style document.Style) []document.Run {
 	var acc runAccumulator
 	writeHighlightSyntax(&acc, s, style)
 	return acc.finish()
+}
+
+func writeInlineTextRuns(acc *runAccumulator, s string, style document.Style) {
+	if !strings.Contains(s, "![[") {
+		writeHighlightSyntax(acc, s, style)
+		return
+	}
+	pos := 0
+	for i := 0; i < len(s); {
+		rel := strings.Index(s[i:], "![[")
+		if rel < 0 {
+			break
+		}
+		start := i + rel
+		closeRel := strings.Index(s[start+3:], "]]")
+		if closeRel < 0 {
+			break
+		}
+		end := start + 3 + closeRel + 2
+		cand := s[start:end]
+		if imgURL, alt, width, ok := parseObsidianImageEmbed(cand); ok {
+			if start > pos {
+				writeHighlightSyntax(acc, s[pos:start], style)
+			}
+			acc.addImage(document.InlineImage{URL: imgURL, Alt: alt, Width: width}, style)
+			pos = end
+			i = end
+			continue
+		}
+		i = start + 3
+	}
+	if pos < len(s) {
+		writeHighlightSyntax(acc, s[pos:], style)
+	}
 }
 
 func writeHighlightSyntax(acc *runAccumulator, s string, style document.Style) {
@@ -4217,7 +4470,7 @@ func renderMarkdownRuns(runs []document.Run, before, after rune, inKbd bool) str
 		case "link":
 			hasSizedImg := false
 			for _, sr := range sub {
-				if sr.IsImage() && (sr.Image.Width > 0 || sr.Image.Height > 0) {
+				if sr.IsImage() && (sr.Image.Width > 0 || sr.Image.WidthPercent > 0 || sr.Image.Height > 0) {
 					hasSizedImg = true
 					break
 				}
@@ -4275,7 +4528,7 @@ func formatMarkdownLeafRun(run document.Run, skipWiki bool) string {
 		if !validImportedImageSrc(run.Image.URL) {
 			return escapePlainSegment(run.Image.Alt, skipWiki)
 		}
-		if run.Image.Width > 0 || run.Image.Height > 0 {
+		if run.Image.Width > 0 || run.Image.WidthPercent > 0 || run.Image.Height > 0 {
 			return formatMarkdownHTMLImgTag(run.Image)
 		}
 		alt := strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`).Replace(run.Image.Alt)
@@ -4556,6 +4809,20 @@ func isHTMLOpenTag(raw string, want atom.Atom) (*xhtml.Node, bool) {
 	return &xhtml.Node{Type: xhtml.ElementNode, DataAtom: tok.DataAtom, Data: tok.Data, Attr: tok.Attr}, true
 }
 
+func parseFlexWrapperOpen(raw string) (align, bg string, indent int, ok bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || detailsOpen.MatchString(trimmed) || columnsOpenRe.MatchString(trimmed) || columnOpenRe.MatchString(trimmed) {
+		return "", "", 0, false
+	}
+	if node, isDiv := isHTMLOpenTag(trimmed, atom.Div); isDiv && attr(node, "class") == "" {
+		if flexAlign, _, isFlex := isHorizontalFlexOrGridDiv(node); isFlex {
+			ind, _ := parseBlockIndent(node)
+			return flexAlign, parseBlockBackground(node), ind, true
+		}
+	}
+	return "", "", 0, false
+}
+
 func parseAlignedWrapperOpen(raw string) (align, bg string, indent int, closeTag string, ok bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || detailsOpen.MatchString(trimmed) || columnsOpenRe.MatchString(trimmed) || columnOpenRe.MatchString(trimmed) {
@@ -4565,6 +4832,9 @@ func parseAlignedWrapperOpen(raw string) (align, bg string, indent int, closeTag
 		return "center", parseBlockBackground(node), 0, "center", true
 	}
 	if node, isDiv := isHTMLOpenTag(trimmed, atom.Div); isDiv && attr(node, "class") == "" {
+		if _, _, isFlex := isHorizontalFlexOrGridDiv(node); isFlex {
+			return "", "", 0, "", false
+		}
 		a := parseBlockAlign(node)
 		b := parseBlockBackground(node)
 		ind, _ := parseBlockIndent(node)
@@ -4580,6 +4850,109 @@ func importAlignedWrappers(blocks []*document.Block, spanStart, spanEnd map[*doc
 	for i := 0; i < len(blocks); i++ {
 		b := blocks[i]
 		if b.Kind == "raw" {
+			if align, bg, wrapIndent, ok := parseFlexWrapperOpen(b.Text()); ok {
+				closeIdx := -1
+				depth := 1
+				for j := i + 1; j < len(blocks); j++ {
+					if blocks[j].Kind == "raw" {
+						txt := blocks[j].Text()
+						if divCloseRe.MatchString(txt) {
+							depth--
+						} else if _, isOpen := isHTMLOpenTag(txt, atom.Div); isOpen {
+							depth++
+						}
+						if depth == 0 {
+							closeIdx = j
+							break
+						}
+					}
+				}
+				if closeIdx > i+1 {
+					inner := blocks[i+1 : closeIdx]
+					allImageBlocks := len(inner) >= 2
+					hasAnyImg := false
+					valid := true
+					for _, child := range inner {
+						if child.Kind == "raw" || child.Kind == "columns" || child.Kind == "column" {
+							valid = false
+							break
+						}
+						if child.Kind == "image" {
+							hasAnyImg = true
+						} else {
+							allImageBlocks = false
+							if hasInlineImageRun(child.Runs) {
+								hasAnyImg = true
+							}
+						}
+					}
+					if valid && allImageBlocks {
+						para := document.NewBlock("paragraph", "")
+						para.Align = align
+						para.Background = bg
+						para.Indent = wrapIndent
+						for k, imgBlk := range inner {
+							if k > 0 {
+								para.Runs = append(para.Runs, document.Run{Text: " "})
+							}
+							para.Runs = append(para.Runs, document.InlineImageRun(document.InlineImage{
+								URL:     imgBlk.URL,
+								DarkURL: imgBlk.DarkURL,
+								Alt:     imgBlk.Text(),
+								Width:   imgBlk.ImageWidth,
+								Height:  imgBlk.ImageHeight,
+							}, document.Style{}))
+						}
+						if wrapped != nil {
+							wrapped[para] = true
+						}
+						if spanStart != nil {
+							if openStart, hasOpen := spanStart[b]; hasOpen {
+								if closeEnd, hasClose := spanEnd[blocks[closeIdx]]; hasClose && openStart >= 0 && closeEnd >= openStart {
+									spanStart[para] = openStart
+									spanEnd[para] = closeEnd
+								}
+							}
+						}
+						out = append(out, para)
+						i = closeIdx
+						continue
+					}
+					if valid && hasAnyImg && len(inner) >= 2 && len(inner) <= 5 {
+						cols := make([]*document.Block, 0, len(inner))
+						for _, child := range inner {
+							if align != "" && child.Align == "" && child.Kind != "table" && child.Kind != "columns" && child.Kind != "code" && child.Kind != "math" && child.Kind != "rule" {
+								child.Align = align
+							}
+							cols = append(cols, &document.Block{
+								ID:       document.NewID(),
+								Kind:     "column",
+								Children: []*document.Block{child},
+							})
+						}
+						colBlk := &document.Block{
+							ID:       document.NewID(),
+							Kind:     "columns",
+							Indent:   wrapIndent,
+							Children: cols,
+						}
+						if wrapped != nil {
+							wrapped[colBlk] = true
+						}
+						if spanStart != nil {
+							if openStart, hasOpen := spanStart[b]; hasOpen {
+								if closeEnd, hasClose := spanEnd[blocks[closeIdx]]; hasClose && openStart >= 0 && closeEnd >= openStart {
+									spanStart[colBlk] = openStart
+									spanEnd[colBlk] = closeEnd
+								}
+							}
+						}
+						out = append(out, colBlk)
+						i = closeIdx
+						continue
+					}
+				}
+			}
 			if align, bg, wrapIndent, closeTag, ok := parseAlignedWrapperOpen(b.Text()); ok {
 				closeIdx := -1
 				depth := 1
@@ -5223,6 +5596,11 @@ func fnvMixInlineImage(h uint64, img document.InlineImage) uint64 {
 		w = 0
 	}
 	h = fnvMixUint32(h, math.Float32bits(w))
+	wp := img.WidthPercent
+	if wp == 0 {
+		wp = 0
+	}
+	h = fnvMixUint32(h, math.Float32bits(wp))
 	ht := img.Height
 	if ht == 0 {
 		ht = 0

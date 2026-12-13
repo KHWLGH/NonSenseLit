@@ -110,6 +110,7 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 		e.clearBlocks()
 		e.pendingLink = linkSpan{}
 		e.pendingToggleID = ""
+		e.pendingInlineImg = pendingInlineImage{}
 		e.markPop = markPopover{}
 		at := e.inlineMathSourceIndex(ev.X)
 		e.startTextSelection(ev, at)
@@ -166,6 +167,7 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 		e.blurStage = blurIdle
 		e.pendingLink = linkSpan{}
 		e.pendingToggleID = ""
+		e.pendingInlineImg = pendingInlineImage{}
 		e.UnmarkText()
 		e.clearBlocks()
 		at, ok := e.IndexForPoint(ui.Point{X: ev.X, Y: ev.Y})
@@ -195,6 +197,34 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 		}
 		if e.clickNumberedMarker(ev.X, ev.Y) {
 			return true
+		}
+		if ev.Mods == 0 {
+			if obj, r, ok := e.inlineImageAtPoint(ev.X, ev.Y); ok && (obj.imageRes.HasVisual() || obj.imageRes.Deferred) {
+				if ev.Clicks == 2 {
+					if e.openInlineImageLightbox(obj, r) {
+						e.dragging = false
+						return true
+					}
+				}
+				if ev.Clicks < 2 && !safeLinkURL(obj.imageLink) {
+					vis := inlineImageVisualRect(r, obj)
+					if zoomRect, hasZoom := inlineImageZoomRect(vis); hasZoom &&
+						ev.X >= zoomRect.X && ev.X <= zoomRect.X+zoomRect.W &&
+						ev.Y >= zoomRect.Y && ev.Y <= zoomRect.Y+zoomRect.H {
+						if e.openInlineImageLightbox(obj, r) {
+							e.dragging = false
+							return true
+						}
+					}
+					if e.ReadOnly {
+						e.pendingInlineImg = pendingInlineImage{
+							active: true,
+							at:     r.leaf.Start + obj.start,
+							down:   ui.Point{X: ev.X, Y: ev.Y},
+						}
+					}
+				}
+			}
 		}
 		if (!e.ReadOnly || e.directLinks || e.isLinkedInlineImagePoint(ev.X, ev.Y)) && ev.Mods == 0 && ev.Clicks < 2 {
 			if span, ok := e.linkAtPoint(ev.X, ev.Y, !e.directLinks); ok {
@@ -241,10 +271,17 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 				e.pendingToggleID = ""
 			}
 		}
+		if e.pendingInlineImg.active {
+			idx, idy := ev.X-e.pendingInlineImg.down.X, ev.Y-e.pendingInlineImg.down.Y
+			if idx*idx+idy*idy > 9 {
+				e.pendingInlineImg = pendingInlineImage{}
+			}
+		}
 		e.extendSelection(ev.X, min(max(ev.Y, e.Scroll.Y()), e.Scroll.Y()+e.viewport))
 		if e.Anchor != e.Caret {
 			e.pendingLink = linkSpan{}
 			e.pendingToggleID = ""
+			e.pendingInlineImg = pendingInlineImage{}
 		}
 		return true
 	case canvasinput.PointerUp:
@@ -268,6 +305,14 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 			e.pendingToggleID = ""
 			if e.Anchor == e.Caret {
 				e.toggleFold(id)
+			}
+		}
+		if pend := e.pendingInlineImg; pend.active {
+			e.pendingInlineImg = pendingInlineImage{}
+			if e.Anchor == e.Caret {
+				if obj, r, ok := e.inlineImageAtPoint(ev.X, ev.Y); ok && r.leaf.Start+obj.start == pend.at {
+					e.openInlineImageLightbox(obj, r)
+				}
 			}
 		}
 		return true

@@ -251,6 +251,11 @@ func (a *App) View() {
 			})
 		})
 
+		// Stationary top-left sidebar toggle & history controls anchored directly
+		// on root so they stay rock-steady under the pointer while the sidebar
+		// slides open or closed (zero double-button flicker, zero PaddingLeft snap).
+		a.topLeftWindowControls(c)
+
 		// Floating toast / undo feedback bar.
 		ui.Show(func() bool {
 			a.watchModel()
@@ -283,6 +288,7 @@ func (a *App) registerShortcuts() {
 	_ = a.shortcutGeneration()
 	a.commandShortcut("sidebar", a.toggleSidebar)
 	a.commandShortcut("source", a.toggleSourceMode)
+	a.commandShortcut("source-split", a.toggleSourceSplit)
 	a.commandShortcut("palette", func() { a.openPalette(false) })
 	a.commandShortcut("project-search", a.openProjectSearch)
 	a.commandShortcut("new-doc", a.newDocAction)
@@ -303,6 +309,49 @@ func (a *App) registerShortcuts() {
 	a.commandShortcut("zoom-reset", a.resetZoom)
 	a.commandShortcut("export-pdf", a.exportPDFDialog)
 	a.commandShortcut("settings", func() { a.openSettings(0) })
+}
+
+func (a *App) topLeftWindowControls(c *ui.Context) {
+	hovered := ui.NewSignal(false)
+	strip := ui.Row().Key("top-left-controls").Style(
+		s.Position(s.Absolute),
+		s.Top(0),
+		s.Left(0),
+		s.Height(topBarHeight),
+		s.Align(s.Center),
+		s.Gap(2),
+		s.PaddingLeft(func() float32 {
+			leftInset := c.TitleBar().Get().Left
+			if leftInset < 10 {
+				leftInset = 10
+			}
+			return leftInset
+		}),
+		s.Opacity(func() float32 {
+			if hovered.Get() || a.topBarHovered.Get() || a.moreMenuOpen.Get() || a.projectSwitcherOpen.Get() {
+				return 1
+			}
+			return 0.55
+		}),
+		recedeTransition,
+	)
+	strip.OnHover(hovered.Set)
+	strip.Children(func() {
+		ui.Dynamic(func() {
+			a.watchModel()
+			a.zineIconBtn("sidebar-toggle-btn", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
+			if a.projectRoot != "" {
+				backBtn := a.zineIconBtn("sidebar-back-btn", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
+				if !a.canGoHistory(-1) {
+					backBtn.Style(s.Opacity(0.30))
+				}
+				fwdBtn := a.zineIconBtn("sidebar-forward-btn", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
+				if !a.canGoHistory(1) {
+					fwdBtn.Style(s.Opacity(0.30))
+				}
+			}
+		})
+	})
 }
 
 func (a *App) topBarView(c *ui.Context) {
@@ -330,64 +379,13 @@ func (a *App) topBarView(c *ui.Context) {
 		s.Background(func() s.Color { a.watchModel(); return a.palette().topBarBg }),
 		s.Align(s.Center),
 		s.PaddingRight(8),
-		s.PaddingLeft(func() float32 {
-			a.watchModel()
-			if a.sidebarOpen && !a.focusMode {
-				return 10
-			}
-			leftInset := c.TitleBar().Get().Left
-			if leftInset < 10 {
-				leftInset = 10
-			}
-			return leftInset
-		}),
+		s.PaddingLeft(10),
 		themeColorTransition,
 	)
 	bar.DragWindow()
 	bar.OnHover(a.topBarHovered.Set)
 
 	bar.Children(func() {
-		// Left actions: only shown on the paper header when the full-height spine is collapsed.
-		leftWrap := ui.Row().Key("topbar-left").Style(
-			s.Align(s.Center), s.Gap(2),
-			s.Opacity(chromeOpacity),
-			recedeTransition,
-		)
-		leftWrap.Children(func() {
-			ui.Show(func() bool {
-				a.watchModel()
-				return !a.sidebarOpen || a.focusMode
-			}, func() {
-				grp := ui.Row().Key("topbar-left-group").Style(
-					s.Align(s.Center), s.Gap(2),
-					ui.Animate(&ui.Transition{
-						Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
-						ExitDuration: 120 * time.Millisecond,
-						Opacity:      true,
-						Pose:         true,
-					}),
-					s.Enter(s.Opacity(0), s.X(-6)),
-					s.Exit(s.Opacity(0), s.X(-6)),
-				)
-				grp.Children(func() {
-					ui.Dynamic(func() {
-						a.watchModel()
-						a.zineIconBtn("topbar-sidebar", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
-						if a.projectRoot != "" {
-							backBtn := a.zineIconBtn("topbar-back", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
-							if !a.canGoHistory(-1) {
-								backBtn.Style(s.Opacity(0.32))
-							}
-							fwdBtn := a.zineIconBtn("topbar-forward", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
-							if !a.canGoHistory(1) {
-								fwdBtn.Style(s.Opacity(0.32))
-							}
-						}
-					})
-				})
-			})
-		})
-
 		ui.Spacer()
 
 		// Right actions: Quick Switcher, Theme toggle, More menu + breathing space + Window controls.
@@ -679,9 +677,10 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 		a.menuKey(editor.GlassMenuItem(m, iconDownload, i18n.T("另存为…")), "save-as").OnClick(a.saveAsDialog)
 		m.Separator()
 
-		a.menuKey(editor.GlassCheckMenuItem(m, iconCode, i18n.T("源码模式"), a.sourceMode), "source").OnClick(a.toggleSourceMode)
-		if a.sourceMode {
-			editor.GlassCheckMenuItem(m, iconColumns2, i18n.T("分屏实时预览"), a.sourceSplit).OnClick(a.toggleSourceSplit)
+		a.menuKey(editor.GlassCheckMenuItem(m, iconCode, i18n.T("源码模式"), a.sourceMode && !a.sourceSplit), "source").OnClick(a.clickSourceChip)
+		a.menuKey(editor.GlassCheckMenuItem(m, iconColumns2, i18n.T("分屏实时预览"), a.sourceMode && a.sourceSplit), "source-split").OnClick(a.toggleSourceSplit)
+		if a.sourceMode && a.sourceSplit {
+			editor.GlassMenuItem(m, iconArrowLeftRight, i18n.T("左右互换")).OnClick(a.swapSourceSplit)
 		}
 		a.menuKey(editor.GlassCheckMenuItem(m, iconMaximize2, i18n.T("专注模式"), a.focusMode), "focus").OnClick(a.toggleFocusMode)
 		a.menuKey(editor.GlassCheckMenuItem(m, iconType, i18n.T("打字机模式"), a.prefs != nil && a.prefs.Typewriter), "typewriter").OnClick(a.toggleTypewriter)
@@ -815,12 +814,14 @@ func (a *App) statusBarView() {
 		left.Children(func() {
 			ui.Dynamic(func() {
 				a.watchModel()
-				a.statusChip("status-source", iconCode, "", a.sourceMode, a.withKey("源码模式", "source"), a.toggleSourceMode)
-				if a.sourceMode {
-					a.statusChip("status-split", iconColumns2, i18n.T("分屏"), a.sourceSplit, i18n.T("分屏实时预览"), a.toggleSourceSplit)
-					if a.sourceSplit {
-						a.statusChip("status-split-swap", iconArrowLeftRight, "", false, i18n.T("左右互换"), a.swapSourceSplit)
-					}
+				a.statusChip("status-source", iconCode, "", a.sourceMode && !a.sourceSplit, a.withKey("源码模式", "source"), a.clickSourceChip)
+				splitLabel := ""
+				if a.sourceMode && a.sourceSplit {
+					splitLabel = i18n.T("分屏")
+				}
+				a.statusChip("status-split", iconColumns2, splitLabel, a.sourceMode && a.sourceSplit, a.withKey("分屏实时预览", "source-split"), a.toggleSourceSplit)
+				if a.sourceMode && a.sourceSplit {
+					a.statusChip("status-split-swap", iconArrowLeftRight, "", false, i18n.T("左右互换"), a.swapSourceSplit)
 				}
 			})
 		})
@@ -893,6 +894,9 @@ func (a *App) statusChip(key string, icon *ui.SVG, label string, active bool, ti
 	)
 	if tip != "" {
 		el.Tooltip(tip)
+		if label == "" {
+			el.Role(ui.RoleButton).Label(tip)
+		}
 	}
 	el.OnClick(onClick)
 	el.Children(func() {
@@ -925,9 +929,14 @@ func (a *App) conflictBannerView(d *document, pal zinePalette) {
 		iconView(iconAlert, 14, pal.accent)
 		ui.Text(msg).Style(s.FontSize(12.5), s.TextColor(pal.text), s.Grow(1))
 		if !d.missingOnDisk {
+			a.zineSmallBtn("conflict-compare", tr("对比与合并…", "Compare & Merge…"), true, func() {
+				a.openConflictMergeModal(d)
+			})
 			a.zineSmallBtn("conflict-reload", i18n.T("重新载入磁盘版本"), false, a.reloadFromDisk)
+			a.zineSmallBtn("conflict-keep", i18n.T("保留当前内容并保存"), false, a.keepMineResolveConflict)
+		} else {
+			a.zineSmallBtn("conflict-keep", i18n.T("保留当前内容并保存"), true, a.keepMineResolveConflict)
 		}
-		a.zineSmallBtn("conflict-keep", i18n.T("保留当前内容并保存"), true, a.keepMineResolveConflict)
 	})
 }
 
@@ -1016,6 +1025,8 @@ func (a *App) modalOverlayView(kind modalKind) {
 			a.unsavedModalView()
 		case modalRename:
 			a.renameModalView()
+		case modalConflictMerge:
+			a.conflictMergeModalView()
 		}
 	})
 }
@@ -1025,6 +1036,9 @@ func (a *App) closeModal() {
 	a.modal = modalNone
 	a.recording = ""
 	a.unsavedProceed = nil
+	a.conflictMergeDoc = nil
+	a.conflictMergeRes = nil
+	a.conflictMergeDiskRaw = nil
 	if wasUnsaved && a.host != nil {
 		a.host.cancelQuitAll()
 	}
@@ -1117,8 +1131,31 @@ func (a *App) unsavedModalView() {
 					proceed()
 				}
 			})
-			a.zineSmallBtn("unsaved-save", i18n.T("保存"), true, func() {
+			primaryLabel := i18n.T("保存")
+			if a.doc != nil && a.doc.conflict {
+				primaryLabel = tr("对比与合并…", "Compare & Merge…")
+			} else if a.doc != nil && a.doc.missingOnDisk {
+				primaryLabel = tr("重新保存", "Save Again")
+			}
+			a.zineSmallBtn("unsaved-save", primaryLabel, true, func() {
 				proceed := a.dismissModalForProceed()
+				if a.doc != nil && a.doc.conflict {
+					if a.host != nil {
+						a.host.cancelQuitAll()
+					}
+					a.openConflictMergeModal(a.doc)
+					return
+				}
+				if a.doc != nil && a.doc.missingOnDisk {
+					if err := a.saveCurrentSyncMode(true); err == nil {
+						if proceed != nil {
+							proceed()
+						}
+					} else if a.host != nil {
+						a.host.cancelQuitAll()
+					}
+					return
+				}
 				if a.doc != nil && a.doc.isUntitled() {
 					a.saveAsDialogThen(proceed)
 					return
@@ -1196,6 +1233,9 @@ func (a *App) zineIconBtn(key string, icon *ui.SVG, label string, active bool, t
 	)
 	if tip != "" {
 		el.Tooltip(tip)
+		if label == "" {
+			el.Role(ui.RoleButton).Label(tip)
+		}
 	}
 	el.OnClick(onClick)
 	el.Children(func() {

@@ -518,7 +518,7 @@ func (a *App) probeImage(d *document, src string) editor.ImageResource {
 
 func (a *App) loadImage(d *document, src string) editor.ImageResource {
 	if isRemoteImageURL(src) {
-		return a.loadRemoteImage(src)
+		return a.loadRemoteImage(d, src)
 	}
 	full, ok := a.resolveImageDiskPath(d, src)
 	if !ok {
@@ -570,7 +570,10 @@ func (a *App) loadImage(d *document, src string) editor.ImageResource {
 		a.images[full] = &imageEntry{key: full, modNano: modNano, size: size, res: res, loading: false}
 		a.imagesMu.Unlock()
 		a.runOnMain(func() {
-			if a.doc != nil && a.doc.ed != nil {
+			if d != nil && d.ed != nil {
+				d.ed.InvalidateImage(src)
+			}
+			if a.doc != nil && a.doc.ed != nil && a.doc != d {
 				a.doc.ed.InvalidateImage(src)
 			}
 			a.modelChanged()
@@ -639,7 +642,7 @@ func (a *App) remoteCachePath(rawURL string) string {
 	return filepath.Join(a.remoteCacheDir, hex.EncodeToString(sum[:16])+".img")
 }
 
-func (a *App) loadRemoteImage(rawURL string) editor.ImageResource {
+func (a *App) loadRemoteImage(d *document, rawURL string) editor.ImageResource {
 	cachePath := a.remoteCachePath(rawURL)
 	a.imagesMu.Lock()
 	if ent, ok := a.images[cachePath]; ok {
@@ -696,7 +699,10 @@ func (a *App) loadRemoteImage(rawURL string) editor.ImageResource {
 		a.images[cachePath] = &imageEntry{key: cachePath, res: res, loading: false}
 		a.imagesMu.Unlock()
 		a.runOnMain(func() {
-			if a.doc != nil && a.doc.ed != nil {
+			if d != nil && d.ed != nil {
+				d.ed.InvalidateImage(rawURL)
+			}
+			if a.doc != nil && a.doc.ed != nil && a.doc != d {
 				a.doc.ed.InvalidateImage(rawURL)
 			}
 			a.modelChanged()

@@ -67,7 +67,14 @@ func runDisallowsInlineToken(st document.Style) bool {
 	return st.Code || st.Kbd || st.Link != "" || st.NoMath
 }
 
-func (e *Editor) inlineImageMetrics(img document.InlineImage, res ImageResource, font textlayout.Font, maxW float32) (w, h, descent float32, chip *textlayout.TextLayout) {
+func inlineImageDescent(h, fontSize float32) float32 {
+	if h <= fontSize*1.5 {
+		return max(fontSize*0.18, (h-fontSize*0.62)/2)
+	}
+	return fontSize * 0.16
+}
+
+func (e *Editor) inlineImageRawMetrics(img document.InlineImage, res ImageResource, font textlayout.Font, containerW float32) (w, h float32, chip *textlayout.TextLayout) {
 	z := e.zoomFactor()
 	iw, ih := res.IntrinsicSize()
 	switch {
@@ -78,19 +85,35 @@ func (e *Editor) inlineImageMetrics(img document.InlineImage, res ImageResource,
 		case img.Width > 0:
 			w = img.Width * z
 			h = w * ih / iw
+		case img.WidthPercent > 0 && containerW > 0:
+			w = containerW * img.WidthPercent / 100
+			if img.Height > 0 {
+				h = img.Height * z
+			} else {
+				h = w * ih / iw
+			}
 		case img.Height > 0:
 			h = img.Height * z
 			w = h * iw / ih
 		default:
 			w, h = iw*z, ih*z
 		}
-	case res.Loading:
+	case res.Loading || res.Deferred:
 		switch {
 		case img.Width > 0 && img.Height > 0:
 			w, h = img.Width*z, img.Height*z
 		case img.Width > 0 && iw > 0 && ih > 0:
 			w = img.Width * z
 			h = w * ih / iw
+		case img.WidthPercent > 0 && containerW > 0:
+			w = containerW * img.WidthPercent / 100
+			if img.Height > 0 {
+				h = img.Height * z
+			} else if iw > 0 && ih > 0 {
+				h = w * ih / iw
+			} else {
+				h = max(24*z, w*0.65)
+			}
 		case img.Height > 0 && iw > 0 && ih > 0:
 			h = img.Height * z
 			w = h * iw / ih
@@ -121,21 +144,177 @@ func (e *Editor) inlineImageMetrics(img document.InlineImage, res ImageResource,
 		w = iconSz + cw + 16*z
 		h = max(20*z, ch+6*z)
 	}
+	return max(1, w), max(1, h), chip
+}
+
+func (e *Editor) inlineImageMetrics(img document.InlineImage, res ImageResource, font textlayout.Font, maxW float32) (w, h, descent float32, chip *textlayout.TextLayout) {
+	w, h, chip = e.inlineImageRawMetrics(img, res, font, maxW)
 	if maxW > 0 && w > maxW && w > 0 {
 		scale := maxW / w
 		w = maxW
-		if res.HasVisual() || res.Loading {
+		if res.HasVisual() || res.Loading || res.Deferred {
 			h = max(1, h*scale)
 		}
 	}
 	w = max(1, w)
 	h = max(1, h)
-	if h <= font.Size*1.5 {
-		descent = max(font.Size*0.18, (h-font.Size*0.62)/2)
-	} else {
-		descent = font.Size * 0.16
-	}
+	descent = inlineImageDescent(h, font.Size)
 	return w, h, descent, chip
+}
+
+// fitSideBySideImageRows scales pure multi-image lines (no prose on the line,
+// excluding small inline badge strips) so side-by-side images stay on one
+// horizontal row instead of wrapping vertically into a stack.
+func (e *Editor) fitSideBySideImageRows(objects []inlineObject, text string, font textlayout.Font, maxW float32) {
+	if maxW <= 0 || len(objects) < 2 {
+		return
+	}
+	z := e.zoomFactor()
+	spaceW := max(float32(4), e.spaceAdvance(font))
+
+	bStart, u16Start := 0, 0
+	for bPos := 0; bPos <= len(text); {
+		lineEnd := bPos
+		nextStart := bPos
+		if bPos < len(text) {
+			if text[bPos] == '\n' {
+				nextStart = bPos + 1
+			} else if strings.HasPrefix(text[bPos:], "\u2028") {
+				nextStart = bPos + len("\u2028")
+			} else {
+				_, rn := utf8.DecodeRuneInString(text[bPos:])
+				bPos += rn
+				continue
+			}
+		} else {
+			nextStart = len(text) + 1
+		}
+
+		lineText := text[bStart:lineEnd]
+		u16End := u16Start + document.Len(lineText)
+
+		var rowObjs []int
+		for i := range objects {
+			o := &objects[i]
+			if o.hasImage && o.start >= u16Start && o.end <= u16End {
+				rowObjs = append(rowObjs, i)
+			}
+		}
+		if len(rowObjs) >= 2 {
+			pureImages := true
+			gapW := float32(0)
+			for _, r := range lineText {
+				switch r {
+				case '\ufffc':
+				case ' ', '\u00a0':
+					gapW += spaceW
+				case '\t':
+					gapW += spaceW * 4
+				default:
+					pureImages = false
+				}
+				if !pureImages {
+					break
+				}
+			}
+			if pureImages {
+				availW := maxW - gapW - 2
+				if availW > 1 {
+					hasExplicitSize := false
+					hasPercent := false
+					percentSum := float32(0)
+					allShortBadges := true
+					allScalable := true
+					sumRawW := float32(0)
+					for _, idx := range rowObjs {
+						o := &objects[idx]
+						sumRawW += o.imgW
+						if o.image.Width > 0 || o.image.Height > 0 || o.image.WidthPercent > 0 {
+							hasExplicitSize = true
+						}
+						if o.image.WidthPercent > 0 {
+							hasPercent = true
+							percentSum += o.image.WidthPercent
+						} else {
+							percentSum += o.imgW / maxW * 100
+						}
+						if o.imgH > 44*z || o.imgW >= maxW*0.45 || o.image.WidthPercent > 0 {
+							allShortBadges = false
+						}
+						if !(o.imageRes.HasVisual() || o.imageRes.Loading || o.imageRes.Deferred) {
+							allScalable = false
+						}
+					}
+					shouldFit := sumRawW > availW &&
+						allScalable &&
+						!allShortBadges &&
+						(!hasPercent || percentSum <= 108) &&
+						(hasPercent || availW >= float32(len(rowObjs))*48*z)
+					if shouldFit {
+						if !hasExplicitSize {
+							// Equal-height justified row for auto-sized photos, capping
+							// small images at their natural height so they never upscale.
+							locked := make([]bool, len(rowObjs))
+							remW := availW
+							for {
+								sumAspect := float32(0)
+								for k, idx := range rowObjs {
+									if !locked[k] {
+										o := &objects[idx]
+										sumAspect += max(float32(0.05), o.imgW/max(1, o.imgH))
+									}
+								}
+								if sumAspect <= 0 || remW <= 1 {
+									break
+								}
+								targetH := remW / sumAspect
+								changed := false
+								for k, idx := range rowObjs {
+									if !locked[k] && targetH > objects[idx].imgH {
+										locked[k] = true
+										remW -= objects[idx].imgW
+										changed = true
+									}
+								}
+								if !changed {
+									for k, idx := range rowObjs {
+										if !locked[k] {
+											o := &objects[idx]
+											aspect := max(float32(0.05), o.imgW/max(1, o.imgH))
+											o.imgH = max(1, targetH)
+											o.imgW = max(1, targetH*aspect)
+										}
+									}
+									break
+								}
+							}
+						}
+						// Enforce proportional fit for explicit sizes and as a strict
+						// anti-wrap guard for justified rows.
+						totalW := float32(0)
+						for _, idx := range rowObjs {
+							totalW += objects[idx].imgW
+						}
+						if totalW > availW && totalW > 0 {
+							scale := availW / totalW
+							for _, idx := range rowObjs {
+								o := &objects[idx]
+								o.imgW = max(1, o.imgW*scale)
+								o.imgH = max(1, o.imgH*scale)
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if nextStart > len(text) {
+			break
+		}
+		u16Start = u16End + document.Len(text[lineEnd:nextStart])
+		bStart = nextStart
+		bPos = nextStart
+	}
 }
 
 func inlineTokensInBlock(b *document.Block, s string) []inlineToken {
@@ -415,27 +594,47 @@ func (e *Editor) shapeInline(b *document.Block, spans []ui.Span, font textlayout
 	text := b.Text()
 	if !literalBlock(b.Kind) {
 		runOff := 0
+		imgCount := 0
 		for _, r := range b.Runs {
 			n := document.Len(r.Text)
 			if r.IsImage() && n > 0 {
 				res := e.probeImageResourceWithDark(r.Image.URL, r.Image.DarkURL, Options{LoadImage: e.loadImage, ProbeImage: e.probeImage})
-				w, h, descent, chip := e.inlineImageMetrics(r.Image, res, font, shape.Width)
+				w, h, chip := e.inlineImageRawMetrics(r.Image, res, font, shape.Width)
 				l.objects = append(l.objects, inlineObject{
-					start:      runOff,
-					end:        runOff + n,
-					image:      r.Image,
-					imageLink:  r.Style.Link,
-					imageRes:   res,
-					imgW:       w,
-					imgH:       h,
-					imgDescent: descent,
-					hasImage:   true,
-					label:      chip,
-					scale:      1,
+					start:     runOff,
+					end:       runOff + n,
+					image:     r.Image,
+					imageLink: r.Style.Link,
+					imageRes:  res,
+					imgW:      w,
+					imgH:      h,
+					hasImage:  true,
+					label:     chip,
+					scale:     1,
 				})
 				l.hasImages = true
+				imgCount++
 			}
 			runOff += n
+		}
+		if imgCount >= 2 && shape.Width > 0 {
+			e.fitSideBySideImageRows(l.objects, text, font, shape.Width)
+		}
+		for i := range l.objects {
+			o := &l.objects[i]
+			if !o.hasImage {
+				continue
+			}
+			if shape.Width > 0 && o.imgW > shape.Width && o.imgW > 0 {
+				scale := shape.Width / o.imgW
+				o.imgW = shape.Width
+				if o.imageRes.HasVisual() || o.imageRes.Loading || o.imageRes.Deferred {
+					o.imgH = max(1, o.imgH*scale)
+				}
+			}
+			o.imgW = max(1, o.imgW)
+			o.imgH = max(1, o.imgH)
+			o.imgDescent = inlineImageDescent(o.imgH, font.Size)
 		}
 	}
 	editObj, hasEdit := e.buildEditingInlineMath(b, text, font, shape)
@@ -861,14 +1060,17 @@ func (e *Editor) paintInline(p *ui.Painter, bounds ui.Rect, r row, t *ui.Theme) 
 				padY = (o.rect.H - o.imgH) / 2
 			}
 			dst := ui.Rect{X: ox, Y: oy + padY, W: o.rect.W, H: max(1, o.rect.H-2*padY)}
+			paintedVisual := false
 			if bitmap := o.imageRes.BitmapFor(t.Dark); bitmap != nil {
 				if !e.printing && !e.reduceMotion && !e.windowInactive && dst.Y+dst.H > bounds.Y+e.Scroll.Y() && dst.Y < bounds.Y+e.Scroll.Y()+e.viewport {
 					bitmap = o.imageRes.playbackBitmap(p, bitmap)
 				}
 				p.Image(bitmap, dst, ui.Contain)
+				paintedVisual = true
 			} else if svg := o.imageRes.SVGFor(t.Dark); svg != nil {
 				p.Image(svg, snapSVGRect(dst), ui.Contain)
-			} else if o.imageRes.Loading {
+				paintedVisual = true
+			} else if o.imageRes.Loading || o.imageRes.Deferred {
 				rad := min(float32(4), min(dst.W, dst.H)/4)
 				p.Fill(dst, e.page.CodeFill, rad)
 				p.Border(dst, e.page.CodeBorder, 1, rad)
@@ -890,6 +1092,41 @@ func (e *Editor) paintInline(p *ui.Painter, bounds ui.Rect, r row, t *ui.Theme) 
 						p.Clip(ui.Rect{X: textX, Y: dst.Y, W: clipW, H: dst.H}, 0, func() {
 							o.label.Draw(p, textX, dst.Y+(dst.H-lh)/2, ink)
 						})
+					}
+				}
+			}
+			if paintedVisual && !e.printing && !e.dragging {
+				vis := inlineImageVisualRect(r, o)
+				if e.hovered(vis, 0) {
+					p.Border(dst, t.Accent.Alpha(0.45), 1, min(float32(4), min(dst.W, dst.H)/4))
+					if !safeLinkURL(o.imageLink) {
+						if zoomRect, ok := inlineImageZoomRect(vis); ok {
+							zDst := ui.Rect{
+								X: bounds.X + dx + zoomRect.X,
+								Y: bounds.Y + dy + zoomRect.Y,
+								W: zoomRect.W,
+								H: zoomRect.H,
+							}
+							btnHot := e.hovered(zoomRect, 0)
+							fill := e.page.Popover.Alpha(0.92)
+							border := e.page.TableLine
+							ink := t.Text
+							if btnHot {
+								fill = e.page.Popover
+								border = t.Accent.Alpha(0.65)
+								ink = t.Accent
+							}
+							p.Shadow(zDst, 6, 0, 2, 6, 0, e.page.ImageShadow)
+							p.Fill(zDst, fill, 6)
+							p.Border(zDst, border, 1, 6)
+							const ic = float32(14)
+							p.Icon(iconMaximize, ui.Rect{
+								X: zDst.X + (zDst.W-ic)/2,
+								Y: zDst.Y + (zDst.H-ic)/2,
+								W: ic,
+								H: ic,
+							}, ink)
+						}
 					}
 				}
 			}

@@ -64,6 +64,12 @@ type markerLayoutKey struct {
 	font  textlayout.Font
 }
 
+type pendingInlineImage struct {
+	active bool
+	at     int
+	down   ui.Point
+}
+
 type Editor struct {
 	markerLayouts               map[markerLayoutKey]*textlayout.TextLayout
 	resourceGeneration          uint64
@@ -189,6 +195,7 @@ type Editor struct {
 	pendingLinkDown           ui.Point
 	pendingToggleID           string
 	pendingToggleDown         ui.Point
+	pendingInlineImg          pendingInlineImage
 	inlineEditing, laidInline string
 	notes                     map[string]noteTarget
 	noteReturn                int
@@ -1132,8 +1139,11 @@ func View(e *Editor, o Options) ui.Element {
 							if span, ok := e.linkAtPoint(px, py, false); ok && safeLinkURL(span.url) {
 								hoveredDirectLink = true
 							}
-						} else if obj, _, ok := e.inlineImageAtPoint(px, py); ok && safeLinkURL(obj.imageLink) {
-							hoveredDirectLink = true
+						}
+						if !hoveredDirectLink {
+							if obj, _, ok := e.inlineImageAtPoint(px, py); ok && (safeLinkURL(obj.imageLink) || obj.imageRes.HasVisual()) {
+								hoveredDirectLink = true
+							}
 						}
 					}
 					_, hoveredEndParagraph := e.hoveredEndParagraph()
@@ -1219,9 +1229,20 @@ func View(e *Editor, o Options) ui.Element {
 					// Visible marks this viewport-dependent display list for redraw
 					// when it moves, even when the previous viewport was blank.
 					p.Visible()
-					e.Scroll.paintY = max(0, scroll.LayoutBounds().Y-surface.LayoutBounds().Y)
+					scrollBounds := scroll.LayoutBounds()
+					e.Scroll.paintY = max(0, scrollBounds.Y-surface.LayoutBounds().Y)
 					e.Scroll.drawingIn = scroll
 					defer func() { e.Scroll.drawingIn = ui.Element{} }()
+					if !e.printing && e.width > 0 {
+						liveW := scrollBounds.W - leftReserve
+						if liveW <= 0 {
+							liveW = r.W
+						}
+						if liveW > 0 && abs32(liveW-e.width) > 0.25 {
+							_, livePad, _ := e.layoutMargins(liveW, o)
+							r.X += livePad - e.padding
+						}
+					}
 					now := p.Now()
 					caret := !e.ReadOnly && e.focused && !e.windowInactive && (now.Sub(e.lastInput) < time.Second || now.UnixMilli()/530%2 == 0)
 					if e.focused && !e.ReadOnly && !e.windowInactive {
@@ -1235,6 +1256,7 @@ func View(e *Editor, o Options) ui.Element {
 				lastVScroll := false
 				contentStyled := false
 				lastContentW, lastContentH, lastLeftReserve := float32(0), float32(0), float32(0)
+				lastContentFill := false
 				hasPrev := false
 				bookmarkScroll := ui.NewSignal(uint64(0))
 				lastBookmarkBucket := 0
@@ -1416,11 +1438,17 @@ func View(e *Editor, o Options) ui.Element {
 					e.outlineState.scrollMax = max(0, height-e.viewport)
 					e.revealPending()
 					targetH := max(height, e.viewport)
-					if !contentStyled || o.Width != lastContentW || targetH != lastContentH || leftReserve != lastLeftReserve {
+					useFillW := leftReserve == 0
+					needContentStyle := !contentStyled || targetH != lastContentH || leftReserve != lastLeftReserve || useFillW != lastContentFill || (!useFillW && o.Width != lastContentW)
+					if needContentStyle {
 						contentStyled = true
-						lastContentW, lastContentH, lastLeftReserve = o.Width, targetH, leftReserve
-						content.Style(s.Width(o.Width), s.Height(targetH), s.MarginStart(leftReserve))
-						surface.Style(s.Width(o.Width), s.Height(targetH))
+						lastContentW, lastContentH, lastLeftReserve, lastContentFill = o.Width, targetH, leftReserve, useFillW
+						if useFillW {
+							content.Style(s.Width(s.Fill), s.Height(targetH), s.MarginStart(0))
+						} else {
+							content.Style(s.Width(o.Width), s.Height(targetH), s.MarginStart(leftReserve))
+						}
+						surface.Style(s.Width(s.Fill), s.Height(targetH))
 					}
 					surface.Repaint()
 					lastBookmarkBucket = int(in.scrollY / 400)
@@ -1673,6 +1701,40 @@ func (e *Editor) HasFullscreenModal() bool {
 		(e.cropper.open && e.cropper.bitmap != nil)
 }
 
+func (e *Editor) layoutMargins(width float32, o Options) (column, leftPad, rightPad float32) {
+	z := e.zoomFactor()
+	column = columnWidth(o.Column)
+	if !o.FullWidth && z > 1 {
+		column *= z
+	}
+	var centerPad float32
+	if o.FullWidth {
+		column = max(80, width)
+		centerPad = 0
+	} else {
+		centerPad = (width - column) / 2
+	}
+	if e.printing {
+		leftPad = max(46, centerPad)
+		rightPad = leftPad
+	} else if o.CompactMargins {
+		leftPad = max(24, centerPad)
+		rightPad = max(24, centerPad)
+	} else if o.SymmetricMargins {
+		minSide := float32(80)
+		if !o.FullWidth && width < 760 {
+			minSide = max(56, width*0.10)
+		}
+		leftPad = max(minSide, centerPad)
+		rightPad = max(minSide, centerPad)
+	} else {
+		leftPad = max(80, centerPad)
+		minRight := min(float32(46), max(24, width*0.12))
+		rightPad = max(minRight, centerPad)
+	}
+	return column, leftPad, rightPad
+}
+
 func (e *Editor) layout(o Options) {
 	if o.Theme != nil {
 		e.page = pageOf(o.Page, o.Theme)
@@ -1756,35 +1818,7 @@ func (e *Editor) layout(o Options) {
 	// or FullWidth spans the viewport keeping only the side gutters.
 	// Zooming in grows the column proportionally up to the viewport width
 	// so enlarged headings, tables and code remain spacious without overflowing.
-	e.column = columnWidth(o.Column)
-	if !o.FullWidth && z > 1 {
-		e.column *= z
-	}
-	var centerPad float32
-	if o.FullWidth {
-		e.column = max(80, o.Width)
-		centerPad = 0
-	} else {
-		centerPad = (o.Width - e.column) / 2
-	}
-	if e.printing {
-		e.padding = max(46, centerPad)
-		e.rightPadding = e.padding
-	} else if o.CompactMargins {
-		e.padding = max(24, centerPad)
-		e.rightPadding = max(24, centerPad)
-	} else if o.SymmetricMargins {
-		minSide := float32(80)
-		if !o.FullWidth && o.Width < 760 {
-			minSide = max(56, o.Width*0.10)
-		}
-		e.padding = max(minSide, centerPad)
-		e.rightPadding = max(minSide, centerPad)
-	} else {
-		e.padding = max(80, centerPad)
-		minRight := min(float32(46), max(24, o.Width*0.12))
-		e.rightPadding = max(minRight, centerPad)
-	}
+	e.column, e.padding, e.rightPadding = e.layoutMargins(o.Width, o)
 	width := e.bodyWidth()
 	clear(e.rows)
 	clear(e.decorations)
@@ -3492,6 +3526,7 @@ func (e *Editor) blur() {
 	e.pressedCodeID = ""
 	e.pendingLink = linkSpan{}
 	e.pendingToggleID = ""
+	e.pendingInlineImg = pendingInlineImage{}
 	e.inlineEditing = ""
 	e.inlineMath = inlineMathEdit{}
 	e.inlinePopRect = ui.Rect{}

@@ -121,11 +121,12 @@ const InlineImagePlaceholder = "\ufffc"
 // slices value-comparable and prevents typed text next to an image from
 // inheriting image attributes.
 type InlineImage struct {
-	URL     string  `json:"url,omitempty"`
-	DarkURL string  `json:"-"` // Transient dark-mode source from <picture><source media="(prefers-color-scheme: dark)">.
-	Alt     string  `json:"alt,omitempty"`
-	Width   float32 `json:"width,omitempty"`
-	Height  float32 `json:"height,omitempty"`
+	URL          string  `json:"url,omitempty"`
+	DarkURL      string  `json:"-"` // Transient dark-mode source from <picture><source media="(prefers-color-scheme: dark)">.
+	Alt          string  `json:"alt,omitempty"`
+	Width        float32 `json:"width,omitempty"`
+	WidthPercent float32 `json:"widthPercent,omitempty"`
+	Height       float32 `json:"height,omitempty"`
 }
 
 func (img InlineImage) IsZero() bool { return img == (InlineImage{}) }
@@ -972,6 +973,7 @@ func (d *Document) validateWithLeafRuns(leafOverrides map[string][]Run) error {
 				}
 				if r.Image.URL == "" || r.Text != InlineImagePlaceholder ||
 					!(r.Image.Width >= 0 && r.Image.Width <= 10000) ||
+					!(r.Image.WidthPercent >= 0 && r.Image.WidthPercent <= 100) ||
 					!(r.Image.Height >= 0 && r.Image.Height <= 10000) {
 					return errors.New("document: invalid inline image")
 				}

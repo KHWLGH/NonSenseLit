@@ -102,12 +102,13 @@ func (e *Engine) SetInlineImageSize(at int, width, height float32) bool {
 		return false
 	}
 	blockID, found, r, ok := e.inlineImageRunAt(at)
-	if !ok || (r.Image.Width == width && r.Image.Height == height) {
+	if !ok || (r.Image.Width == width && r.Image.Height == height && r.Image.WidthPercent == 0) {
 		return false
 	}
 	e.Edit(func() {
 		if l, ok := e.LeafByID(blockID); ok && found < len(l.Block.Runs) && l.Block.Runs[found].IsImage() {
 			l.Block.Runs[found].Image.Width = width
+			l.Block.Runs[found].Image.WidthPercent = 0
 			l.Block.Runs[found].Image.Height = height
 		}
 	})

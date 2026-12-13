@@ -28,6 +28,7 @@ func zoomInDefaults() []editor.Combo {
 var bindings = []binding{
 	{id: "sidebar", label: "收起/展开大纲侧边栏", defaults: []editor.Combo{combo(ui.Cmd|ui.Shift, ui.KeyL), combo(ui.Cmd, ui.KeyBackslash)}},
 	{id: "source", label: "切换源码模式", defaults: []editor.Combo{combo(ui.Cmd, ui.KeySlash)}},
+	{id: "source-split", label: "切换分屏实时预览", defaults: []editor.Combo{combo(ui.Cmd|ui.Alt, ui.KeySlash), combo(ui.Cmd|ui.Shift, ui.KeyBackslash)}},
 	{id: "palette", label: "快速切换文档 / 命令面板", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyP), combo(ui.Cmd, ui.KeyK)}},
 	{id: "project-search", label: "同目录搜索和替换", defaults: []editor.Combo{combo(ui.Cmd|ui.Shift, ui.KeyF)}},
 	{id: "new-doc", label: "新建文档", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyN)}},

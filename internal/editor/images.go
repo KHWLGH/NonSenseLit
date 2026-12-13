@@ -215,6 +215,9 @@ func (e *Editor) invalidateImageLayouts(src string) {
 			delete(e.heightHints, id)
 		}
 	}
+	if e.tableWidths != nil {
+		clear(e.tableWidths)
+	}
 }
 
 // EvictBitmaps drops decoded raster bitmaps while preserving scroll, caret,
@@ -253,6 +256,7 @@ func (e *Editor) EvictBitmaps() {
 		}
 	}
 	e.ready = false
+	e.invalidate()
 }
 
 // ClearImages releases all cached decoded image bitmaps owned by this editor.
@@ -269,6 +273,9 @@ func (e *Editor) ClearImages() {
 			delete(e.cache, id)
 			delete(e.heightHints, id)
 		}
+	}
+	if e.tableWidths != nil {
+		clear(e.tableWidths)
 	}
 }
 
@@ -1633,8 +1640,85 @@ func (e *Editor) imagePreview() {
 	})
 }
 
+func inlineImageVisualRect(r row, obj inlineObject) ui.Rect {
+	padY := float32(0)
+	if obj.imgH >= 20 && obj.rect.H > obj.imgH {
+		padY = (obj.rect.H - obj.imgH) / 2
+	}
+	return ui.Rect{
+		X: r.x + obj.rect.X,
+		Y: r.y + obj.rect.Y + padY,
+		W: obj.rect.W,
+		H: max(1, obj.rect.H-2*padY),
+	}
+}
+
+func inlineImageZoomRect(vis ui.Rect) (ui.Rect, bool) {
+	if vis.W < 56 || vis.H < 44 {
+		return ui.Rect{}, false
+	}
+	const size = float32(24)
+	const inset = float32(4)
+	return ui.Rect{
+		X: vis.X + vis.W - size - inset,
+		Y: vis.Y + inset,
+		W: size,
+		H: size,
+	}, true
+}
+
+func (e *Editor) inlineImageWindowRect(surface ui.Element, r row, obj inlineObject) ui.Rect {
+	vis := inlineImageVisualRect(r, obj)
+	if !surface.Valid() {
+		return vis
+	}
+	surfB := ui.Untrack(func() ui.Rect { return e.surfaceBounds(surface) })
+	return ui.Rect{
+		X: surfB.X + vis.X,
+		Y: surfB.Y + vis.Y,
+		W: vis.W,
+		H: vis.H,
+	}
+}
+
+func (e *Editor) openInlineImageLightbox(obj inlineObject, r row) bool {
+	if !obj.hasImage {
+		return false
+	}
+	o := e.layoutOptions()
+	if e.mount != nil {
+		o = e.mount.options
+	}
+	res := obj.imageRes
+	if !res.HasVisual() && (res.Deferred || o.LoadImage != nil) {
+		res = e.imageResourceWithDark(obj.image.URL, obj.image.DarkURL, o)
+	}
+	if !res.HasVisual() {
+		return false
+	}
+	name := strings.TrimSpace(obj.image.Alt)
+	if name == "" {
+		name = imageName(obj.image.URL)
+	}
+	var surface ui.Element
+	if e.mount != nil {
+		surface = e.mount.surface
+	}
+	origin := e.inlineImageWindowRect(surface, r, obj)
+	e.linkOpen = false
+	e.markPop = markPopover{}
+	e.pendingLink = linkSpan{}
+	e.pendingToggleID = ""
+	e.pendingInlineImg = pendingInlineImage{}
+	e.openImageLightbox(name, res, origin, obj.image.URL, o)
+	return true
+}
+
 func (e *Editor) openImageLightbox(name string, res ImageResource, origin ui.Rect, src string, o Options) {
-	c := ui.Current()
+	var openedAt time.Time
+	if c := ui.Current(); c != nil {
+		openedAt = c.Now()
+	}
 	bmp := res.Bitmap
 	if o.LoadRawImage != nil && res.Local && bmp != nil && len(res.Frames) == 0 {
 		bw, bh := bmp.Size()
@@ -1657,8 +1741,9 @@ func (e *Editor) openImageLightbox(name string, res ImageResource, origin ui.Rec
 		svg:        res.SVGFor(false),
 		svgDark:    res.SVGFor(true),
 		origin:     origin,
-		openedAt:   c.Now(),
+		openedAt:   openedAt,
 	}
+	e.invalidate()
 }
 
 func imageBlockMarkdown(b *document.Block) string {
@@ -1674,7 +1759,7 @@ func imageBlockMarkdown(b *document.Block) string {
 
 func inlineImageMarkdown(img document.InlineImage, link string) string {
 	var body string
-	if img.Width > 0 || img.Height > 0 {
+	if img.Width > 0 || img.WidthPercent > 0 || img.Height > 0 {
 		body = formatMarkdownHTMLImgTag(img)
 	}
 	if body == "" {

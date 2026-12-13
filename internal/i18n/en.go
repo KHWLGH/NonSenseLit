@@ -3149,4 +3149,13 @@ var en = map[string]string{
 	"可用工具":                     "Available Tools",
 	"可重复添加":                    "Reusable",
 	"拖入预览，或按 Enter 添加":         "Drag into the preview or press Enter to add.",
+
+	// Split preview & external edit conflict resolution.
+	"分屏":       "Split",
+	"分屏实时预览":   "Split Live Preview",
+	"切换分屏实时预览": "Toggle Split Live Preview",
+	"左右互换":     "Swap Panes",
+	"请先解决当前文档的外部冲突":           "Resolve the external edit conflict on the current document first.",
+	"检测到外部更改冲突，请先选择合并或保留版本":   "External edit conflict detected. Choose how to merge or keep changes.",
+	"文件已被外部移动或删除，请点击上方横幅重新保存": "File was moved or deleted externally. Use the banner above to save it again.",
 }

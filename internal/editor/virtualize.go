@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	"github.com/KHWLGH/NonSenseLit/internal/tex"
 	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	mygostyle "github.com/egoist/mygo/style"
@@ -168,7 +169,21 @@ func (e *Editor) estimateTableInnerHeight(b *document.Block, w float32, widths [
 				cw := max(24, widths[ci]-28*z)
 				lines := 1
 				cur := float32(0)
+				extraH := float32(0)
 				for _, run := range cell.Runs {
+					if run.IsImage() {
+						iw, ih := e.estimateTableImageSize(run.Image, 14*z, cw)
+						if cur+iw > cw && cur > 0 {
+							lines++
+							cur = iw
+						} else {
+							cur += iw
+						}
+						if ih > 22*z {
+							extraH += ih - 22*z
+						}
+						continue
+					}
 					for _, r := range run.Text {
 						if r == '\n' {
 							lines++
@@ -187,7 +202,7 @@ func (e *Editor) estimateTableInnerHeight(b *document.Block, w float32, widths [
 						}
 					}
 				}
-				rh = max(rh, float32(lines)*22*z+4*z)
+				rh = max(rh, float32(lines)*22*z+extraH+4*z)
 			}
 		}
 		total += rh
@@ -213,6 +228,66 @@ type cachedTableWidths struct {
 	allEmpty bool
 	nat      []float32
 	mathNeed []float32
+	imgNeed  []float32
+}
+
+func (e *Editor) estimateTableImageSize(img document.InlineImage, fontSize, maxW float32) (w, h float32) {
+	z := e.zoomFactor()
+	res := e.probeImageResourceWithDark(img.URL, img.DarkURL, Options{LoadImage: e.loadImage, ProbeImage: e.probeImage})
+	iw, ih := res.IntrinsicSize()
+	switch {
+	case (res.HasVisual() || res.Loading || res.Deferred) && iw > 0 && ih > 0:
+		switch {
+		case img.Width > 0 && img.Height > 0:
+			w, h = img.Width*z, img.Height*z
+		case img.Width > 0:
+			w = img.Width * z
+			h = w * ih / iw
+		case img.WidthPercent > 0 && maxW > 0:
+			w = maxW * img.WidthPercent / 100
+			if img.Height > 0 {
+				h = img.Height * z
+			} else {
+				h = w * ih / iw
+			}
+		case img.Height > 0:
+			h = img.Height * z
+			w = h * iw / ih
+		default:
+			w, h = iw*z, ih*z
+		}
+	case res.Loading || res.Deferred:
+		switch {
+		case img.Width > 0 && img.Height > 0:
+			w, h = img.Width*z, img.Height*z
+		case img.Width > 0:
+			w = img.Width * z
+			h = max(24*z, w*0.65)
+		case img.Height > 0:
+			h = img.Height * z
+			w = max(64*z, h*1.5)
+		default:
+			w, h = 160*z, 100*z
+		}
+	default:
+		text := strings.TrimSpace(img.Alt)
+		if text == "" {
+			text = imageName(img.URL)
+		}
+		if text == "" {
+			text = i18n.T("图片")
+		}
+		w = estimateSegmentAdvance(text, max(11, fontSize*0.78)) + 32*z
+		h = max(20*z, fontSize*1.4)
+	}
+	if maxW > 0 && w > maxW && w > 0 {
+		scale := maxW / w
+		w = maxW
+		if res.HasVisual() || res.Loading || res.Deferred {
+			h = max(1, h*scale)
+		}
+	}
+	return max(1, w), max(1, h)
 }
 
 func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cachedTableWidths {
@@ -223,13 +298,15 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 	if cols == 0 {
 		return cachedTableWidths{allEmpty: true}
 	}
-	fontSize := float32(14) * e.zoomFactor()
+	z := e.zoomFactor()
+	fontSize := float32(14) * z
 	stamp := tableStamp(b)
 	if cached, ok := e.tableWidths[b.ID]; ok && cached.cols == cols && cached.padX == padX && cached.fontSize == fontSize && cached.stamp == stamp {
 		return cached
 	}
 	nat := make([]float32, cols)
 	mathNeed := make([]float32, cols)
+	imgNeed := make([]float32, cols)
 	baseEmpty := 2*padX + 28
 	for i := range nat {
 		nat[i] = baseEmpty
@@ -238,12 +315,58 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 	nrows := len(b.Children)
 	nonEmpty := false
 
-	measureCell := func(cell *document.Block) (cellNat, cellMath float32) {
+	type cellImgSpan struct {
+		start, end int
+		width      float32
+	}
+
+	measureCell := func(cell *document.Block) (cellNat, cellMath, cellImg float32) {
 		txt := cell.Text()
 		if txt == "" {
-			return baseEmpty, 0
+			return baseEmpty, 0, 0
 		}
 		nonEmpty = true
+		var imgSpans []cellImgSpan
+		byteOff := 0
+		for i := range cell.Runs {
+			run := &cell.Runs[i]
+			if run.IsImage() && len(run.Text) > 0 {
+				iw, _ := e.estimateTableImageSize(run.Image, fontSize, 0)
+				imgSpans = append(imgSpans, cellImgSpan{
+					start: byteOff,
+					end:   byteOff + len(run.Text),
+					width: iw,
+				})
+			}
+			byteOff += len(run.Text)
+		}
+		imgIdx := 0
+		measurePlainSeg := func(segStart, segEnd int) (proseW, imgW float32) {
+			if len(imgSpans) == 0 {
+				return estimateSegmentAdvance(txt[segStart:segEnd], fontSize), 0
+			}
+			cur := segStart
+			for imgIdx < len(imgSpans) && imgSpans[imgIdx].end <= segStart {
+				imgIdx++
+			}
+			for imgIdx < len(imgSpans) && imgSpans[imgIdx].start < segEnd {
+				sp := imgSpans[imgIdx]
+				if sp.start > cur {
+					proseW += estimateSegmentAdvance(txt[cur:sp.start], fontSize)
+				}
+				imgW += sp.width
+				cur = min(segEnd, sp.end)
+				if sp.end <= segEnd {
+					imgIdx++
+				} else {
+					break
+				}
+			}
+			if cur < segEnd {
+				proseW += estimateSegmentAdvance(txt[cur:segEnd], fontSize)
+			}
+			return proseW, imgW
+		}
 		hasDollar := strings.IndexByte(txt, '$') >= 0
 		var tokens []inlineToken
 		if hasDollar {
@@ -255,7 +378,8 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 			if pos < len(txt) && txt[pos] != '\n' {
 				continue
 			}
-			lineW := float32(0)
+			lineProseW := float32(0)
+			lineImgW := float32(0)
 			lineMathW := float32(0)
 			cur := lineStart
 			for tokIdx < len(tokens) && tokens[tokIdx].end <= pos {
@@ -264,27 +388,31 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 				if tk.start < cur {
 					continue
 				}
-				lineW += estimateSegmentAdvance(txt[cur:tk.start], fontSize)
-				a, z := document.Len(txt[:tk.start]), document.Len(txt[:tk.end])
-				if tk.note == "" && tokenAllowed(cell, a, z) {
+				pw, iw := measurePlainSeg(cur, tk.start)
+				lineProseW += pw
+				lineImgW += iw
+				a, u16z := document.Len(txt[:tk.start]), document.Len(txt[:tk.end])
+				if tk.note == "" && tokenAllowed(cell, a, u16z) {
 					if box, err := tex.LayoutInline(tk.source, fontSize*1.1, e.mathMeasurer()); err == nil {
 						mw := box.W + 8
-						lineW += mw
 						lineMathW += mw
 						cur = tk.end
 						continue
 					}
 				}
-				lineW += estimateSegmentAdvance(txt[tk.start:tk.end], fontSize)
+				pw, iw = measurePlainSeg(tk.start, tk.end)
+				lineProseW += pw
+				lineImgW += iw
 				cur = tk.end
 			}
 			if cur < pos {
-				lineW += estimateSegmentAdvance(txt[cur:pos], fontSize)
+				pw, iw := measurePlainSeg(cur, pos)
+				lineProseW += pw
+				lineImgW += iw
 			}
-			// Cap pure prose so a long sentence wraps instead of starving neighbor
-			// columns, while never capping inline formulas below their natural width.
-			proseW := lineW - lineMathW
-			cappedLineW := lineMathW + min(proseW, 380)
+			// Cap pure prose and oversized images so one column does not starve
+			// its neighbors, while keeping images and inline formulas clearly legible.
+			cappedLineW := lineMathW + min(lineImgW, 320*z) + min(lineProseW, 380)
 			extraPad := float32(8)
 			if lineMathW > 0 {
 				extraPad = 20
@@ -293,14 +421,17 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 			if lineMathW > 0 {
 				cellMath = max(cellMath, 2*padX+12+lineMathW)
 			}
+			if lineImgW > 0 {
+				cellImg = max(cellImg, 2*padX+min(lineImgW, 140*z))
+			}
 			lineStart = pos + 1
 		}
-		return cellNat, cellMath
+		return cellNat, cellMath, cellImg
 	}
 
 	type spanCell struct {
-		ci, span              int
-		cellNat, cellMathNeed float32
+		ci, span                           int
+		cellNat, cellMathNeed, cellImgNeed float32
 	}
 	var spans []spanCell
 	for ri, tr := range b.Children {
@@ -312,20 +443,22 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 			spanCols = min(spanCols, cols-ci)
 			_ = ri
 			_ = nrows
-			cNat, cMath := measureCell(cell)
+			cNat, cMath, cImg := measureCell(cell)
 			if spanCols <= 1 {
 				nat[ci] = max(nat[ci], cNat)
 				mathNeed[ci] = max(mathNeed[ci], cMath)
+				imgNeed[ci] = max(imgNeed[ci], cImg)
 			} else {
-				spans = append(spans, spanCell{ci: ci, span: spanCols, cellNat: cNat, cellMathNeed: cMath})
+				spans = append(spans, spanCell{ci: ci, span: spanCols, cellNat: cNat, cellMathNeed: cMath, cellImgNeed: cImg})
 			}
 		}
 	}
 	for _, sc := range spans {
-		sumNat, sumMath := float32(0), float32(0)
+		sumNat, sumMath, sumImg := float32(0), float32(0), float32(0)
 		for k := sc.ci; k < sc.ci+sc.span; k++ {
 			sumNat += nat[k]
 			sumMath += mathNeed[k]
+			sumImg += imgNeed[k]
 		}
 		if sc.cellNat > sumNat {
 			each := (sc.cellNat - sumNat) / float32(sc.span)
@@ -339,6 +472,12 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 				mathNeed[k] += each
 			}
 		}
+		if sc.cellImgNeed > sumImg {
+			each := (sc.cellImgNeed - sumImg) / float32(sc.span)
+			for k := sc.ci; k < sc.ci+sc.span; k++ {
+				imgNeed[k] += each
+			}
+		}
 	}
 	out := cachedTableWidths{
 		cols:     cols,
@@ -348,6 +487,7 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 		allEmpty: !nonEmpty,
 		nat:      nat,
 		mathNeed: mathNeed,
+		imgNeed:  imgNeed,
 	}
 	if e.tableWidths == nil {
 		e.tableWidths = make(map[string]cachedTableWidths, 32)
@@ -391,7 +531,11 @@ func distributeTableWidths(cw cachedTableWidths, w float32) []float32 {
 	colNat := make([]float32, cols)
 	sumMin, sumNat := float32(0), float32(0)
 	for i := range cols {
-		colMin[i] = max(baseMin, cw.mathNeed[i])
+		minNeed := max(baseMin, cw.mathNeed[i])
+		if i < len(cw.imgNeed) {
+			minNeed = max(minNeed, cw.imgNeed[i])
+		}
+		colMin[i] = minNeed
 		colNat[i] = max(colMin[i], cw.nat[i])
 		sumMin += colMin[i]
 		sumNat += colNat[i]
@@ -922,10 +1066,15 @@ func (e *Editor) estimateBlockHeight(b *document.Block, font textlayout.Font, sh
 		run := &b.Runs[i]
 		if run.IsImage() {
 			imgW := run.Image.Width
+			if imgW <= 0 && run.Image.WidthPercent > 0 {
+				imgW = avail * run.Image.WidthPercent / 100
+			} else if imgW > 0 {
+				imgW *= e.zoomFactor()
+			}
 			if imgW <= 0 {
 				imgW = max(24, font.Size*4)
 			}
-			imgW = min(avail, imgW*e.zoomFactor())
+			imgW = min(avail, imgW)
 			if !noWrap && curW+imgW > avail && curW > 0 {
 				lines++
 				curW = imgW

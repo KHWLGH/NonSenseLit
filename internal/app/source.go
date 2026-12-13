@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/KHWLGH/NonSenseLit/internal/editor"
@@ -18,20 +19,77 @@ type sourceMatch struct {
 	end   int // rune offset
 }
 
-func (a *App) toggleSourceMode() {
+type viewMode int
+
+const (
+	viewWYSIWYG viewMode = iota
+	viewSplit
+	viewSource
+)
+
+const (
+	defaultSourceSplitRatio float32 = 0.50
+	minSourceSplitRatio     float32 = 0.25
+	maxSourceSplitRatio     float32 = 0.75
+)
+
+func clampSourceSplitRatio(r float32) float32 {
+	if r <= 0 {
+		return defaultSourceSplitRatio
+	}
+	if r < minSourceSplitRatio {
+		return minSourceSplitRatio
+	}
+	if r > maxSourceSplitRatio {
+		return maxSourceSplitRatio
+	}
+	return r
+}
+
+func (a *App) effectiveSourceSplitRatio() float32 {
+	return clampSourceSplitRatio(a.sourceSplitRatio)
+}
+
+func (a *App) currentViewMode() viewMode {
+	if !a.sourceMode {
+		return viewWYSIWYG
+	}
+	if a.sourceSplit {
+		return viewSplit
+	}
+	return viewSource
+}
+
+func (a *App) setViewMode(mode viewMode) {
+	wantSource := mode != viewWYSIWYG
+	wantSplit := mode == viewSplit
+	if a.sourceMode == wantSource && a.sourceSplit == wantSplit {
+		return
+	}
 	d := a.doc
 	if d == nil {
-		a.sourceMode = !a.sourceMode
+		a.sourceMode = wantSource
+		a.sourceSplit = wantSplit
 		a.modelChanged()
 		return
 	}
-	if !a.sourceMode {
+
+	// Switching between Pure Source and Split keeps the source buffer mounted
+	// without round-tripping through WYSIWYG.
+	if a.sourceMode && wantSource {
+		a.sourceSplit = wantSplit
+		a.modelChanged()
+		return
+	}
+
+	if wantSource {
 		var anchor editor.SourceAnchor
 		if d.ed != nil {
 			anchor = d.ed.CaretSourceAnchor()
 		}
 		a.syncEditorToSource(d)
 		a.sourceMode = true
+		a.sourceSplit = wantSplit
 		if d.sourceText != nil && d.ed != nil {
 			md := d.sourceText.Peek()
 			sm := a.sourceMapFor(d, md)
@@ -44,12 +102,15 @@ func (a *App) toggleSourceMode() {
 		return
 	}
 
+	// Exiting Source or Split back to WYSIWYG.
 	caretRune := 0
 	if d.sourceArea != nil {
 		caretRune, _ = d.sourceArea.TextSelection()
 	}
 	a.syncSourceToEditor(d)
 	a.sourceMode = false
+	a.sourceSplit = false
+	a.sourceSplitResizing = false
 	d.sourceFindOpen = false
 	if d.ed != nil {
 		md := ""
@@ -65,16 +126,36 @@ func (a *App) toggleSourceMode() {
 	a.modelChanged()
 }
 
-func (a *App) toggleSourceSplit() {
+func (a *App) toggleSourceMode() {
 	if !a.sourceMode {
-		a.toggleSourceMode()
+		a.setViewMode(viewSource)
+		return
 	}
-	a.sourceSplit = !a.sourceSplit
-	a.modelChanged()
+	a.setViewMode(viewWYSIWYG)
+}
+
+func (a *App) clickSourceChip() {
+	if a.sourceMode && !a.sourceSplit {
+		a.setViewMode(viewWYSIWYG)
+		return
+	}
+	a.setViewMode(viewSource)
+}
+
+func (a *App) toggleSourceSplit() {
+	if a.sourceMode && a.sourceSplit {
+		a.setViewMode(viewWYSIWYG)
+		return
+	}
+	a.setViewMode(viewSplit)
 }
 
 func (a *App) swapSourceSplit() {
+	if !a.sourceMode || !a.sourceSplit {
+		a.setViewMode(viewSplit)
+	}
 	a.sourceSplitSwapped = !a.sourceSplitSwapped
+	a.sourceSplitRatio = clampSourceSplitRatio(1 - a.effectiveSourceSplitRatio())
 	a.modelChanged()
 }
 
@@ -263,12 +344,17 @@ func (a *App) sourceView(d *document, th *ui.Theme) {
 
 		body := ui.Row().Key("source-body").Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0))
 		body.Children(func() {
-			drawSourcePane := func() {
-				a.sourceEditorPane(d, pal, pg)
+			drawSourcePane := func(grow func() float32) {
+				wrap := ui.Column().Key("source-pane-wrap").Style(
+					s.Grow(grow), s.Basis(0), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+				)
+				wrap.Children(func() {
+					a.sourceEditorPane(d, pal, pg)
+				})
 			}
-			drawPreviewPane := func() {
+			drawPreviewPane := func(grow func() float32) {
 				preview := ui.Column().Key("source-live-preview").Style(
-					s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+					s.Grow(grow), s.Basis(0), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 					s.Background(func() s.Color { a.watchModel(); return a.palette().paper }),
 					themeColorTransition,
 					pageFadeTransition,
@@ -280,24 +366,107 @@ func (a *App) sourceView(d *document, th *ui.Theme) {
 					}
 				})
 			}
-			drawDivider := func() {
-				ui.Box().Key("source-split-divider").Style(s.Width(1), s.Height(s.Fill), s.Background(pal.hairline))
-			}
 
 			if !a.sourceSplit {
-				drawSourcePane()
+				a.sourceEditorPane(d, pal, pg)
 				return
 			}
+			leftGrow := func() float32 {
+				a.watchModel()
+				return a.effectiveSourceSplitRatio()
+			}
+			rightGrow := func() float32 {
+				a.watchModel()
+				return 1 - a.effectiveSourceSplitRatio()
+			}
 			if a.sourceSplitSwapped {
-				drawPreviewPane()
-				drawDivider()
-				drawSourcePane()
+				drawPreviewPane(leftGrow)
+				a.sourceSplitDivider(body)
+				drawSourcePane(rightGrow)
 			} else {
-				drawSourcePane()
-				drawDivider()
-				drawPreviewPane()
+				drawSourcePane(leftGrow)
+				a.sourceSplitDivider(body)
+				drawPreviewPane(rightGrow)
 			}
 		})
+	})
+}
+
+func (a *App) sourceSplitDivider(body ui.Element) {
+	handle := ui.Row().Key("source-split-divider").Style(
+		s.Width(7), s.Height(s.Fill), s.NoShrink(true),
+		s.Align(s.Stretch), s.Justify(s.Center),
+		s.Cursor(s.CursorResizeColumn),
+	)
+	if a.sourceSplitHovered != nil {
+		handle.OnHover(a.sourceSplitHovered.Set)
+	}
+	handle.Tooltip(tr("拖拽调整分屏比例（双击重置）", "Drag to resize split (double-click to reset)"))
+	handle.Children(func() {
+		ui.Box().Key("source-split-hairline").Style(
+			s.Width(func() float32 {
+				a.watchModel()
+				if a.sourceSplitResizing || (a.sourceSplitHovered != nil && a.sourceSplitHovered.Get()) {
+					return 2
+				}
+				return 1
+			}),
+			s.Height(s.Fill),
+			s.Background(func() s.Color {
+				a.watchModel()
+				pal := a.palette()
+				if a.sourceSplitResizing {
+					return pal.accent.Alpha(0.75)
+				}
+				if a.sourceSplitHovered != nil && a.sourceSplitHovered.Get() {
+					return pal.accent.Alpha(0.45)
+				}
+				return pal.hairline
+			}),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}, Width: true, Colors: true}),
+		).PassThrough(true)
+	})
+	handle.OnPointer(func(e ui.PointerEvent) {
+		switch e.Kind {
+		case ui.PointerPress:
+			if e.Button != 0 {
+				return
+			}
+			if e.Clicks >= 2 {
+				a.sourceSplitRatio = defaultSourceSplitRatio
+				a.sourceSplitResizing = false
+				a.optionsRevision++
+				a.modelChanged()
+				return
+			}
+			w := body.Bounds().W
+			if w <= 0 {
+				w = 960
+			}
+			a.sourceSplitResizing = true
+			a.sourceSplitDragStartX = e.Window.X
+			a.sourceSplitDragStartR = a.effectiveSourceSplitRatio()
+			a.sourceSplitDragWidth = w
+			a.optionsRevision++
+			a.modelChanged()
+		case ui.PointerMove:
+			if !a.sourceSplitResizing || a.sourceSplitDragWidth <= 0 {
+				return
+			}
+			delta := (e.Window.X - a.sourceSplitDragStartX) / a.sourceSplitDragWidth
+			next := clampSourceSplitRatio(a.sourceSplitDragStartR + delta)
+			if next != a.sourceSplitRatio {
+				a.sourceSplitRatio = next
+				a.modelChanged()
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			if !a.sourceSplitResizing {
+				return
+			}
+			a.sourceSplitResizing = false
+			a.optionsRevision++
+			a.modelChanged()
+		}
 	})
 }
 
@@ -312,7 +481,7 @@ func (a *App) sourceEditorPane(d *document, pal zinePalette, pg editor.Page) {
 	lineH := fontSize * 1.65
 
 	scroll := ui.ScrollView().Key("source-scroll").Style(
-		s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 		s.Background(func() s.Color { a.watchModel(); return a.palette().paper }),
 		themeColorTransition,
 	)

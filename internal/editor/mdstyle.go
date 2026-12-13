@@ -396,6 +396,8 @@ func buildHTMLImgTag(img document.InlineImage) string {
 	out.WriteString(`<img src="` + html.EscapeString(img.URL) + `" alt="` + html.EscapeString(img.Alt) + `"`)
 	if img.Width > 0 {
 		fmt.Fprintf(&out, ` width="%.0f"`, img.Width)
+	} else if img.WidthPercent > 0 {
+		out.WriteString(` width="` + strconv.FormatFloat(float64(img.WidthPercent), 'f', -1, 32) + `%"`)
 	}
 	if img.Height > 0 {
 		fmt.Fprintf(&out, ` height="%.0f"`, img.Height)
