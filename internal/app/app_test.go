@@ -350,6 +350,131 @@ func TestAppLightDarkToggleAndStandaloneAbout(t *testing.T) {
 	tester.Frame()
 }
 
+func TestAppFooterOmitsRedundantSidebarButton(t *testing.T) {
+	a, _ := newTestAppWithProject(t, map[string]string{
+		"features.md": `## 核心功能
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>分组组织、关联目录与多视图浏览</strong><br />
+      <sub><code>GRID · LIST · LINKED FOLDER</code></sub><br /><br />
+      支持一级分组与二级分类、拖拽排序和跨组移动。
+    </td>
+    <td width="50%" valign="top">
+      <strong>即时检索与全键盘流</strong><br />
+      <sub><code>PINYIN · KEYBOARD</code></sub><br /><br />
+      按名称、别名和备注搜索。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>全屏游戏勿扰保护</strong><br />
+      <sub><code>FULLSCREEN DND</code></sub><br /><br />
+      自动检测全屏应用并支持严格保护程序列表。
+    </td>
+    <td width="50%" valign="top">
+      <strong>单库离线便携与外观定制</strong><br />
+      <sub><code>SQLITE WAL · UI SCALE · I18N</code></sub><br /><br />
+      数据保存在同级目录 <code>raptim.db</code>，支持 <code>80%-150%</code> 精细缩放。
+    </td>
+  </tr>
+</table>
+`,
+	})
+	tester := ui.NewTester(a.View, 1180, 680)
+	defer tester.Close()
+	tester.Advance(60 * time.Millisecond)
+	tester.Frame()
+
+	// Footer should only keep source mode toggle on the left, NOT a duplicate sidebar button
+	// (the top-left window chrome already hosts the sidebar toggle).
+	if box, ok := tester.Find("侧边栏"); ok && box.Y > 600 {
+		t.Fatalf("found redundant sidebar button in footer at %+v", box)
+	}
+	if p := os.Getenv("NONSENSELIT_VERIFY_PNG"); p != "" {
+		savePNG(t, p, tester.Image())
+	}
+}
+
+func TestAppSidebarTransitionAndOutlineJump(t *testing.T) {
+	var body strings.Builder
+	body.WriteString("# Chapter One\n\n")
+	for i := range 25 {
+		body.WriteString("Opening section filler paragraph line ")
+		body.WriteString(strings.Repeat("word ", 18))
+		body.WriteString("\n\n")
+		_ = i
+	}
+	body.WriteString("## Middle Section\n\n")
+	for range 25 {
+		body.WriteString("Middle section filler paragraph line " + strings.Repeat("prose ", 18) + "\n\n")
+	}
+	body.WriteString("## Final Chapter\n\nTarget destination paragraph at the bottom.\n")
+
+	a, _ := newTestAppWithProject(t, map[string]string{
+		"long.md": body.String(),
+	})
+	a.prefs.Language = "en"
+	a.applyLanguage()
+
+	tester := ui.NewTester(a.View, 1200, 720)
+	defer tester.Close()
+	tester.Frame()
+
+	// 1. Verify sidebar collapse & reopen animate width smoothly (intermediate frames, not 1-frame snap!).
+	openBox, ok := tester.Find("long")
+	if !ok {
+		t.Fatalf("could not find topbar title")
+	}
+	// Sidebar open -> paper sheet starts at x ~ 232, so centered title X is shifted right by sidebarWidth/2 (~116px) vs closed.
+	openTitleX := openBox.X
+
+	a.toggleSidebar()
+	tester.Advance(90 * time.Millisecond)
+	midCloseBox, _ := tester.Find("long")
+	tester.Advance(260 * time.Millisecond)
+	closedBox, _ := tester.Find("long")
+
+	// Title X shifts left by ~sidebarWidth/2 (~116px) as sidebar collapses 232 -> 0.
+	if !(midCloseBox.X < openTitleX-10 && midCloseBox.X > closedBox.X+10) {
+		t.Fatalf("sidebar collapse did not animate smoothly: openX=%.1f midX=%.1f closedX=%.1f", openTitleX, midCloseBox.X, closedBox.X)
+	}
+
+	a.toggleSidebar()
+	tester.Advance(90 * time.Millisecond)
+	midOpenBox, _ := tester.Find("long")
+	tester.Advance(260 * time.Millisecond)
+	reopenBox, _ := tester.Find("long")
+
+	if !(midOpenBox.X > closedBox.X+10 && midOpenBox.X < reopenBox.X-10) {
+		t.Fatalf("sidebar reopen did not animate smoothly: closedX=%.1f midX=%.1f reopenX=%.1f", closedBox.X, midOpenBox.X, reopenBox.X)
+	}
+
+	// 2. Verify clicking an outline heading in the sidebar actually scrolls the editor!
+	if got := a.doc.ed.Scroll.Y(); got != 0 {
+		t.Fatalf("initial scroll Y = %.1f, want 0", got)
+	}
+	if err := tester.Click("Final Chapter"); err != nil {
+		t.Fatalf("click Final Chapter in sidebar: %v", err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	tester.Frame()
+	if got := a.doc.ed.Scroll.Y(); got < 400 {
+		t.Fatalf("clicking Final Chapter in outline sidebar failed to scroll editor: scrollY=%.1f", got)
+	}
+
+	// Click back to Chapter One and verify it smoothly returns to the top.
+	if err := tester.Click("Chapter One"); err != nil {
+		t.Fatalf("click Chapter One in sidebar: %v", err)
+	}
+	tester.Advance(400 * time.Millisecond)
+	tester.Frame()
+	if got := a.doc.ed.Scroll.Y(); got > 40 {
+		t.Fatalf("clicking Chapter One in outline sidebar failed to return near top: scrollY=%.1f", got)
+	}
+}
+
 func TestAppSettingsLiveReactiveUpdates(t *testing.T) {
 	a, _ := newTestAppWithProject(t, map[string]string{
 		"note.md": "# Settings Live Test\n",

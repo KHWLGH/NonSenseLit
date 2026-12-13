@@ -48,18 +48,20 @@ var (
 		Opacity:   true,
 	})
 	sidebarTransition = ui.Animate(&ui.Transition{
-		Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
-		ExitDuration: 140 * time.Millisecond,
-		Width:        true,
-		Opacity:      true,
-		Colors:       true,
+		Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut},
+		Width:     true,
+		Opacity:   true,
+		Colors:    true,
+	})
+	sidebarSlideTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut},
+		Pose:      true,
 	})
 	statusBarTransition = ui.Animate(&ui.Transition{
-		Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
-		ExitDuration: 110 * time.Millisecond,
-		Height:       true,
-		Opacity:      true,
-		Colors:       true,
+		Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
+		Height:    true,
+		Opacity:   true,
+		Colors:    true,
 	})
 	modalScrimTransition = ui.Animate(&ui.Transition{
 		Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
@@ -184,12 +186,9 @@ func (a *App) View() {
 			s.Size(s.Fill), s.MinWidth(0), s.MinHeight(0),
 		)
 		shell.Children(func() {
-			ui.Show(func() bool {
-				a.watchModel()
-				return a.sidebarOpen && !a.focusMode
-			}, func() {
-				a.sidebarView(c)
-			})
+			// Keep sidebar-wrap mounted so MyGo's Width + Opacity + Pose transitions
+			// smoothly push/pull the paper sheet on open and collapse.
+			a.sidebarView(c)
 
 			paperSheet := ui.Column().Key("editor-main-pane").Style(
 				s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
@@ -242,13 +241,9 @@ func (a *App) View() {
 					})
 				})
 
-				// Quiet folio footer (same paper tone, no harsh divider; auto-hidden in focus mode).
-				ui.Show(func() bool {
-					a.watchModel()
-					return !a.focusMode && (a.prefs == nil || !a.prefs.StatusBarHidden)
-				}, func() {
-					a.statusBarView()
-				})
+				// Quiet folio footer (same paper tone, no harsh divider; stays mounted
+				// so Height + Opacity animate smoothly when entering/exiting focus mode).
+				a.statusBarView()
 			})
 		})
 
@@ -353,22 +348,37 @@ func (a *App) topBarView(c *ui.Context) {
 			recedeTransition,
 		)
 		leftWrap.Children(func() {
-			ui.Dynamic(func() {
+			ui.Show(func() bool {
 				a.watchModel()
-				if a.sidebarOpen && !a.focusMode {
-					return
-				}
-				a.zineIconBtn("topbar-sidebar", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
-				if a.projectRoot != "" {
-					backBtn := a.zineIconBtn("topbar-back", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
-					if !a.canGoHistory(-1) {
-						backBtn.Style(s.Opacity(0.32))
-					}
-					fwdBtn := a.zineIconBtn("topbar-forward", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
-					if !a.canGoHistory(1) {
-						fwdBtn.Style(s.Opacity(0.32))
-					}
-				}
+				return !a.sidebarOpen || a.focusMode
+			}, func() {
+				grp := ui.Row().Key("topbar-left-group").Style(
+					s.Align(s.Center), s.Gap(2),
+					ui.Animate(&ui.Transition{
+						Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
+						ExitDuration: 120 * time.Millisecond,
+						Opacity:      true,
+						Pose:         true,
+					}),
+					s.Enter(s.Opacity(0), s.X(-6)),
+					s.Exit(s.Opacity(0), s.X(-6)),
+				)
+				grp.Children(func() {
+					ui.Dynamic(func() {
+						a.watchModel()
+						a.zineIconBtn("topbar-sidebar", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
+						if a.projectRoot != "" {
+							backBtn := a.zineIconBtn("topbar-back", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
+							if !a.canGoHistory(-1) {
+								backBtn.Style(s.Opacity(0.32))
+							}
+							fwdBtn := a.zineIconBtn("topbar-forward", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
+							if !a.canGoHistory(1) {
+								fwdBtn.Style(s.Opacity(0.32))
+							}
+						}
+					})
+				})
 			})
 		})
 
@@ -734,6 +744,10 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 }
 
 func (a *App) statusBarView() {
+	visible := func() bool {
+		a.watchModel()
+		return !a.focusMode && (a.prefs == nil || !a.prefs.StatusBarHidden)
+	}
 	leftOpacity := func() float32 {
 		a.watchModel()
 		if a.statusBarHovered.Get() || a.sourceMode {
@@ -744,16 +758,26 @@ func (a *App) statusBarView() {
 
 	bar := ui.Row().Key("status-bar").Style(
 		s.Width(s.Fill),
-		s.Height(statusBarHeight),
+		s.Height(func() float32 {
+			if !visible() {
+				return 0
+			}
+			return statusBarHeight
+		}),
+		s.Opacity(func() float32 {
+			if !visible() {
+				return 0
+			}
+			return 1
+		}),
+		s.NoShrink(true),
 		s.Background(func() s.Color { a.watchModel(); return a.palette().statusBarBg }),
 		s.Align(s.Center),
 		s.PaddingX(14),
 		s.Gap(8),
 		s.Overflow(s.Clip),
 		statusBarTransition,
-		s.Enter(s.Height(0), s.Opacity(0)),
-		s.Exit(s.Height(0), s.Opacity(0)),
-	)
+	).IgnoreInput(func() bool { return !visible() }).AccessHidden(func() bool { return !visible() })
 	bar.OnHover(a.statusBarHovered.Set)
 
 	bar.Children(func() {
@@ -766,7 +790,6 @@ func (a *App) statusBarView() {
 		left.Children(func() {
 			ui.Dynamic(func() {
 				a.watchModel()
-				a.statusChip("status-sidebar", iconSidebar, "", false, a.withKey("侧边栏", "sidebar"), a.toggleSidebar)
 				a.statusChip("status-source", iconCode, "", a.sourceMode, a.withKey("源码模式", "source"), a.toggleSourceMode)
 				if a.sourceMode {
 					a.statusChip("status-split", iconColumns2, i18n.T("分屏"), a.sourceSplit, i18n.T("分屏实时预览"), a.toggleSourceSplit)

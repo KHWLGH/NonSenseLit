@@ -482,10 +482,15 @@ func (e *Editor) shapeInline(b *document.Block, spans []ui.Span, font textlayout
 		if resStyle := style.Resolve(span.Style); resStyle.BaselineShift() != 0 {
 			shift := resStyle.BaselineShift()
 			bg := resStyle.Background()
+			if bg.A == 0 {
+				bg = resStyle.TextBackground()
+			}
 			rad := resStyle.Radius()
 			span.Style = style.Of(span.Style, style.BaselineShift(0))
 			if bg.A > 0 {
-				span.Style = style.Of(span.Style, style.Background(style.Color{}))
+				// Use style.Transparent (IsSet()==true, A==0); zero style.Color{} is a no-op
+				// in MyGo style.Of and would leave per-grapheme opaque pills clipping neighbors.
+				span.Style = style.Of(span.Style, style.Background(style.Transparent), style.TextBackground(style.Transparent))
 			}
 
 			whole := textlayout.ShapeRichText([]ui.Span{span}, font.Style(), 0)

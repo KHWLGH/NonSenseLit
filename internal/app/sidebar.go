@@ -17,23 +17,44 @@ type outlineActiveBarMatch struct{}
 // It uses a soft cover-tinted surface (no permanent 1px frame border or double
 // header rules), quiet editorial TOC typography, and a sliding vermilion indicator.
 func (a *App) sidebarView(c *ui.Context) {
+	visible := func() bool {
+		a.watchModel()
+		return a.sidebarOpen && !a.focusMode
+	}
 	wrap := ui.Row().Key("sidebar-wrap").Style(
 		s.Height(s.Fill),
-		s.Width(func() float32 { a.watchModel(); return prefs.NormalizeSidebarWidth(a.sidebarWidth) }),
+		s.Width(func() float32 {
+			if !visible() {
+				return 0
+			}
+			return prefs.NormalizeSidebarWidth(a.sidebarWidth)
+		}),
+		s.Opacity(func() float32 {
+			if !visible() {
+				return 0
+			}
+			return 1
+		}),
 		s.NoShrink(true),
 		s.Overflow(s.Clip),
 		s.Background(func() s.Color { a.watchModel(); return a.palette().sidebarBg }),
 		sidebarTransition,
 		s.When(func() bool { a.watchModel(); return a.sidebarResizing }, ui.Animate(nil)),
-		s.Enter(s.Width(0), s.Opacity(0)),
-		s.Exit(s.Width(0), s.Opacity(0)),
-	)
+	).IgnoreInput(func() bool { return !visible() }).AccessHidden(func() bool { return !visible() })
 	wrap.Children(func() {
 		aside := ui.Column().Key("sidebar").Style(
 			s.Width(func() float32 { a.watchModel(); return prefs.NormalizeSidebarWidth(a.sidebarWidth) }),
 			s.Height(s.Fill),
 			s.NoShrink(true),
 			s.MinWidth(0),
+			s.X(func() float32 {
+				if !visible() {
+					return -18
+				}
+				return 0
+			}),
+			sidebarSlideTransition,
+			s.When(func() bool { a.watchModel(); return a.sidebarResizing }, ui.Animate(nil)),
 		)
 		aside.Children(func() {
 			a.sidebarTopStrip(c)
@@ -44,10 +65,18 @@ func (a *App) sidebarView(c *ui.Context) {
 			scroll := ui.ScrollView().Key("outline-scroll").Style(
 				s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(2, 10, 16, 10),
 			)
+			// Memoize the active heading index so scrolling within the same section
+			// does not tear down & recreate outline rows on every scroll pixel.
+			activeOutline := ui.NewMemo(func() int {
+				a.watchModel()
+				_, idx := a.docOutlineItems(a.doc)
+				return idx
+			})
 			scroll.Children(func() {
 				ui.Dynamic(func() {
 					a.watchModel()
-					a.outlineListItemsView(a.palette())
+					activeIdx := activeOutline.Get()
+					a.outlineListItemsView(a.palette(), activeIdx)
 				})
 			})
 		})
@@ -90,13 +119,13 @@ func (a *App) sidebarTopStrip(c *ui.Context) {
 		grp.Children(func() {
 			ui.Dynamic(func() {
 				a.watchModel()
-				a.zineIconBtn("topbar-sidebar", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
+				a.zineIconBtn("sidebar-toggle-btn", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
 				if a.projectRoot != "" {
-					backBtn := a.zineIconBtn("topbar-back", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
+					backBtn := a.zineIconBtn("sidebar-back-btn", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
 					if !a.canGoHistory(-1) {
 						backBtn.Style(s.Opacity(0.30))
 					}
-					fwdBtn := a.zineIconBtn("topbar-forward", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
+					fwdBtn := a.zineIconBtn("sidebar-forward-btn", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
 					if !a.canGoHistory(1) {
 						fwdBtn.Style(s.Opacity(0.30))
 					}
@@ -107,7 +136,7 @@ func (a *App) sidebarTopStrip(c *ui.Context) {
 }
 
 func (a *App) outlineHeadingLabel(pal zinePalette) {
-	items, _ := a.docOutlineItems(a.doc)
+	items := a.docOutlineItemsOnly(a.doc)
 	row := ui.Row().Key("outline-header").Style(
 		s.Width(s.Fill),
 		s.Padding(12, 16, 6, 16),
@@ -196,12 +225,14 @@ func (a *App) sidebarResizeHandle() {
 	})
 }
 
-func (a *App) docOutlineItems(d *document) ([]editor.OutlineItem, int) {
+// docOutlineItemsOnly returns the outline heading list without reading the
+// reactive editor scroll offset, preventing ui.Dynamic containers from
+// rebuilding outline rows on every scroll pixel.
+func (a *App) docOutlineItemsOnly(d *document) []editor.OutlineItem {
 	if d == nil || d.ed == nil {
-		return nil, -1
+		return nil
 	}
 	items := d.ed.OutlineItems()
-	activeIdx := d.ed.ActiveOutlineIndex()
 	if d.ed.Doc != nil && len(d.ed.Doc.Blocks) > 0 {
 		first := d.ed.Doc.Blocks[0]
 		if first != nil && first.Kind == "title" {
@@ -212,12 +243,26 @@ func (a *App) docOutlineItems(d *document) ([]editor.OutlineItem, int) {
 						Level: 1,
 						Text:  txt,
 					}}, items...)
-					if activeIdx >= 0 {
-						activeIdx++
-					} else {
-						activeIdx = 0
-					}
 				}
+			}
+		}
+	}
+	return items
+}
+
+func (a *App) docOutlineItems(d *document) ([]editor.OutlineItem, int) {
+	if d == nil || d.ed == nil {
+		return nil, -1
+	}
+	items := a.docOutlineItemsOnly(d)
+	activeIdx := d.ed.ActiveOutlineIndex()
+	if d.ed.Doc != nil && len(d.ed.Doc.Blocks) > 0 {
+		first := d.ed.Doc.Blocks[0]
+		if first != nil && first.Kind == "title" && len(items) > 0 && items[0].ID == first.ID {
+			if activeIdx >= 0 {
+				activeIdx++
+			} else {
+				activeIdx = 0
 			}
 		}
 	}
@@ -227,8 +272,8 @@ func (a *App) docOutlineItems(d *document) ([]editor.OutlineItem, int) {
 	return items, activeIdx
 }
 
-func (a *App) outlineListItemsView(pal zinePalette) {
-	items, activeIdx := a.docOutlineItems(a.doc)
+func (a *App) outlineListItemsView(pal zinePalette, activeIdx int) {
+	items := a.docOutlineItemsOnly(a.doc)
 
 	if len(items) == 0 {
 		empty := ui.Column().Key("outline-empty").Style(
@@ -365,11 +410,16 @@ func (a *App) attachOutlineDrag(el ui.Element, blockID string) {
 			}
 			drag := a.outlineDrag
 			a.outlineDrag = nil
-			if drag.active && drag.beforeID != "" && drag.beforeID != drag.srcID && a.doc != nil && a.doc.ed != nil {
-				a.doc.ed.MoveSection(drag.srcID, drag.beforeID)
-				a.scheduleAutosave(a.doc)
+			// Only rebuild the outline list if a real drag-reorder took place.
+			// Calling a.modelChanged() on a plain click release destroys the clicked
+			// row node inside ui.Dynamic BEFORE MyGo dispatches row.OnClick!
+			if drag.active {
+				if e.Kind == ui.PointerRelease && drag.beforeID != "" && drag.beforeID != drag.srcID && a.doc != nil && a.doc.ed != nil {
+					a.doc.ed.MoveSection(drag.srcID, drag.beforeID)
+					a.scheduleAutosave(a.doc)
+				}
+				a.modelChanged()
 			}
-			a.modelChanged()
 		}
 	})
 }

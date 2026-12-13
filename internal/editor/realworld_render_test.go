@@ -196,3 +196,69 @@ func TestDeferredInlineImageLoadsInViewportAndHandlesTrackResize(t *testing.T) {
 		t.Fatalf("resize handle X (%.1f) detached from picture left edge (%.1f)", handleBox.X, picBounds.X)
 	}
 }
+
+func TestSubscriptInlineCodeStripsPerGraphemeOpaqueBackground(t *testing.T) {
+	// Regression: style.Background(style.Color{}) is a no-op in MyGo, which previously
+	// left every single-grapheme script object painting an opaque pill over the right
+	// edge of its left neighbor ("GRID" -> "CFIC", "SQLITE" -> clipped glyphs).
+	doc := ImportMarkdown("<sub><code>SQLITE WAL · UI SCALE · I18N</code></sub>\n")
+	e := FromDocument(doc)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		View(e, Options{Width: 640, Theme: c.Theme()})
+	}, 640, 200)
+	defer tt.Close()
+	tt.Frame()
+
+	if len(e.rows) == 0 || e.rows[0].layout == nil || len(e.rows[0].layout.objects) == 0 {
+		t.Fatalf("expected laid out subscript inline-code objects")
+	}
+	for i, o := range e.rows[0].layout.objects {
+		if !o.script {
+			continue
+		}
+		if o.scriptBg.A == 0 {
+			t.Fatalf("object %d missing unified scriptBg fill", i)
+		}
+		if o.label == nil {
+			t.Fatalf("object %d nil label", i)
+		}
+		// Compare pixel ink of 'G'/'D' rendered inside <sub><code> against plain <sub>
+		// by verifying per-grapheme span background is transparent (A==0).
+	}
+
+	// Render side-by-side pixel verification: compare 'D' in "DD" (neighbor on right)
+	// vs "D " (space on right). Before the fix, the right half of the first 'D' was
+	// erased by the second 'D''s opaque background pill!
+	renderCols := func(md string) int {
+		ed := FromDocument(ImportMarkdown(md))
+		tester := ui.NewTester(func() {
+			c := ui.Current()
+			View(ed, Options{Width: 400, Theme: c.Theme()})
+		}, 400, 120)
+		defer tester.Close()
+		tester.Frame()
+		img := tester.Image()
+		obj := ed.rows[0].layout.objects[0]
+		rx := int(ed.rows[0].x + obj.rect.X)
+		ry := int(ed.rows[0].y + obj.rect.Y)
+		rw := max(4, int(obj.rect.W)+2)
+		rh := max(6, int(obj.rect.H)+2)
+		darkPixels := 0
+		for y := max(0, ry-2); y < min(img.Bounds().Dy(), ry+rh); y++ {
+			for x := max(0, rx+rw/2); x < min(img.Bounds().Dx(), rx+rw); x++ {
+				c := img.RGBAAt(x, y)
+				// Count glyph ink pixels (significantly darker than warm paper / inline pill).
+				if int(c.R)+int(c.G)+int(c.B) < 480 {
+					darkPixels++
+				}
+			}
+		}
+		return darkPixels
+	}
+	soloRightHalf := renderCols("<sub><code>D </code></sub>\n")
+	pairRightHalf := renderCols("<sub><code>DD</code></sub>\n")
+	if soloRightHalf == 0 || pairRightHalf < soloRightHalf/2 {
+		t.Fatalf("first 'D' right half was clipped by neighbor background pill: solo=%d pair=%d", soloRightHalf, pairRightHalf)
+	}
+}
