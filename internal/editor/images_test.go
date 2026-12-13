@@ -384,3 +384,42 @@ func TestImageBlockHandleDragPlusAndMenu(t *testing.T) {
 		t.Fatalf("clicking image handle did not open block menu: open=%v id=%q want=%q", e.menuOpen, e.menuID, imgID)
 	}
 }
+
+func TestImageHoverHasNoOwnedWrites(t *testing.T) {
+	bmp := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 240, 180)))
+	e, tt := imageTester("Before\n\n![pic](photo.png)\n\nAfter", 900, ImageResource{Bitmap: bmp}, nil, nil)
+	defer tt.Close()
+
+	imgID := e.Doc.Blocks[1].ID
+	pic, ok := tt.Find("查看图片：photo.png")
+	if !ok {
+		t.Fatal("missing picture control")
+	}
+
+	// Hover onto the image: resize handles and zoom button appear without owned-scope signal writes.
+	tt.MoveTo(ui.Point{X: pic.X + pic.W/2, Y: pic.Y + pic.H/2})
+	tt.Frame()
+	if e.hoverID != imgID {
+		t.Fatalf("e.hoverID = %q, want %q", e.hoverID, imgID)
+	}
+	if _, ok := tt.Find("调整图片宽度"); !ok {
+		t.Fatal("resize handle did not appear on image hover")
+	}
+	if _, ok := tt.Find("放大查看"); !ok {
+		t.Fatal("zoom button did not appear on image hover")
+	}
+
+	// Move pointer off the image: controls hide cleanly without owned-scope signal writes.
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
+	tt.Frame()
+	if _, ok := tt.Find("调整图片宽度"); ok {
+		t.Fatal("resize handle stayed visible after leaving image")
+	}
+	if _, ok := tt.Find("放大查看"); ok {
+		t.Fatal("zoom button stayed visible after leaving image")
+	}
+
+	if writes := tt.OwnedWrites(); len(writes) != 0 {
+		t.Fatalf("image hover/unhover triggered owned-scope signal writes: %v", writes)
+	}
+}

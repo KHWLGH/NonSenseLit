@@ -381,6 +381,7 @@ type imageViewer struct {
 	zoomAtTime   time.Time
 	openedAt     time.Time
 	origin       ui.Rect
+	lastDst      ui.Rect
 	name         string
 	bitmap       *ui.Bitmap
 	bitmapDark   *ui.Bitmap
@@ -1204,12 +1205,18 @@ func (e *Editor) imageControls(options *Options, layoutUpdate *ui.Signal[uint64]
 				picture.Style(style.Left(lr.X), style.Top(lr.Y), style.Width(lr.W), style.Height(lr.H))
 			}
 		})
-		pictureHover := hoverSignal(picture)
-		ui.Effect(func() {
-			if pictureHover.Get() {
+		pictureHover := ui.NewSignal(false)
+		picture.OnHover(func(in bool) {
+			pictureHover.Set(in)
+			if in {
 				pictureHoverID.Set(id)
 				e.hoverID = row.leaf.Owner
 			} else if pictureHoverID.Peek() == id {
+				pictureHoverID.Set("")
+			}
+		})
+		ui.OnCleanup(func() {
+			if pictureHoverID.Peek() == id {
 				pictureHoverID.Set("")
 			}
 		})
@@ -1528,17 +1535,19 @@ func (e *Editor) imagePreview() {
 	v := &e.imageViewer
 	if !v.open || !v.hasVisual() {
 		v.bitmap = nil
+		v.bitmapDark = nil
 		v.frames = nil
 		v.delays = nil
 		v.width = 0
 		v.height = 0
 		v.svg = nil
 		v.svgDark = nil
+		v.lastDst = ui.Rect{}
 		return
 	}
 
-	w, h := c.Size().Get().Width, c.Size().Get().Height
-	w, h = max(200, w-48), max(160, h-48)
+	sz := c.Size().Get()
+	w, h := max(float32(240), sz.Width), max(float32(200), sz.Height)
 	open := ui.NewSignal(true)
 	ui.Watch(open.Get, func(on, _ bool) {
 		if !on {
@@ -1549,42 +1558,79 @@ func (e *Editor) imagePreview() {
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		updates := ui.NewSignal(uint64(0))
 		changed := func() { updates.Set(updates.Peek() + 1) }
+		dismiss := func() { open.Set(false) }
+		pal := resolveLightboxPalette(e.lightboxTheme(c), e.page)
+
 		panel.Key("image-preview")
-		backdrop.Style(style.Background(e.page.Scrim)).Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), style.Enter(style.Opacity(0))))
-		panel.Style(style.Width(w), style.Height(h)).Style(style.Padding(12)).Style(style.Gap(10)).Style(style.Radius(12)).Style(style.Background(style.Palette.Background)).Label(i18n.T("图片预览")).
-			Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 165 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), style.Enter(style.Opacity(0), style.Scale(0.97))))
-		ui.Row().Style(style.Height(32), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Text(v.name).Style(style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.FontSize(14), style.FontWeight(600))
-			ui.Button(func() string {
+		backdrop.Style(
+			style.Background(pal.scrim),
+			lightboxBackdropTransition,
+			style.Enter(style.Opacity(0)),
+			style.Exit(style.Opacity(0)),
+		)
+		panel.Style(
+			style.Width(w),
+			style.Height(h),
+			style.Background(style.Transparent),
+			style.Position(style.Relative),
+			style.Overflow(style.Clip),
+		).Label(i18n.T("图片预览"))
+
+		// Full-bleed floating image stage (strictly clipped to viewport).
+		e.imageCanvas(w, h, updates, pal, dismiss)
+
+		// Floating top-left caption card (filename + intrinsic dimensions).
+		meta := ""
+		if iw, ih := v.intrinsicSize(); iw > 0 && ih > 0 {
+			meta = fmt.Sprintf("%.0f × %.0f", iw, ih)
+		}
+		lightboxCaptionPill(v.name, meta, min(float32(360), w-110), pal)
+
+		// Floating top-right close button.
+		lightboxCloseButton(pal, dismiss)
+
+		// Floating bottom paper-vellum control toolbar.
+		lightboxDock(lightboxDockConfig{
+			pal:          pal,
+			zoomOutLabel: i18n.T("缩小图片"),
+			zoomInLabel:  i18n.T("放大图片"),
+			percentText: func() string {
+				updates.Get()
+				return fmt.Sprintf("%.0f%%", v.scaleFor(w, h)*100)
+			},
+			fitText: func() string {
 				updates.Get()
 				if v.actual {
 					return i18n.T("适应窗口")
 				}
 				return i18n.T("原始大小")
-			}).OnClick(func() {
+			},
+			fitActive: func() bool {
+				updates.Get()
+				return v.actual
+			},
+			onZoomOut: func() {
 				defer changed()
-				v.actual = !v.actual
-
+				v.zoomAt(v.scaleFor(w, h)/1.2, w/2, h/2, w, h)
+			},
+			onResetZoom: func() {
+				defer changed()
+				v.actual = false
 				v.scroll = scrollPosition{}
 				v.zoom, v.pan = 0, ui.Point{}
-			})
-			vw, vh := w-24, h-66
-			ui.Button("−").Label(i18n.T("缩小图片")).OnClick(func() {
+			},
+			onZoomIn: func() {
 				defer changed()
-				v.zoomAt(v.scaleFor(vw, vh)/1.15, vw/2, vh/2, vw, vh)
-			})
-			ui.Text(func() string { updates.Get(); return fmt.Sprintf("%.0f%%", v.scaleFor(vw, vh)*100) }).Style(style.FontSize(12), style.Width(42))
-			ui.Button("+").Label(i18n.T("放大图片")).OnClick(func() {
+				v.zoomAt(v.scaleFor(w, h)*1.2, w/2, h/2, w, h)
+			},
+			onToggleFit: func() {
 				defer changed()
-				v.zoomAt(v.scaleFor(vw, vh)*1.15, vw/2, vh/2, vw, vh)
-			})
-			ui.Button(i18n.T("关闭")).Tooltip(i18n.T("关闭 (Esc)")).OnClick(func() {
-				open.Set(false)
-			})
+				v.actual = !v.actual
+				v.scroll = scrollPosition{}
+				v.zoom, v.pan = 0, ui.Point{}
+			},
 		})
-		e.imageCanvas(w-24, h-66, updates)
 	})
-
 }
 
 func (e *Editor) openImageLightbox(name string, res ImageResource, origin ui.Rect, src string, o Options) {

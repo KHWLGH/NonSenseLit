@@ -53,7 +53,6 @@ const (
 	modalPalette
 	modalSearch
 	modalSettings
-	modalAbout
 	modalUnsaved
 	modalRename
 )
@@ -586,9 +585,7 @@ func (a *App) openDocumentFile(path string) error {
 }
 
 func (a *App) openAbout() {
-	a.recording = ""
-	a.modal = modalAbout
-	a.modelChanged()
+	a.openSettings(settingsTabAbout)
 }
 
 func (a *App) recentDocumentPaths() []string {

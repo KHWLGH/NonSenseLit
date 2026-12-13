@@ -128,6 +128,14 @@ $$
 		tLight.Advance(220 * time.Millisecond)
 		tLight.Frame()
 		savePNG(t, filepath.Join(outDir, "nonsenselit-settings-appearance.png"), tLight.Image())
+		aLight.prefs.Language = "zh-Hans"
+		aLight.applyLanguage()
+		aLight.openAbout()
+		tLight.Advance(220 * time.Millisecond)
+		tLight.Frame()
+		savePNG(t, filepath.Join(outDir, "nonsenselit-settings-about-zh.png"), tLight.Image())
+		aLight.prefs.Language = "en"
+		aLight.applyLanguage()
 		aLight.closeModal()
 		tLight.Advance(180 * time.Millisecond)
 		tLight.Frame()
@@ -155,6 +163,13 @@ $$
 	assertNonUniformImage(t, imgDark, "midnight-dark")
 	if outDir != "" {
 		savePNG(t, filepath.Join(outDir, "nonsenselit-midnight-dark.png"), imgDark)
+		aDark.openAbout()
+		tDark.Advance(220 * time.Millisecond)
+		tDark.Frame()
+		savePNG(t, filepath.Join(outDir, "nonsenselit-settings-about-dark-en.png"), tDark.Image())
+		aDark.closeModal()
+		tDark.Advance(180 * time.Millisecond)
+		tDark.Frame()
 	}
 	assertZeroProjectPollution(t, projDark)
 }

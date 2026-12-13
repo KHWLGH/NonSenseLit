@@ -319,13 +319,6 @@ func (a *App) sourceEditorPane(d *document, pal zinePalette, pg editor.Page) {
 	scroll.TrackScroll(d.sourceScroll.Track())
 
 	scroll.Children(func() {
-		txt := d.sourceText.Get()
-		lineCount := strings.Count(txt, "\n") + 1
-		gutterWidth := float32(44)
-		if lineCount >= 1000 {
-			gutterWidth = 56
-		}
-
 		maxW := float32(740)
 		if a.sourceSplit || (a.prefs != nil && a.prefs.FullWidth()) {
 			maxW = 0
@@ -335,38 +328,35 @@ func (a *App) sourceEditorPane(d *document, pal zinePalette, pg editor.Page) {
 			s.Align(s.Start), s.Width(s.Fill), s.Padding(20), s.Gap(12),
 		}
 		if maxW > 0 {
-			rowStyle = append(rowStyle, s.MaxWidth(maxW+gutterWidth+52), s.AlignSelf(s.Center))
+			rowStyle = append(rowStyle, s.MaxWidth(maxW+44+52), s.AlignSelf(s.Center))
 		}
 
 		wrap := ui.Column().Key("source-inner").Style(s.Width(s.Fill), s.Align(s.Center))
 		wrap.Children(func() {
 			row := ui.Row().Key("source-editor-row").Style(rowStyle...)
 			row.Children(func() {
-				gutter := ui.Column().Key("source-gutter").Style(
-					s.Width(gutterWidth), s.Align(s.End), s.PaddingRight(8),
-				)
-				gutter.Children(func() {
-					ui.Text(func() string {
+				gutter := ui.Box().Key("source-gutter").Style(
+					s.Width(func() float32 {
 						n := strings.Count(d.sourceText.Get(), "\n") + 1
-						var b strings.Builder
-						for i := 1; i <= n; i++ {
-							if i > 1 {
-								b.WriteByte('\n')
-							}
-							b.WriteString(strconv.Itoa(i))
+						switch {
+						case n >= 10000:
+							return 64
+						case n >= 1000:
+							return 56
+						default:
+							return 44
 						}
-						return b.String()
-					}).Style(
-						s.Font("monospace"),
-						s.FontSize(fontSize),
-						s.FixedLineHeight(lineH),
-						s.TextColor(pal.textSubtle),
-						s.TextAlign(s.End),
-					)
-				})
+					}),
+					s.Shrink(0),
+					s.AlignSelf(s.Stretch),
+					s.Overflow(s.Clip),
+				)
 
 				ta := ui.TextAreaBase(d.sourceText)
 				ta.Key("source-textarea")
+				// Expand to full soft-wrapped height so the outer ScrollView is the
+				// single scroller and TextAreaBase never paints an inner scrollbar.
+				ta.Lines(1, 1<<20)
 				ta.Style(
 					s.Grow(1),
 					s.MinWidth(0),
@@ -406,6 +396,42 @@ func (a *App) sourceEditorPane(d *document, pal zinePalette, pg editor.Page) {
 				})
 				a.textInputMenu(ta.Element)
 				d.sourceArea = ta
+
+				// Paint line numbers directly from TextAreaBase's live wrapped line
+				// geometry so soft-wrapped lines keep exact 1:1 gutter alignment.
+				lines := ta.TrackLines()
+				numStyle := s.Of(
+					s.Font("monospace"),
+					s.FontSize(fontSize),
+					s.FixedLineHeight(lineH),
+					s.FontFeatures("tnum"),
+				)
+				gutter.Draw(func(p *ui.Painter, r ui.Rect) {
+					l := lines.Get()
+					count := l.Count()
+					if count == 0 {
+						return
+					}
+					vis := p.Visible()
+					baseY := r.Y + l.Origin.Y - l.ScrollY
+					start := l.At(vis.Y - baseY - lineH)
+					maxY := vis.Y + vis.H
+					fg := a.palette().textSubtle
+					rightEdge := r.X + r.W - 8
+					for i := start; i < count; i++ {
+						y := baseY + l.Top(i)
+						if y > maxY {
+							break
+						}
+						lay := p.ShapeText(strconv.Itoa(i+1), numStyle, 0)
+						p.Text(lay, rightEdge-lay.Width, y, fg)
+					}
+				})
+				ui.Effect(func() {
+					lines.Get()
+					a.watchModel()
+					gutter.Repaint()
+				})
 			})
 		})
 	})

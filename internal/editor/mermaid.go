@@ -48,6 +48,7 @@ type mermaidViewer struct {
 	shownScale float32
 	shownPan   ui.Point
 	zoomAtTime time.Time
+	lastCard   ui.Rect
 	title      string
 	diag       mermaid.Diagram
 }
@@ -888,25 +889,32 @@ func (v *mermaidViewer) scaleFor(w, h float32) float32 {
 		return v.zoom
 	}
 	dw, dh := max(1, v.diag.W), max(1, v.diag.H)
+	availW := max(120, w-112)
+	availH := max(120, h-168)
 	if v.fitAll {
-		return min(float32(1), (w-32)/dw, (h-32)/dh)
+		return min(float32(1), availW/dw, availH/dh)
 	}
 	// Default to full readable width (up to 100%) so tall sequence diagrams
 	// start crisp and scroll vertically instead of shrinking to fit height.
-	return min(float32(1), (w-32)/dw)
+	return min(float32(1), availW/dw)
 }
 
 func (v *mermaidViewer) clampPan(w, h float32) {
 	scale := v.scaleFor(w, h)
-	mx := max(0, (v.diag.W*scale+32-w)/2)
-	my := max(0, (v.diag.H*scale+32-h)/2)
+	var mx, my float32
+	if v.diag.W*scale+48 > w {
+		mx = (v.diag.W*scale+48-w)/2 + 24
+	}
+	if v.diag.H*scale+48 > h {
+		my = (v.diag.H*scale+48-h)/2 + 68
+	}
 	v.pan.X = max(-mx, min(mx, v.pan.X))
 	v.pan.Y = max(-my, min(my, v.pan.Y))
 }
 
 func (v *mermaidViewer) zoomAt(scale, x, y, w, h float32) {
 	old := v.scaleFor(w, h)
-	next := max(float32(0.1), min(8, scale))
+	next := max(float32(0.1), min(lightboxMaxZoom, scale))
 	ratio := next / old
 	v.pan.X = (v.pan.X-(x-w/2))*ratio + (x - w/2)
 	v.pan.Y = (v.pan.Y-(y-h/2))*ratio + (y - h/2)
@@ -919,21 +927,21 @@ func (e *Editor) mermaidPreview() {
 	c := ui.Current()
 	v := &e.mermaidViewer
 	if !v.open || v.diag.W <= 0 || v.diag.H <= 0 {
+		v.lastCard = ui.Rect{}
 		return
 	}
 
-	w, h := c.Size().Get().Width, c.Size().Get().Height
-	w, h = max(220, w-48), max(180, h-48)
-	vw, vh := max(48, w-24), max(48, h-66)
+	sz := c.Size().Get()
+	w, h := max(float32(240), sz.Width), max(float32(200), sz.Height)
 	if v.needsAlign {
 		v.needsAlign = false
-		s := v.scaleFor(vw, vh)
-		if v.diag.H*s+32 > vh {
-			// Start at the top of tall diagrams so participants read first.
-			v.pan.Y = (v.diag.H*s + 32 - vh) / 2
+		sc := v.scaleFor(w, h)
+		if v.diag.H*sc+48 > h-120 {
+			// Start near the top of tall diagrams so participants read first.
+			v.pan.Y = (v.diag.H*sc+48-h)/2 + 44
 		}
-		v.clampPan(vw, vh)
-		v.shownScale, v.shownPan = s, v.pan
+		v.clampPan(w, h)
+		v.shownScale, v.shownPan = sc, v.pan
 	}
 
 	open := ui.NewSignal(true)
@@ -947,71 +955,118 @@ func (e *Editor) mermaidPreview() {
 		panel.Key("mermaid-preview")
 		updates := ui.NewSignal(uint64(0))
 		notify := func() { updates.Set(updates.Peek() + 1) }
-		backdrop.Style(style.Background(e.page.Scrim)).Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), style.Enter(style.Opacity(0))))
-		panel.Style(style.Width(w), style.Height(h)).Style(style.Padding(12)).Style(style.Gap(10)).Style(style.Radius(12)).Style(style.Background(style.Palette.Background)).Label(i18n.T("图表预览")).
-			Style(style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 165 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}), style.Enter(style.Opacity(0), style.Scale(0.97))))
-		ui.Row().Style(style.Height(32), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Text(v.title).Style(style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.FontSize(14), style.FontWeight(600))
-			ui.DynamicOn(updates.Get, func(uint64) {
-				fitLabel := i18n.T("适应窗口")
-				if v.fitAll && v.zoom == 0 {
-					fitLabel = i18n.T("原始大小")
-				}
-				ui.Button(fitLabel).Key("mermaid-fit").OnClick(func() {
-					if v.fitAll && v.zoom == 0 {
-						v.fitAll = false
-						v.zoom = 1
-						v.pan = ui.Point{}
-						if v.diag.H+32 > vh {
-							v.pan.Y = (v.diag.H + 32 - vh) / 2
-						}
-					} else {
-						v.fitAll = true
-						v.zoom = 0
-						v.pan = ui.Point{}
-					}
-					v.clampPan(vw, vh)
-					notify()
-				})
-			})
-			ui.Button("−").Label(i18n.T("缩小图表")).OnClick(func() {
-				v.zoomAt(v.scaleFor(vw, vh)/1.2, vw/2, vh/2, vw, vh)
-				notify()
-			})
-			ui.Text(func() string {
-				updates.Get()
-				return fmt.Sprintf("%.0f%%", v.scaleFor(vw, vh)*100)
-			}).Style(style.FontSize(12), style.Width(44), style.TextAlign(style.Center))
-			ui.Button("+").Label(i18n.T("放大图表")).OnClick(func() {
-				v.zoomAt(v.scaleFor(vw, vh)*1.2, vw/2, vh/2, vw, vh)
-				notify()
-			})
-			ui.Button(i18n.T("关闭")).Tooltip(i18n.T("关闭 (Esc)")).OnClick(func() {
-				open.Set(false)
-			})
-		})
-		e.mermaidPreviewCanvas(vw, vh, updates.Get, notify)
-	})
+		dismiss := func() { open.Set(false) }
+		pal := resolveLightboxPalette(e.lightboxTheme(c), e.page)
 
+		backdrop.Style(
+			style.Background(pal.scrim),
+			lightboxBackdropTransition,
+			style.Enter(style.Opacity(0)),
+			style.Exit(style.Opacity(0)),
+		)
+		panel.Style(
+			style.Width(w),
+			style.Height(h),
+			style.Background(style.Transparent),
+			style.Position(style.Relative),
+			style.Overflow(style.Clip),
+		).Label(i18n.T("图表预览"))
+
+		e.mermaidPreviewCanvas(w, h, updates.Get, notify, pal, dismiss)
+
+		lightboxCaptionPill(v.title, "", min(float32(360), w-110), pal)
+		lightboxCloseButton(pal, dismiss)
+		lightboxDock(lightboxDockConfig{
+			pal:          pal,
+			zoomOutLabel: i18n.T("缩小图表"),
+			zoomInLabel:  i18n.T("放大图表"),
+			percentText: func() string {
+				updates.Get()
+				return fmt.Sprintf("%.0f%%", v.scaleFor(w, h)*100)
+			},
+			fitText: func() string {
+				updates.Get()
+				if v.fitAll && v.zoom == 0 {
+					return i18n.T("原始大小")
+				}
+				return i18n.T("适应窗口")
+			},
+			fitActive: func() bool {
+				updates.Get()
+				return v.fitAll && v.zoom == 0
+			},
+			onZoomOut: func() {
+				v.zoomAt(v.scaleFor(w, h)/1.2, w/2, h/2, w, h)
+				notify()
+			},
+			onResetZoom: func() {
+				v.zoom, v.fitAll, v.pan = 0, true, ui.Point{}
+				v.clampPan(w, h)
+				notify()
+			},
+			onZoomIn: func() {
+				v.zoomAt(v.scaleFor(w, h)*1.2, w/2, h/2, w, h)
+				notify()
+			},
+			onToggleFit: func() {
+				if v.fitAll && v.zoom == 0 {
+					v.fitAll = false
+					v.zoom = 1
+					v.pan = ui.Point{}
+					if v.diag.H+48 > h-120 {
+						v.pan.Y = (v.diag.H+48-h)/2 + 44
+					}
+				} else {
+					v.fitAll = true
+					v.zoom = 0
+					v.pan = ui.Point{}
+				}
+				v.clampPan(w, h)
+				notify()
+			},
+		})
+	})
 }
 
-func (e *Editor) mermaidPreviewCanvas(w, h float32, watch func() uint64, notify func()) {
+func (e *Editor) mermaidPreviewCanvas(w, h float32, watch func() uint64, notify func(), pal lightboxPalette, onDismiss func()) {
 	c := ui.Current()
 	v := &e.mermaidViewer
-	canvas := ui.Box().Key("mermaid-preview-canvas").Style(style.Width(w), style.Height(h)).Style(style.Overflow(style.Clip), style.Cursor(style.CursorGrab)).Focusable().
-		Role(ui.RoleImage).Label(i18n.T("图表预览画布：滚轮缩放，拖动平移"))
-	canvas.Style(style.Pressed(style.Cursor(style.CursorGrabbing)))
+	canvas := ui.Box().Key("mermaid-preview-canvas").Style(
+		style.Width(w),
+		style.Height(h),
+		style.Overflow(style.Clip),
+		style.Cursor(style.CursorGrab),
+		style.Pressed(style.Cursor(style.CursorGrabbing)),
+	).Focusable().Role(ui.RoleImage).Label(i18n.T("图表预览画布：滚轮缩放，拖动平移"))
 	ui.Watch(watch, func(_, _ uint64) { canvas.Repaint() })
-	dragBy(canvas, func(dx, dy float32) {
-		v.pan.X += dx
-		v.pan.Y += dy
-		v.clampPan(w, h)
-		v.shownPan = v.pan
-		canvas.Repaint()
-	}, nil)
+	attachLightboxPointer(
+		canvas,
+		func() ui.Rect { return v.lastCard },
+		func(dx, dy float32) {
+			v.pan.X += dx
+			v.pan.Y += dy
+			v.clampPan(w, h)
+			v.shownPan = v.pan
+			canvas.Repaint()
+		},
+		func(x, y float32) {
+			if v.zoom > 0 || !v.fitAll {
+				v.zoom, v.fitAll, v.pan = 0, true, ui.Point{}
+				v.clampPan(w, h)
+			} else {
+				cur := v.scaleFor(w, h)
+				target := float32(1)
+				if cur >= 0.9 {
+					target = cur * 1.6
+				}
+				v.zoomAt(target, x, y, w, h)
+			}
+			notify()
+		},
+		onDismiss,
+	)
 
 	handleCanvasInput := canvasinput.Handler(func(ev canvasinput.Event) bool {
-
 		switch ev.Kind {
 		case canvasinput.Zoom:
 			v.zoomAt(v.scaleFor(w, h)*ev.Scale, ev.X, ev.Y, w, h)
@@ -1046,9 +1101,9 @@ func (e *Editor) mermaidPreviewCanvas(w, h float32, watch func() uint64, notify 
 				v.pan.Y -= 40
 			case ui.Key0:
 				v.zoom, v.fitAll, v.pan = 0, false, ui.Point{}
-				s := v.scaleFor(w, h)
-				if v.diag.H*s+32 > h {
-					v.pan.Y = (v.diag.H*s + 32 - h) / 2
+				sc := v.scaleFor(w, h)
+				if v.diag.H*sc+48 > h-120 {
+					v.pan.Y = (v.diag.H*sc+48-h)/2 + 44
 				}
 			default:
 				return false
@@ -1085,7 +1140,7 @@ func (e *Editor) mermaidPreviewCanvas(w, h float32, watch func() uint64, notify 
 				p.RepaintNext()
 			}
 		}
-		t := c.Theme()
+		t := e.lightboxTheme(c)
 
 		scale, pan := v.shownScale, v.shownPan
 		if scale <= 0 {
@@ -1094,12 +1149,33 @@ func (e *Editor) mermaidPreviewCanvas(w, h float32, watch func() uint64, notify 
 		pw, ph := v.diag.W*scale, v.diag.H*scale
 		ox := r.X + (w-pw)/2 + pan.X
 		oy := r.Y + (h-ph)/2 + pan.Y
-		if scale != 1 {
-			p.Transform(ui.Scaling(scale, scale).Around(ox, oy), func() {
+		pad := min(float32(28), max(float32(14), 22*min(scale, 1.4)))
+		card := ui.Rect{X: ox - pad, Y: oy - pad, W: pw + pad*2, H: ph + pad*2}
+		v.lastCard = ui.Rect{X: card.X - r.X, Y: card.Y - r.Y, W: card.W, H: card.H}
+
+		p.Clip(r, 0, func() {
+			if card.W <= w*2.5 && card.H <= h*2.5 {
+				p.Shadow(card, 10, 0, 18, 44, -8, pal.imageShadow)
+			}
+			visCard := ui.Rect{
+				X: max(card.X, r.X-14),
+				Y: max(card.Y, r.Y-14),
+				W: min(card.X+card.W, r.X+r.W+14) - max(card.X, r.X-14),
+				H: min(card.Y+card.H, r.Y+r.H+14) - max(card.Y, r.Y-14),
+			}
+			if visCard.W > 0 && visCard.H > 0 {
+				p.Fill(visCard, pal.plateBg, 10)
+			}
+			if scale != 1 {
+				p.Transform(ui.Scaling(scale, scale).Around(ox, oy), func() {
+					e.paintMermaidDiagram(p, v.diag, ox, oy, t)
+				})
+			} else {
 				e.paintMermaidDiagram(p, v.diag, ox, oy, t)
-			})
-		} else {
-			e.paintMermaidDiagram(p, v.diag, ox, oy, t)
-		}
+			}
+			if card.W <= w*2.5 && card.H <= h*2.5 {
+				p.Border(card, pal.imageBorder, 1, 10)
+			}
+		})
 	})
 }

@@ -155,8 +155,12 @@ func (a *App) View() {
 	a.uiCtx = c
 
 	// Keep window theme, style.json polling, and active editor options live.
-	ui.Effect(func() {
-		a.watchModel()
+	ui.Watch(func() uint64 {
+		if a.modelRev != nil {
+			return a.modelRev.Get()
+		}
+		return 0
+	}, func(_, _ uint64) {
 		th := a.currentUITheme()
 		c.SetTheme(th)
 		a.styleConfigTick()
@@ -987,8 +991,6 @@ func (a *App) modalOverlayView(kind modalKind) {
 			a.searchModalView()
 		case modalSettings:
 			a.settingsModalView()
-		case modalAbout:
-			a.aboutModalView()
 		case modalUnsaved:
 			a.unsavedModalView()
 		case modalRename:

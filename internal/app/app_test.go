@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,8 +294,8 @@ func TestAppThemesLineEndingFocusAndSettings(t *testing.T) {
 	a.toggleFocusMode()
 	tester.Frame()
 
-	// Settings modal renders all 4 tabs cleanly without panics.
-	for tab := 0; tab < 4; tab++ {
+	// Settings modal renders all 5 tabs (including About) cleanly without panics.
+	for tab := settingsTabGeneral; tab <= settingsTabAbout; tab++ {
 		a.openSettings(tab)
 		tester.Frame()
 	}
@@ -302,12 +303,17 @@ func TestAppThemesLineEndingFocusAndSettings(t *testing.T) {
 	tester.Frame()
 }
 
-func TestAppLightDarkToggleAndStandaloneAbout(t *testing.T) {
+func TestAppLightDarkToggleAndAboutSettingsTab(t *testing.T) {
 	a, _ := newTestAppWithProject(t, map[string]string{
 		"note.md": "# Note\n",
 	})
 	a.prefs.Language = "en"
 	a.applyLanguage()
+
+	var openedURLs []string
+	a.onOpenExternal = func(u string) {
+		openedURLs = append(openedURLs, u)
+	}
 
 	tester := ui.NewTester(a.View, 1280, 800)
 	defer tester.Close()
@@ -337,15 +343,46 @@ func TestAppLightDarkToggleAndStandaloneAbout(t *testing.T) {
 		t.Fatalf("expected mono restored from midnight, got %q", a.activeThemeID())
 	}
 
-	// Standalone About page opens independently of Settings and shows colophon metadata.
+	// openAbout opens Settings directly on the dedicated About tab with concise colophon
+	// and complete open-source acknowledgments.
 	a.openAbout()
+	tester.Advance(220 * time.Millisecond)
 	tester.Frame()
-	if a.modal != modalAbout {
-		t.Fatalf("modal = %v, want modalAbout", a.modal)
+	if a.modal != modalSettings || a.settingsTab != settingsTabAbout {
+		t.Fatalf("modal=%v settingsTab=%d, want modalSettings + settingsTabAbout", a.modal, a.settingsTab)
 	}
-	if !tester.HasText("NonSenseLit") || !tester.HasText("v"+Version) || !tester.HasText("Pure-Go") {
-		t.Fatalf("standalone About modal missing colophon text; texts=%v", tester.Texts())
+	for _, want := range []string{
+		"NonSenseLit", "v" + Version, "MIT", "Pure-Go",
+		"Open-Source Acknowledgments",
+		"ArcMD", "MyGo", "KaTeX", "Textus", "Opensource UI", "Lucide",
+		"PureGo", "go-text/typesetting", "Go & golang.org/x",
+	} {
+		if !tester.HasText(want) {
+			t.Fatalf("Settings About tab missing %q; texts=%v", want, tester.Texts())
+		}
 	}
+
+	// Clicking an open-source credit opens its project URL.
+	if err := tester.Click("ArcMD"); err != nil {
+		t.Fatalf("click ArcMD credit row: %v", err)
+	}
+	tester.Frame()
+	if len(openedURLs) != 1 || openedURLs[0] != "https://github.com/Ciao1019/ArcMD" {
+		t.Fatalf("openedURLs = %v, want ArcMD GitHub URL", openedURLs)
+	}
+
+	// Switching from General tab to About tab via sidebar nav works cleanly.
+	a.openSettings(settingsTabGeneral)
+	tester.Frame()
+	if err := tester.Click("About"); err != nil {
+		t.Fatalf("click About settings tab: %v", err)
+	}
+	tester.Advance(180 * time.Millisecond)
+	tester.Frame()
+	if a.settingsTab != settingsTabAbout {
+		t.Fatalf("after clicking About tab, settingsTab = %d, want %d", a.settingsTab, settingsTabAbout)
+	}
+
 	a.closeModal()
 	tester.Frame()
 }
@@ -557,5 +594,96 @@ func TestReplaceAllStringUnicodeCaseInsensitive(t *testing.T) {
 	want := "İstanbul $bar and $bar and Kelvin $bar $1"
 	if n != 3 || got != want {
 		t.Fatalf("replaceAllString = (%q, %d), want (%q, 3)", got, n, want)
+	}
+}
+
+func TestAppSourceModeNoInnerScrollbarAndAlignedGutter(t *testing.T) {
+	var sb strings.Builder
+	for i := 1; i <= 320; i++ {
+		fmt.Fprintf(&sb, "Line %d short text\n", i)
+	}
+	sb.WriteString(`### Star History
+
+<div align="center">
+  <a href="https://www.star-history.com/#KHWLGH/Raptim&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=KHWLGH/Raptim&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=KHWLGH/Raptim&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=KHWLGH/Raptim&type=Date" width="100%" />
+    </picture>
+  </a>
+</div>
+
+<br />
+
+<div align="center">
+
+[![Last commit](https://img.shields.io/github/last-commit/KHWLGH/Raptim?style=flat-square&labelColor=1E293B&color=0D9488)](https://github.com/KHWLGH/Raptim/commits/main)
+[![Repo size](https://img.shields.io/github/repo-size/KHWLGH/Raptim?style=flat-square&labelColor=1E293B&color=475569)](https://github.com/KHWLGH/Raptim)
+[![Top language](https://img.shields.io/github/languages/top/KHWLGH/Raptim?style=flat-square&labelColor=1E293B&color=CE422B)](https://github.com/KHWLGH/Raptim)
+
+</div>
+`)
+
+	a, _ := newTestAppWithProject(t, map[string]string{
+		"README.md": sb.String(),
+	})
+	a.sidebarOpen = false
+	a.toggleSourceMode()
+
+	tester := ui.NewTester(a.View, 1280, 800)
+	defer tester.Close()
+	tester.Frame()
+	tester.Frame()
+
+	if a.doc == nil || a.doc.sourceArea == nil {
+		t.Fatalf("expected sourceArea to be mounted in source mode")
+	}
+	r := a.doc.sourceArea.Bounds()
+	if r.W <= 0 || r.H <= 0 {
+		t.Fatalf("unexpected source-textarea bounds: %+v", r)
+	}
+	lines := a.doc.sourceArea.TrackLines().Get()
+	if lines.Count() < 340 {
+		t.Fatalf("TrackLines.Count() = %d, want >= 340", lines.Count())
+	}
+	// Verify long URL lines actually soft-wrapped (so this test exercises the bug condition).
+	wrappedLine := 325 // <source media="(prefers-color-scheme: dark)" ... />
+	rowH := lines.Top(1) - lines.Top(0)
+	wrappedH := lines.Top(wrappedLine+1) - lines.Top(wrappedLine)
+	if wrappedH < rowH*1.5 {
+		t.Fatalf("expected line %d to wrap onto >=2 visual rows; rowH=%.1f wrappedH=%.1f", wrappedLine+1, rowH, wrappedH)
+	}
+	// TextAreaBase must expand to the full soft-wrapped height so it never triggers its
+	// internal 6px vertical scrollbar (which requires total > h + 0.5).
+	if lines.Height() > r.H+0.5 {
+		t.Fatalf("source-textarea overflows internally: contentHeight=%.2f > boxHeight=%.2f (inner gray scrollbar would appear)", lines.Height(), r.H)
+	}
+	if lines.ScrollY != 0 {
+		t.Fatalf("source-textarea scrolled internally (ScrollY=%.2f); outer ScrollView should be the sole scroller", lines.ScrollY)
+	}
+
+	// Scroll outer ScrollView to the bottom section with wrapped URLs and check pixels
+	// along the right edge of source-textarea: no continuous vertical gray bar.
+	tester.Scroll(ui.Point{X: 640, Y: 400}, 0, 99999)
+	tester.Frame()
+	tester.Frame()
+
+	img := tester.Image()
+	if outDir := os.Getenv("NONSENSELIT_SNAPSHOT_DIR"); outDir != "" {
+		savePNG(t, filepath.Join(outDir, "nonsenselit-source-wrapped.png"), img)
+	}
+	bg := img.RGBAAt(40, 400) // clean paper background
+	barX := int(r.X + r.W - 5)
+	nonBg := 0
+	for y := 100; y < 700; y++ {
+		px := img.RGBAAt(barX, y)
+		if px != bg {
+			nonBg++
+		}
+	}
+	// A full-height 6px scrollbar stripe would cover nearly all 600 sampled pixels.
+	if nonBg > 120 {
+		t.Fatalf("detected unexpected vertical bar along right edge of source-textarea (x=%d): %d/600 non-paper pixels", barX, nonBg)
 	}
 }

@@ -110,6 +110,13 @@ func (e *Editor) imageHandles(id string, hovered *ui.Signal[string], layoutUpdat
 	}
 }
 
+func (v *imageViewer) fitScale(w, h float32) float32 {
+	iw, ih := v.intrinsicSize()
+	availW := max(120, w-80)
+	availH := max(120, h-132)
+	return min(float32(1), availW/max(1, iw), availH/max(1, ih))
+}
+
 func (v *imageViewer) scaleFor(w, h float32) float32 {
 	if v.zoom > 0 {
 		return v.zoom
@@ -117,29 +124,43 @@ func (v *imageViewer) scaleFor(w, h float32) float32 {
 	if v.actual {
 		return 1
 	}
-	iw, ih := v.intrinsicSize()
-	return min(float32(1), w/max(1, iw), h/max(1, ih))
+	return v.fitScale(w, h)
 }
+
 func (v *imageViewer) zoomAt(scale, x, y, w, h float32) {
 	old := v.scaleFor(w, h)
-	next := max(float32(.05), min(8, scale))
+	next := max(lightboxMinZoom, min(lightboxMaxZoom, scale))
 	ratio := next / old
 	v.pan.X = (v.pan.X-(x-w/2))*ratio + (x - w/2)
 	v.pan.Y = (v.pan.Y-(y-h/2))*ratio + (y - h/2)
 	v.zoom, v.actual = next, next == 1
 	v.clampPan(w, h)
 }
+
 func (v *imageViewer) clampPan(w, h float32) {
 	iw, ih := v.intrinsicSize()
 	scale := v.scaleFor(w, h)
-	x, y := max(0, (iw*scale-w)/2), max(0, (ih*scale-h)/2)
+	var x, y float32
+	if iw*scale > w {
+		x = (iw*scale-w)/2 + 24
+	}
+	if ih*scale > h {
+		y = (ih*scale-h)/2 + 68
+	}
 	v.pan.X = max(-x, min(x, v.pan.X))
 	v.pan.Y = max(-y, min(y, v.pan.Y))
 }
-func (e *Editor) imageCanvas(w, h float32, updates *ui.Signal[uint64]) {
+
+func (e *Editor) imageCanvas(w, h float32, updates *ui.Signal[uint64], pal lightboxPalette, onDismiss func()) {
 	c := ui.Current()
 	v := &e.imageViewer
-	canvas := ui.Box().Key("preview-canvas").Style(s.Width(w), s.Height(h)).Style(s.Overflow(s.Clip), s.Cursor(s.CursorGrab)).Focusable().Role(ui.RoleImage).Label(i18n.T("图片预览画布：滚轮缩放，拖动平移"))
+	canvas := ui.Box().Key("preview-canvas").Style(
+		s.Width(w),
+		s.Height(h),
+		s.Overflow(s.Clip),
+		s.Cursor(s.CursorGrab),
+		s.Pressed(s.Cursor(s.CursorGrabbing)),
+	).Focusable().Role(ui.RoleImage).Label(i18n.T("图片预览画布：滚轮缩放，拖动平移"))
 	winActive := c.WindowActive()
 	winHidden := c.WindowHidden()
 	ui.Effect(func() {
@@ -148,17 +169,32 @@ func (e *Editor) imageCanvas(w, h float32, updates *ui.Signal[uint64]) {
 		_ = winHidden.Get()
 		canvas.Repaint()
 	})
-	canvas.Style(s.Pressed(s.Cursor(s.CursorGrabbing)))
-	dragBy(canvas, func(dx, dy float32) {
-		v.pan.X += dx
-		v.pan.Y += dy
-		v.clampPan(w, h)
-		v.shownPan = v.pan
-		canvas.Repaint()
-	}, nil)
+	attachLightboxPointer(
+		canvas,
+		func() ui.Rect { return v.lastDst },
+		func(dx, dy float32) {
+			v.pan.X += dx
+			v.pan.Y += dy
+			v.clampPan(w, h)
+			v.shownPan = v.pan
+			canvas.Repaint()
+		},
+		func(x, y float32) {
+			fit := v.fitScale(w, h)
+			cur := v.scaleFor(w, h)
+			if v.zoom > 0 || v.actual {
+				v.zoom, v.actual, v.pan = 0, false, ui.Point{}
+			} else if fit < 0.85 {
+				v.zoomAt(1, x, y, w, h)
+			} else {
+				v.zoomAt(cur*2, x, y, w, h)
+			}
+			updates.Set(updates.Peek() + 1)
+		},
+		onDismiss,
+	)
 
 	handleCanvasInput := canvasinput.Handler(func(ev canvasinput.Event) bool {
-
 		defer func() { updates.Set(updates.Peek() + 1) }()
 		if ev.Kind == canvasinput.Zoom {
 			v.zoomAt(v.scaleFor(w, h)*ev.Scale, ev.X, ev.Y, w, h)
@@ -173,9 +209,9 @@ func (e *Editor) imageCanvas(w, h float32, updates *ui.Signal[uint64]) {
 		if ev.Kind == canvasinput.KeyDown {
 			switch ev.Key {
 			case ui.KeyEqual:
-				v.zoomAt(v.scaleFor(w, h)*1.15, w/2, h/2, w, h)
+				v.zoomAt(v.scaleFor(w, h)*1.2, w/2, h/2, w, h)
 			case ui.KeyMinus:
-				v.zoomAt(v.scaleFor(w, h)/1.15, w/2, h/2, w, h)
+				v.zoomAt(v.scaleFor(w, h)/1.2, w/2, h/2, w, h)
 			case ui.KeyLeft:
 				v.pan.X += 32
 			case ui.KeyRight:
@@ -249,14 +285,50 @@ func (e *Editor) imageCanvas(w, h float32, updates *ui.Signal[uint64]) {
 				}
 			}
 		}
-		if bitmap := v.bitmapFor(c.Theme().Dark); bitmap != nil {
-			if awake && !reduceMotion {
-				res := ImageResource{Bitmap: bitmap, Frames: v.frames, Delays: v.delays, LoopCount: v.loopCount, LoadedAt: v.openedAt}
-				bitmap = res.playbackBitmap(p, bitmap)
+		v.lastDst = ui.Rect{X: dst.X - r.X, Y: dst.Y - r.Y, W: dst.W, H: dst.H}
+
+		p.Clip(r, 0, func() {
+			dark := e.lightboxTheme(c).Dark
+			if bitmap := v.bitmapFor(dark); bitmap != nil {
+				if dst.W <= w*2.5 && dst.H <= h*2.5 {
+					p.Shadow(dst, 6, 0, 18, 42, -8, pal.imageShadow)
+				}
+				if awake && !reduceMotion {
+					res := ImageResource{Bitmap: bitmap, Frames: v.frames, Delays: v.delays, LoopCount: v.loopCount, LoadedAt: v.openedAt}
+					bitmap = res.playbackBitmap(p, bitmap)
+				}
+				paintLightboxBitmap(p, bitmap, dst, r)
+				if dst.W <= w*2.5 && dst.H <= h*2.5 {
+					p.Border(dst, pal.imageBorder, 1, 4)
+				}
+			} else if svg := v.svgFor(dark); svg != nil {
+				// Float SVGs on a theme-matched paper plate so transparent diagrams
+				// stay crisp and grounded against the translucent vellum backdrop.
+				platePad := min(float32(12), max(float32(6), 10*min(scale, 1.25)))
+				plate := ui.Rect{
+					X: dst.X - platePad,
+					Y: dst.Y - platePad,
+					W: dst.W + platePad*2,
+					H: dst.H + platePad*2,
+				}
+				v.lastDst = ui.Rect{X: plate.X - r.X, Y: plate.Y - r.Y, W: plate.W, H: plate.H}
+				if plate.W <= w*2.5 && plate.H <= h*2.5 {
+					p.Shadow(plate, 8, 0, 18, 42, -8, pal.imageShadow)
+				}
+				visPlate := ui.Rect{
+					X: max(plate.X, r.X-12),
+					Y: max(plate.Y, r.Y-12),
+					W: min(plate.X+plate.W, r.X+r.W+12) - max(plate.X, r.X-12),
+					H: min(plate.Y+plate.H, r.Y+r.H+12) - max(plate.Y, r.Y-12),
+				}
+				if visPlate.W > 0 && visPlate.H > 0 {
+					p.Fill(visPlate, pal.plateBg, 8)
+				}
+				paintLightboxSVG(p, svg, dst)
+				if plate.W <= w*2.5 && plate.H <= h*2.5 {
+					p.Border(plate, pal.imageBorder, 1, 8)
+				}
 			}
-			p.Image(bitmap, dst, ui.Contain)
-		} else if svg := v.svgFor(c.Theme().Dark); svg != nil {
-			p.Image(svg, snapSVGRect(dst), ui.Contain)
-		}
+		})
 	})
 }

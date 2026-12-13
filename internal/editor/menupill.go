@@ -63,7 +63,7 @@ type GlassMenuPanel struct {
 	pointer     *ui.Signal[bool]
 	point       *ui.Signal[ui.Point]
 	outside     *ui.Signal[bool]
-	openSub     *ui.Signal[ui.Element]
+	openSub     ui.Element
 	parentHover s.Color
 }
 
@@ -76,7 +76,6 @@ func NewGlassMenuPanel(panel ui.Element, panelRadius float32) *GlassMenuPanel {
 		pointer:     ui.NewSignal(false),
 		point:       ui.NewSignal(ui.Point{}),
 		outside:     ui.NewSignal(false),
-		openSub:     ui.NewSignal(ui.Element{}),
 		parentHover: uimenu.Highlight(ui.Current().Theme().Dark).ParentFill,
 	}
 	panel.OnPointerMove(func(x, y float32) {
@@ -123,11 +122,11 @@ func (p *GlassMenuPanel) OpenSubmenu(trigger ui.Element) func() {
 	if p == nil {
 		return func() {}
 	}
-	p.openSub.Set(trigger)
+	p.openSub = trigger
 	p.panel.Repaint()
 	return func() {
-		if p.openSub.Peek() == trigger {
-			p.openSub.Set(ui.Element{})
+		if p.openSub == trigger {
+			p.openSub = ui.Element{}
 			p.panel.Repaint()
 		}
 	}
@@ -191,7 +190,7 @@ func (p *GlassMenuPanel) Paint(pt *ui.Painter, panelRect ui.Rect, fallbackColor 
 			}
 		}
 		if !p.frame.hasHi {
-			if sub := p.openSub.Peek(); sub != (ui.Element{}) {
+			if sub := p.openSub; sub != (ui.Element{}) {
 				for i, row := range p.rows {
 					if row.el == sub {
 						p.TrackHighlight(row.el, i, s.Color{}, row.radius)

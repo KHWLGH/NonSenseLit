@@ -30,9 +30,101 @@ var (
 	})
 )
 
+const (
+	settingsTabGeneral    = 0
+	settingsTabAppearance = 1
+	settingsTabImages     = 2
+	settingsTabShortcuts  = 3
+	settingsTabAbout      = 4
+)
+
+type openSourceCredit struct {
+	key     string
+	name    string
+	license string
+	descZH  string
+	descEN  string
+	url     string
+}
+
+var openSourceCredits = []openSourceCredit{
+	{
+		key:     "arcmd",
+		name:    "ArcMD",
+		license: "MIT",
+		descZH:  "上游项目基础与编辑器架构 · ArcMD contributors",
+		descEN:  "Upstream foundation & editor architecture · ArcMD contributors",
+		url:     "https://github.com/Ciao1019/ArcMD",
+	},
+	{
+		key:     "mygo",
+		name:    "MyGo",
+		license: "MIT",
+		descZH:  "纯 Go 原生窗口、GPU 界面与文本运行时 · MyGo contributors",
+		descEN:  "Pure-Go native window, GPU UI & text runtime · MyGo contributors",
+		url:     "https://github.com/egoist/mygo",
+	},
+	{
+		key:     "katex",
+		name:    "KaTeX",
+		license: "SIL OFL 1.1 · MIT",
+		descZH:  "内置数学公式字体（Main / Math / AMS / Size1）· Khan Academy & Design Science",
+		descEN:  "Embedded math fonts (Main / Math / AMS / Size1) · Khan Academy & Design Science",
+		url:     "https://github.com/KaTeX/KaTeX",
+	},
+	{
+		key:     "textus",
+		name:    "Textus",
+		license: "MIT",
+		descZH:  "图片卡片、公式呈现与编辑交互参考 · CatVinci Studio",
+		descEN:  "Image figures, math & editing interaction reference · CatVinci Studio",
+		url:     "https://github.com/CatVinci-Studio/Textus",
+	},
+	{
+		key:     "opensourceui",
+		name:    "Opensource UI",
+		license: "MIT",
+		descZH:  "手绘文字批注路径与动效参考（AnnotatedText）· Bidyut Kundu",
+		descEN:  "Hand-drawn annotations port (AnnotatedText) · Bidyut Kundu",
+		url:     "https://github.com/bidyut10/opensourceui",
+	},
+	{
+		key:     "lucide",
+		name:    "Lucide",
+		license: "ISC · MIT",
+		descZH:  "界面矢量图标（部分源自 Cole Bemis / Feather）· Lucide Contributors",
+		descEN:  "Interface SVG icons (portions from Cole Bemis / Feather) · Lucide Contributors",
+		url:     "https://lucide.dev",
+	},
+	{
+		key:     "purego",
+		name:    "PureGo",
+		license: "Apache-2.0",
+		descZH:  "无 cgo 原生系统库与 Objective-C 绑定 · ebitengine",
+		descEN:  "CGO-free native OS & Objective-C bindings · ebitengine",
+		url:     "https://github.com/ebitengine/purego",
+	},
+	{
+		key:     "typesetting",
+		name:    "go-text/typesetting",
+		license: "Unlicense · BSD-3",
+		descZH:  "跨平台字形塑形与字体解析引擎 · go-text contributors",
+		descEN:  "Cross-platform text shaping & font engine · go-text contributors",
+		url:     "https://github.com/go-text/typesetting",
+	},
+	{
+		key:     "golang",
+		name:    "Go & golang.org/x",
+		license: "BSD-3-Clause",
+		descZH:  "Go 标准库及 x/image、x/net、x/sys、x/text · The Go Authors",
+		descEN:  "Go standard library & x/image, x/net, x/sys, x/text · The Go Authors",
+		url:     "https://go.dev",
+	},
+}
+
 func (a *App) openSettings(tab int) {
-	if tab < 0 || tab > 3 {
-		tab = 0
+	if tab < settingsTabGeneral || tab > settingsTabAbout {
+		tab = settingsTabGeneral
 	}
 	a.settingsTab = tab
 	a.recording = ""
@@ -102,10 +194,11 @@ func (a *App) settingsModalView() {
 					label string
 					icon  *ui.SVG
 				}{
-					{0, tr("通用", "General"), iconSettings},
-					{1, tr("外观与主题", "Appearance"), iconPalette},
-					{2, tr("图片管理", "Images"), iconImage},
-					{3, tr("快捷键", "Shortcuts"), iconKeyboard},
+					{settingsTabGeneral, tr("通用", "General"), iconSettings},
+					{settingsTabAppearance, tr("外观与主题", "Appearance"), iconPalette},
+					{settingsTabImages, tr("图片管理", "Images"), iconImage},
+					{settingsTabShortcuts, tr("快捷键", "Shortcuts"), iconKeyboard},
+					{settingsTabAbout, i18n.T("关于"), iconInfo},
 				}
 				for _, t := range tabs {
 					tab := t
@@ -149,24 +242,6 @@ func (a *App) settingsModalView() {
 						ui.Text(tab.label).Style(s.FontSize(12.5), s.FontWeight(weight), s.TextColor(fg))
 					})
 				}
-
-				ui.Spacer()
-				// Subtle clickable colophon entry to open the standalone About page.
-				aboutBtn := ui.Row().Key("settings-open-about").Style(
-					s.Width(s.Fill), s.Height(28), s.PaddingX(10),
-					s.Radius(6), s.Align(s.Center), s.Gap(6),
-					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(pal.surfaceHover)),
-					s.Pressed(s.Scale(0.98)),
-					controlTransition,
-				)
-				aboutBtn.OnClick(a.openAbout)
-				aboutBtn.Children(func() {
-					iconView(iconInfo, 12.5, pal.textSubtle)
-					ui.Text("NonSenseLit v"+Version).Style(
-						s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textSubtle),
-					)
-				})
 			})
 		})
 
@@ -183,8 +258,18 @@ func (a *App) settingsModalView() {
 				ui.Dynamic(func() {
 					a.watchModel()
 					pal := a.palette()
-					titles := []string{tr("通用", "General"), tr("外观与主题", "Appearance"), tr("图片管理", "Images"), tr("快捷键", "Shortcuts")}
-					ui.Text(titles[a.settingsTab]).Style(
+					titles := []string{
+						tr("通用", "General"),
+						tr("外观与主题", "Appearance"),
+						tr("图片管理", "Images"),
+						tr("快捷键", "Shortcuts"),
+						i18n.T("关于"),
+					}
+					idx := a.settingsTab
+					if idx < 0 || idx >= len(titles) {
+						idx = 0
+					}
+					ui.Text(titles[idx]).Style(
 						s.FontSize(14.5), s.FontWeight(650), s.LetterSpacing(0.2), s.TextColor(pal.text),
 					)
 					ui.Spacer()
@@ -210,14 +295,16 @@ func (a *App) settingsModalView() {
 							a.watchModel()
 							curPal := a.palette()
 							switch tab {
-							case 0:
+							case settingsTabGeneral:
 								a.settingsGeneralTab(curPal)
-							case 1:
+							case settingsTabAppearance:
 								a.settingsAppearanceTab(curPal)
-							case 2:
+							case settingsTabImages:
 								a.settingsImagesTab(curPal)
-							case 3:
+							case settingsTabShortcuts:
 								a.settingsShortcutsTab(curPal)
+							case settingsTabAbout:
+								a.settingsAboutTab(curPal)
 							}
 						})
 					})
@@ -227,97 +314,107 @@ func (a *App) settingsModalView() {
 	})
 }
 
-// aboutModalView renders the standalone editorial About colophon page.
-func (a *App) aboutModalView() {
-	card := ui.Column().Key("about-modal").Style(
-		s.Width(430), s.Radius(12),
-		s.Background(func() s.Color { a.watchModel(); return a.palette().modalBg }),
-		s.BorderWidth(1), s.BorderColor(func() s.Color { a.watchModel(); return a.palette().hairline }),
-		s.Shadow(func() s.BoxShadow {
-			a.watchModel()
-			return s.BoxShadow{Y: 20, Blur: 48, Color: a.palette().shadow}
-		}),
-		s.Padding(26, 28, 24, 28), s.Gap(14),
-		modalCardTransition,
-		s.Enter(s.Opacity(0), s.Scale(0.97), s.Y(8)),
-		s.Exit(s.Opacity(0), s.Scale(0.98), s.Y(4)),
+// settingsAboutTab renders the concise editorial colophon and complete open-source acknowledgments.
+func (a *App) settingsAboutTab(pal zinePalette) {
+	// Concise colophon header.
+	hero := ui.Row().Key("about-colophon").Style(
+		s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.PaddingBottom(4),
 	)
-	card.OnClick(func() {})
-	card.Children(func() {
-		ui.Dynamic(func() {
-			a.watchModel()
-			pal := a.palette()
-
-			// Top bar with subtle vermilion hanko emblem and close button.
-			top := ui.Row().Style(s.Width(s.Fill), s.Align(s.Start))
-			top.Children(func() {
-				emblem := ui.Column().Style(
-					s.Size(42), s.Radius(10), s.Background(pal.accent),
-					s.Align(s.Center), s.Justify(s.Center),
-					s.Shadow(s.BoxShadow{Y: 4, Blur: 12, Color: pal.accent.Alpha(0.28)}),
-				)
-				emblem.Children(func() {
-					ui.Text("文").Style(s.FontSize(20), s.FontWeight(650), s.TextColor(pal.accentText))
-				})
-				ui.Spacer()
-				a.zineIconBtn("about-close", iconX, "", false, i18n.T("关闭"), a.closeModal)
-			})
-
-			// Title & version colophon.
-			titleGrp := ui.Column().Style(s.Gap(4), s.PaddingTop(2))
-			titleGrp.Children(func() {
-				titleRow := ui.Row().Style(s.Align(s.Center), s.Gap(8))
-				titleRow.Children(func() {
-					ui.Text("NonSenseLit").Style(
-						s.FontSize(19), s.FontWeight(650), s.LetterSpacing(0.3), s.TextColor(pal.text),
-					)
-					ui.Box().Style(
-						s.Padding(2, 7), s.Radius(4), s.Background(pal.surface),
-					).Children(func() {
-						ui.Text("v"+Version).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted))
-					})
-				})
-				ui.Text(tr("纯 Go 原生纸墨 Markdown 编辑器", "Pure-Go editorial Markdown editor")).Style(
-					s.FontSize(13), s.TextColor(pal.textMuted), s.LineHeight(1.5),
-				)
-			})
-
-			// Editorial inspiration quote.
-			quote := ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.PaddingY(4))
-			quote.Children(func() {
-				ui.Box().Style(s.Width(2), s.Height(s.Fill), s.Radius(1), s.Background(pal.accent.Alpha(0.55)))
-				ui.Text(tr("灵感源自 Eve《ナンセンス文学》，克制纸墨排印、零目录污染、专注文字本身。", "Inspired by Eve's Nonsense Bungaku — calm paper-ink typography, zero folder pollution, pure writing.")).Style(
-					s.FontSize(12), s.TextColor(pal.textMuted), s.LineHeight(1.55), s.Grow(1),
-				)
-			})
-
-			// Quiet metadata specs.
-			meta := ui.Column().Style(
-				s.Width(s.Fill), s.Padding(12, 14), s.Radius(8),
-				s.Background(pal.surface), s.Gap(6),
-			)
-			meta.Children(func() {
-				specRow := func(k, v string) {
-					r := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center))
-					r.Children(func() {
-						ui.Text(k).Style(s.FontSize(11.5), s.TextColor(pal.textSubtle), s.Grow(1))
-						ui.Text(v).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(pal.text))
-					})
-				}
-				specRow(tr("引擎", "Engine"), "Go · MyGo Native UI (CGO_ENABLED=0)")
-				specRow(tr("协议", "License"), "MIT License")
-				specRow(tr("致谢", "Credits"), "ArcMD · KaTeX (OFL) · Lucide · Textus")
-			})
-
-			// Footer actions.
-			foot := ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.PaddingTop(2))
-			foot.Children(func() {
-				a.zineSmallBtn("about-open-settings", tr("打开设置", "Settings"), false, func() {
-					a.openSettings(0)
-				})
-				a.zineSmallBtn("about-ok", tr("关闭", "Close"), true, a.closeModal)
-			})
+	hero.Children(func() {
+		emblem := ui.Column().Style(
+			s.Size(42), s.Shrink(0), s.Radius(10), s.Background(pal.accent),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: pal.accent.Alpha(0.24)}),
+		)
+		emblem.Children(func() {
+			ui.Text("文").Style(s.FontSize(20), s.FontWeight(650), s.TextColor(pal.accentText))
 		})
+
+		info := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3))
+		info.Children(func() {
+			titleRow := ui.Row().Style(s.Align(s.Center), s.Gap(7))
+			titleRow.Children(func() {
+				ui.Text("NonSenseLit").Style(
+					s.FontSize(17), s.FontWeight(650), s.LetterSpacing(0.2), s.TextColor(pal.text),
+				)
+				ui.Box().Style(
+					s.Padding(2, 7), s.Radius(4), s.Background(pal.surface),
+				).Children(func() {
+					ui.Text("v"+Version).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textMuted))
+				})
+				ui.Box().Style(
+					s.Padding(2, 7), s.Radius(4), s.Background(pal.surface),
+				).Children(func() {
+					ui.Text("MIT").Style(s.FontSize(11), s.TextColor(pal.textMuted))
+				})
+			})
+			ui.Text(tr("纯 Go 原生 Markdown 编辑器", "Pure-Go native Markdown editor")).Style(
+				s.FontSize(12.5), s.TextColor(pal.textMuted),
+			)
+			ui.Text("Copyright © 2026 NonSenseLit & ArcMD contributors").Style(
+				s.FontSize(11), s.TextColor(pal.textSubtle),
+			)
+		})
+	})
+
+	// Open-source acknowledgments.
+	creditsSec := ui.Column().Key("about-credits").Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(2))
+	creditsSec.Children(func() {
+		ui.Text(tr("开源致谢", "Open-Source Acknowledgments")).Style(
+			s.FontSize(12), s.FontWeight(600), s.LetterSpacing(0.3), s.TextColor(pal.textMuted),
+		)
+
+		badgeBg := pal.modalBg
+		if pal.dark {
+			badgeBg = pal.kbdBg
+		}
+		list := ui.Column().Style(
+			s.Width(s.Fill), s.Radius(8), s.Background(pal.surface), s.Padding(4), s.Gap(1),
+		)
+		list.Children(func() {
+			for _, item := range openSourceCredits {
+				credit := item
+				row := ui.Row().Key("about-credit-"+credit.key).Style(
+					s.Width(s.Fill), s.MinWidth(0), s.Padding(7, 10), s.Radius(6),
+					s.Align(s.Center), s.Gap(10),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(pal.surfaceHover)),
+					s.Pressed(s.Scale(0.99)),
+					controlTransition,
+				)
+				row.OnClick(func() {
+					a.openExternalURL(credit.url)
+				})
+				row.Children(func() {
+					left := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2))
+					left.Children(func() {
+						ui.Text(credit.name).Style(
+							s.FontSize(12.5), s.FontWeight(600), s.TextColor(pal.text),
+						)
+						ui.Text(tr(credit.descZH, credit.descEN)).Style(
+							s.FontSize(11), s.TextColor(pal.textMuted), s.LineHeight(1.35),
+						)
+					})
+
+					right := ui.Row().Style(s.Shrink(0), s.Align(s.Center), s.Gap(6))
+					right.Children(func() {
+						ui.Box().Style(
+							s.Padding(2, 6), s.Radius(4), s.Background(badgeBg),
+						).Children(func() {
+							ui.Text(credit.license).Style(s.FontSize(10.5), s.TextColor(pal.textMuted))
+						})
+						iconView(iconExternalLink, 11.5, pal.textSubtle)
+					})
+				})
+			}
+		})
+
+		ui.Text(tr(
+			"完整许可证随应用附于 LICENSE 与 third_party/ 目录（含 KaTeX 字体 SIL OFL 1.1 保留字体名声明）。",
+			"Full license notices are bundled in LICENSE and third_party/ (including SIL OFL 1.1 Reserved Font Names for KaTeX fonts).",
+		)).Style(
+			s.FontSize(11), s.TextColor(pal.textSubtle), s.LineHeight(1.45), s.PaddingTop(2),
+		)
 	})
 }
 

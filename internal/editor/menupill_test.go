@@ -286,6 +286,9 @@ func TestGlassPopoverMenuSlidingPillSubmenuDimAndReduceMotion(t *testing.T) {
 	if got := countAccentPixels(tt.Image(), rDel, s.RGB(220, 38, 38)); got < 40 {
 		t.Fatalf("settled 删除项 danger red pixels = %d; want >= 40", got)
 	}
+	if writes := tt.OwnedWrites(); len(writes) != 0 {
+		t.Fatalf("menu/submenu hover triggered owned-scope signal writes: %v", writes)
+	}
 
 	// ReduceMotion: moving to 第二项 snaps immediately without advancing time.
 	rm := makeTester(true)
