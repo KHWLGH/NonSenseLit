@@ -529,8 +529,8 @@ var (
 // fontFamilies are the family lists of Fonts: the first a system has sets
 // the text, Latin before CJK so each script gets a face of its kind.
 var fontFamilies = map[string]string{
-	"serif": "Georgia, Songti SC, STSong, Noto Serif CJK SC, Source Han Serif SC, SimSun, serif",
-	"kai":   "Kaiti SC, STKaiti, KaiTi, Noto Serif CJK SC, serif",
+	"serif": `Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STZhongsong", "STSong", SimSun, serif`,
+	"kai":   `"Kaiti SC", "LXGW WenKai", "STKaiti", "KaiTi", "Noto Serif CJK SC", serif`,
 	"mono":  "monospace",
 }
 

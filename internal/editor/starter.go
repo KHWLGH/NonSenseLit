@@ -65,7 +65,7 @@ func (e *Editor) start(item insertion) {
 // starter draws the starter below the blank document, in the surface's
 // coordinates.
 func (e *Editor) starter() {
-	if !e.Blank() || e.mark != nil || e.slashOpen {
+	if e.hideStarter || !e.Blank() || e.mark != nil || e.slashOpen {
 		return
 	}
 

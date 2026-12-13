@@ -78,11 +78,15 @@ type Page struct {
 	HighlightDefault  s.Color
 	InlineTexFill     s.Color
 	TexBlockFill      s.Color
+	// VellumMenu switches popup/context menus from high-gloss glass to soft
+	// translucent tracing-paper (vellum) styling suited to editorial themes.
+	VellumMenu bool
 }
 
 // CodeCardStyle holds the ray.so-inspired window card, header chrome, dot,
 // pill, and gutter design tokens for code blocks.
 type CodeCardStyle struct {
+	HideWindowDots bool    // Omit macOS traffic-light dots for minimal paper-ink code cards
 	Shadow         s.Color // Soft outer elevation shadow (1px Y offset)
 	InnerRim       s.Color // 1px crisp inner top/perimeter glass highlight
 	BorderHover    s.Color // Tactile card border lift on hover (replaces loud full-blue border)
@@ -297,6 +301,7 @@ func samePage(a, b Page) bool {
 		a.TableHeaderText == b.TableHeaderText &&
 		a.TableStripe == b.TableStripe &&
 		a.HighlightDefault == b.HighlightDefault &&
+		a.VellumMenu == b.VellumMenu &&
 		a.CodeCard == b.CodeCard &&
 		a.Tokens == b.Tokens &&
 		maps.Equal(a.Tints, b.Tints) &&

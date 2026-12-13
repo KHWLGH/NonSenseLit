@@ -124,6 +124,13 @@ $$
 	assertNonUniformImage(t, imgLight, "bungaku-light")
 	if outDir != "" {
 		savePNG(t, filepath.Join(outDir, "nonsenselit-bungaku-light.png"), imgLight)
+		aLight.openSettings(1)
+		tLight.Advance(220 * time.Millisecond)
+		tLight.Frame()
+		savePNG(t, filepath.Join(outDir, "nonsenselit-settings-appearance.png"), tLight.Image())
+		aLight.closeModal()
+		tLight.Advance(180 * time.Millisecond)
+		tLight.Frame()
 	}
 	assertZeroProjectPollution(t, projLight)
 

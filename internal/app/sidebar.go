@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/KHWLGH/NonSenseLit/internal/editor"
 	"github.com/KHWLGH/NonSenseLit/internal/prefs"
@@ -10,53 +11,152 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// sidebarView renders NonSenseLit's pure Outline-only collapsible left sidebar
-// with a drag-resizable right hairline (no file tree or folder-management UI).
-func (a *App) sidebarView(_ *ui.Theme, pal zinePalette) {
-	w := prefs.NormalizeSidebarWidth(a.sidebarWidth)
+type outlineActiveBarMatch struct{}
 
-	wrap := ui.Row().Key("sidebar-wrap").Style(s.Height(s.Fill), s.Width(w), s.NoShrink(true))
+// sidebarView renders NonSenseLit's full-height left book-spine Contents sidebar.
+// It uses a soft cover-tinted surface (no permanent 1px frame border or double
+// header rules), quiet editorial TOC typography, and a sliding vermilion indicator.
+func (a *App) sidebarView(c *ui.Context) {
+	wrap := ui.Row().Key("sidebar-wrap").Style(
+		s.Height(s.Fill),
+		s.Width(func() float32 { a.watchModel(); return prefs.NormalizeSidebarWidth(a.sidebarWidth) }),
+		s.NoShrink(true),
+		s.Overflow(s.Clip),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().sidebarBg }),
+		sidebarTransition,
+		s.When(func() bool { a.watchModel(); return a.sidebarResizing }, ui.Animate(nil)),
+		s.Enter(s.Width(0), s.Opacity(0)),
+		s.Exit(s.Width(0), s.Opacity(0)),
+	)
 	wrap.Children(func() {
 		aside := ui.Column().Key("sidebar").Style(
-			s.Grow(1), s.Height(s.Fill), s.MinWidth(0),
-			s.Background(pal.sidebarBg),
+			s.Width(func() float32 { a.watchModel(); return prefs.NormalizeSidebarWidth(a.sidebarWidth) }),
+			s.Height(s.Fill),
+			s.NoShrink(true),
+			s.MinWidth(0),
 		)
 		aside.Children(func() {
-			a.outlineHeaderView(pal)
-			a.outlineListView(pal)
+			a.sidebarTopStrip(c)
+			ui.Dynamic(func() {
+				a.watchModel()
+				a.outlineHeadingLabel(a.palette())
+			})
+			scroll := ui.ScrollView().Key("outline-scroll").Style(
+				s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(2, 10, 16, 10),
+			)
+			scroll.Children(func() {
+				ui.Dynamic(func() {
+					a.watchModel()
+					a.outlineListItemsView(a.palette())
+				})
+			})
 		})
 
-		// Crisp hairline + interactive drag-resize handle on right edge.
-		a.sidebarResizeHandle(pal)
+		// Invisible drag-resize hit zone along the spine's right edge; reveals a
+		// subtle hairline only while hovered or actively dragging.
+		a.sidebarResizeHandle()
 	})
 }
 
-func (a *App) outlineHeaderView(pal zinePalette) {
-	hdr := ui.Row().Key("outline-header").Style(
-		s.Width(s.Fill), s.Height(34),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.hairline),
-		s.PaddingX(12), s.Align(s.Center), s.Gap(6),
+func (a *App) sidebarTopStrip(c *ui.Context) {
+	hovered := ui.NewSignal(false)
+	strip := ui.Row().Key("sidebar-top-strip").Style(
+		s.Width(s.Fill),
+		s.Height(topBarHeight),
+		s.Align(s.Center),
+		s.Gap(2),
+		s.PaddingRight(10),
+		s.PaddingLeft(func() float32 {
+			leftInset := c.TitleBar().Get().Left
+			if leftInset < 10 {
+				leftInset = 10
+			}
+			return leftInset
+		}),
 	)
-	hdr.Children(func() {
-		iconView(iconOutline, 12.5, pal.accent)
-		ui.Text(tr("大纲", "Outline")).Key("outline-header-label").Style(
-			s.FontSize(12), s.FontWeight(600), s.TextColor(pal.text), s.Grow(1),
+	strip.DragWindow()
+	strip.OnHover(hovered.Set)
+	strip.Children(func() {
+		grp := ui.Row().Style(
+			s.Align(s.Center), s.Gap(2),
+			s.Opacity(func() float32 {
+				if hovered.Get() {
+					return 1
+				}
+				return 0.55
+			}),
+			recedeTransition,
 		)
-		items, _ := a.docOutlineItems(a.doc)
+		grp.Children(func() {
+			ui.Dynamic(func() {
+				a.watchModel()
+				a.zineIconBtn("topbar-sidebar", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
+				if a.projectRoot != "" {
+					backBtn := a.zineIconBtn("topbar-back", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
+					if !a.canGoHistory(-1) {
+						backBtn.Style(s.Opacity(0.30))
+					}
+					fwdBtn := a.zineIconBtn("topbar-forward", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
+					if !a.canGoHistory(1) {
+						fwdBtn.Style(s.Opacity(0.30))
+					}
+				}
+			})
+		})
+	})
+}
+
+func (a *App) outlineHeadingLabel(pal zinePalette) {
+	items, _ := a.docOutlineItems(a.doc)
+	row := ui.Row().Key("outline-header").Style(
+		s.Width(s.Fill),
+		s.Padding(12, 16, 6, 16),
+		s.Align(s.Center),
+		s.Gap(6),
+	)
+	row.Children(func() {
+		ui.Text(tr("目次", "Outline")).Key("outline-header-label").Style(
+			s.FontSize(10.5),
+			s.FontWeight(600),
+			s.LetterSpacing(1.5),
+			s.TextColor(pal.textSubtle),
+			s.Grow(1),
+		)
 		if len(items) > 0 {
 			ui.Text(fmt.Sprintf("%d", len(items))).Style(
-				s.FontSize(11), s.TextColor(pal.textSubtle),
+				s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(pal.textSubtle.Alpha(0.75)),
 			)
 		}
 	})
 }
 
-func (a *App) sidebarResizeHandle(pal zinePalette) {
+func (a *App) sidebarResizeHandle() {
 	handle := ui.Box().Key("sidebar-resize-handle").Style(
-		s.Width(4), s.Height(s.Fill),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(pal.hairline),
+		s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(5),
 		s.Cursor(s.CursorResizeColumn),
 	)
+	handle.OnHover(a.sidebarEdgeHovered.Set)
+	handle.Children(func() {
+		ui.Box().Key("sidebar-resize-indicator").Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(1.5),
+			s.Background(func() s.Color {
+				a.watchModel()
+				pal := a.palette()
+				if a.sidebarResizing {
+					return pal.accent.Alpha(0.55)
+				}
+				return pal.hairline
+			}),
+			s.Opacity(func() float32 {
+				a.watchModel()
+				if a.sidebarResizing || a.sidebarEdgeHovered.Get() {
+					return 1
+				}
+				return 0
+			}),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 130 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Colors: true}),
+		).PassThrough(true)
+	})
 	handle.OnPointer(func(e ui.PointerEvent) {
 		switch e.Kind {
 		case ui.PointerPress:
@@ -127,20 +227,16 @@ func (a *App) docOutlineItems(d *document) ([]editor.OutlineItem, int) {
 	return items, activeIdx
 }
 
-func (a *App) outlineListView(pal zinePalette) {
+func (a *App) outlineListItemsView(pal zinePalette) {
 	items, activeIdx := a.docOutlineItems(a.doc)
 
 	if len(items) == 0 {
 		empty := ui.Column().Key("outline-empty").Style(
-			s.Grow(1), s.Width(s.Fill), s.Padding(28, 16), s.Align(s.Center), s.Gap(6),
+			s.Width(s.Fill), s.Padding(10, 6),
 		)
 		empty.Children(func() {
-			iconView(iconOutline, 20, pal.textSubtle)
-			ui.Text(tr("当前文档暂无标题", "No Headings Yet")).Style(
-				s.FontSize(12.5), s.TextColor(pal.textMuted),
-			)
-			ui.Text(tr("输入 # 加空格创建标题", "Type # followed by space")).Style(
-				s.FontSize(11.5), s.TextColor(pal.textSubtle),
+			ui.Text(tr("暂无章节", "No sections")).Style(
+				s.FontSize(12), s.TextColor(pal.textSubtle),
 			)
 		})
 		return
@@ -153,73 +249,86 @@ func (a *App) outlineListView(pal zinePalette) {
 		}
 	}
 
-	scroll := ui.ScrollView().Key("outline-scroll").Style(
-		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(8, 6),
-	)
-	scroll.Children(func() {
-		for idx, it := range items {
-			item := it
-			isActive := idx == activeIdx
-			indent := float32((item.Level - minLevel) * 12)
-			if indent < 0 {
-				indent = 0
-			}
-
-			fg := pal.textMuted
-			bg := s.Color{}
-			weight := 430
-			if isActive {
-				fg = pal.text
-				bg = pal.surfaceActive
-				weight = 580
-			}
-			isBeforeTarget := a.outlineDrag != nil && a.outlineDrag.active && a.outlineDrag.beforeID == item.ID
-
-			rowStyle := []s.Attr{
-				s.Width(s.Fill), s.MinHeight(26),
-				s.Padding(4, 8, 4, 8+indent),
-				s.Align(s.Center), s.Gap(6), s.Radius(5),
-				s.Background(bg),
-				s.Cursor(s.CursorPointer),
-				s.Hover(s.Background(pal.surfaceHover)),
-			}
-			if isBeforeTarget {
-				rowStyle = append(rowStyle, s.BorderWidth(2, 0, 0, 0), s.BorderColor(pal.accent))
-			}
-
-			row := ui.Row().Key(fmt.Sprintf("outline-%s-%d", item.ID, idx)).Style(rowStyle...)
-			row.OnClick(func() {
-				if a.doc == nil || a.doc.ed == nil {
-					return
-				}
-				if a.doc.rel != "" {
-					a.pushHistory(historyEntry{rel: a.doc.rel, blockID: item.ID})
-				}
-				if a.sourceMode {
-					a.toggleSourceMode()
-				}
-				a.doc.ed.JumpToBlock(item.ID)
-				a.modelChanged()
-			})
-			a.attachOutlineDrag(row, item.ID)
-
-			row.Children(func() {
-				barColor := s.Color{}
-				if isActive {
-					barColor = pal.accent
-				}
-				ui.Box().Style(s.Width(2), s.Height(13), s.Radius(1), s.Background(barColor))
-				label := strings.TrimSpace(item.Text)
-				if label == "" {
-					label = tr("无标题", "Untitled")
-				}
-				if item.Number != "" {
-					label = item.Number + " " + label
-				}
-				ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(weight), s.TextColor(fg), s.MaxLines(1), s.Grow(1))
-			})
+	for idx, it := range items {
+		item := it
+		isActive := idx == activeIdx
+		depth := item.Level - minLevel
+		if depth < 0 {
+			depth = 0
 		}
-	})
+		indent := float32(depth * 12)
+
+		fg := pal.textMuted
+		fontSize := float32(12.5)
+		weight := 430
+		if depth == 0 {
+			fontSize = 12.8
+			weight = 480
+		} else if depth >= 2 {
+			fg = pal.textSubtle
+			fontSize = 12
+		}
+		if isActive {
+			fg = pal.text
+			weight = 580
+		}
+		isBeforeTarget := a.outlineDrag != nil && a.outlineDrag.active && a.outlineDrag.beforeID == item.ID
+
+		rowStyle := []s.Attr{
+			s.Width(s.Fill), s.MinHeight(27),
+			s.Padding(4, 8, 4, 12+indent),
+			s.Align(s.Center), s.Gap(6), s.Radius(5),
+			s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(pal.surfaceHover)),
+			controlTransition,
+		}
+		if isBeforeTarget {
+			rowStyle = append(rowStyle, s.BorderWidth(2, 0, 0, 0), s.BorderColor(pal.accent))
+		}
+
+		row := ui.Row().Key(fmt.Sprintf("outline-%s-%d", item.ID, idx)).Style(rowStyle...)
+		row.OnClick(func() {
+			if a.doc == nil || a.doc.ed == nil {
+				return
+			}
+			if a.doc.rel != "" {
+				a.pushHistory(historyEntry{rel: a.doc.rel, blockID: item.ID})
+			}
+			if a.sourceMode {
+				a.toggleSourceMode()
+			}
+			a.doc.ed.JumpToBlock(item.ID)
+			a.modelChanged()
+		})
+		a.attachOutlineDrag(row, item.ID)
+
+		row.Children(func() {
+			if isActive {
+				ui.Box().Key("outline-active-bar").Style(
+					s.Position(s.Absolute), s.Left(3), s.Top(6), s.Bottom(6),
+					s.Width(2), s.Radius(1), s.Background(pal.accent),
+					ui.Animate(&ui.Transition{
+						Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+						Position:  true,
+						Size:      true,
+						Colors:    true,
+						Match:     outlineActiveBarMatch{},
+					}),
+				).PassThrough(true)
+			}
+			label := strings.TrimSpace(item.Text)
+			if label == "" {
+				label = tr("无标题", "Untitled")
+			}
+			if item.Number != "" {
+				label = item.Number + " " + label
+			}
+			ui.Text(label).Style(
+				s.FontSize(fontSize), s.FontWeight(weight), s.TextColor(fg),
+				s.MaxLines(1), s.Grow(1),
+			)
+		})
+	}
 }
 
 func (a *App) attachOutlineDrag(el ui.Element, blockID string) {

@@ -35,8 +35,20 @@ func TestAppProjectOpenAndZeroPollution(t *testing.T) {
 	if !tester.HasText("Welcome to NonSenseLit") || !tester.HasText("Quick Start") {
 		t.Fatalf("expected Outline sidebar to render headings of 01-intro.md; texts=%v", tester.Texts())
 	}
-	if !tester.HasText("LF") {
-		t.Fatalf("expected bottom status bar to display line ending LF")
+	// Folio footer keeps WYSIWYG writing mode clean by hiding LF/CRLF until source mode.
+	if tester.HasExactText("LF") {
+		t.Fatalf("expected WYSIWYG folio footer to omit LF indicator; texts=%v", tester.Texts())
+	}
+	// Verify centered running title aligns geometrically with the prose column axis.
+	titleBox, ok := tester.Find("01-intro")
+	if !ok {
+		t.Fatalf("could not find topbar title bounds")
+	}
+	paneX := a.sidebarWidth
+	proseCenter := paneX + a.doc.ed.Padding() + a.doc.ed.BodyWidth()/2
+	titleCenter := titleBox.X + titleBox.W/2
+	if diff := proseCenter - titleCenter; diff < -16 || diff > 16 {
+		t.Fatalf("topbar title center (%.1f) misaligned with prose center (%.1f), diff=%.1f", titleCenter, proseCenter, diff)
 	}
 
 	// Click centered document title pill to open the Project Notes Switcher popover
@@ -138,6 +150,9 @@ func TestAppSourceModeToggleSyncAndAutosave(t *testing.T) {
 	tester.Frame()
 	if !a.sourceMode {
 		t.Fatalf("expected sourceMode=true after toggle")
+	}
+	if !tester.HasText("LF") {
+		t.Fatalf("expected source mode status bar to display LF toggle; texts=%v", tester.Texts())
 	}
 	if got := a.doc.sourceText.Peek(); !strings.Contains(got, "Original paragraph.") {
 		t.Fatalf("sourceText missing original content: %q", got)

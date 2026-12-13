@@ -11,7 +11,7 @@ import (
 // geometry. Tables rebuild their own cells together; columns and missing
 // revisions retain the complete-layout fallback.
 func (e *Editor) relayoutText(o Options) bool {
-	if e.Blank() != e.laidBlank {
+	if (!e.hideStarter && e.Blank()) != e.laidBlank {
 		return false // the starter's room comes or goes
 	}
 	change, ok := e.TextChangeSince(e.cacheRevision)

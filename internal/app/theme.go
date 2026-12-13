@@ -72,9 +72,9 @@ func themePalette(id string) zinePalette {
 			id:            prefs.ThemeMidnight,
 			dark:          true,
 			paper:         style.Hex("#16161A"),
-			sidebarBg:     style.Hex("#121215"),
+			sidebarBg:     style.Hex("#111114"),
 			topBarBg:      style.Hex("#16161A"),
-			statusBarBg:   style.Hex("#121215"),
+			statusBarBg:   style.Hex("#16161A"),
 			surface:       style.Hex("#1E1E24"),
 			surfaceHover:  white.Alpha(0.065),
 			surfaceActive: white.Alpha(0.11),
@@ -105,9 +105,9 @@ func themePalette(id string) zinePalette {
 			id:            prefs.ThemeSepia,
 			dark:          false,
 			paper:         style.Hex("#F5EFE0"),
-			sidebarBg:     style.Hex("#EDE5D2"),
+			sidebarBg:     style.Hex("#ECE4D0"),
 			topBarBg:      style.Hex("#F5EFE0"),
-			statusBarBg:   style.Hex("#EDE5D2"),
+			statusBarBg:   style.Hex("#F5EFE0"),
 			surface:       style.Hex("#E9E0CB"),
 			surfaceHover:  style.RGBA(59, 49, 36, 0.055),
 			surfaceActive: style.RGBA(59, 49, 36, 0.095),
@@ -140,7 +140,7 @@ func themePalette(id string) zinePalette {
 			paper:         style.Hex("#FFFFFF"),
 			sidebarBg:     style.Hex("#F6F6F7"),
 			topBarBg:      style.Hex("#FFFFFF"),
-			statusBarBg:   style.Hex("#F6F6F7"),
+			statusBarBg:   style.Hex("#FFFFFF"),
 			surface:       style.Hex("#F2F2F4"),
 			surfaceHover:  black.Alpha(0.045),
 			surfaceActive: black.Alpha(0.08),
@@ -172,9 +172,9 @@ func themePalette(id string) zinePalette {
 			id:            prefs.ThemeBungaku,
 			dark:          false,
 			paper:         style.Hex("#FAF8F4"),
-			sidebarBg:     style.Hex("#F2EFE9"),
+			sidebarBg:     style.Hex("#F3F0E9"),
 			topBarBg:      style.Hex("#FAF8F4"),
-			statusBarBg:   style.Hex("#F2EFE9"),
+			statusBarBg:   style.Hex("#FAF8F4"),
 			surface:       style.Hex("#EFECE5"),
 			surfaceHover:  style.RGBA(28, 26, 23, 0.05),
 			surfaceActive: style.RGBA(28, 26, 23, 0.085),
@@ -436,10 +436,11 @@ func buildPageStyle(themeID string, cfg *prefs.StyleConfig) editor.Page {
 }
 
 func lightPageStyle(pal zinePalette) editor.Page {
-	codeBg := pal.paper.Mix(black, 0.035)
-	codeHdr := pal.paper.Mix(black, 0.062)
+	codeBg := pal.paper.Mix(black, 0.028)
+	codeHdr := pal.paper.Mix(black, 0.048)
 	codeBdr := pal.border
 	return editor.Page{
+		VellumMenu:  true,
 		ImageShadow: style.Hex("#00000014"),
 		MathBorder:  pal.border,
 		MathShadow:  style.Hex("#0000001A"),
@@ -455,11 +456,12 @@ func lightPageStyle(pal zinePalette) editor.Page {
 		CodeText:    pal.text,
 		CodeHover:   pal.accent,
 		CodeCard: editor.CodeCardStyle{
-			Shadow:         style.Hex("#0F172A08"),
-			InnerRim:       white.Alpha(0.75),
-			BorderHover:    pal.text.Alpha(0.24),
+			HideWindowDots: true,
+			Shadow:         style.Hex("#0F172A05"),
+			InnerRim:       white.Alpha(0.65),
+			BorderHover:    pal.text.Alpha(0.22),
 			HeaderFill:     codeHdr,
-			HeaderDivider:  codeBdr,
+			HeaderDivider:  pal.hairline,
 			HeaderInk:      pal.text.Alpha(0.76),
 			HeaderMuted:    pal.textMuted,
 			PillFill:       pal.text.Alpha(0.045),
@@ -538,6 +540,7 @@ func lightPageStyle(pal zinePalette) editor.Page {
 
 func darkPageStyle(pal zinePalette) editor.Page {
 	return editor.Page{
+		VellumMenu:  true,
 		ImageShadow: style.Hex("#00000033"),
 		MathBorder:  pal.border,
 		MathShadow:  style.Hex("#00000059"),
@@ -553,7 +556,8 @@ func darkPageStyle(pal zinePalette) editor.Page {
 		CodeText:    style.Hex("#E6E4DD"),
 		CodeHover:   pal.accent,
 		CodeCard: editor.CodeCardStyle{
-			Shadow:         style.Hex("#00000042"),
+			HideWindowDots: true,
+			Shadow:         style.Hex("#00000036"),
 			InnerRim:       white.Alpha(0.06),
 			BorderHover:    style.Hex("#3E3E4B"),
 			HeaderFill:     style.Hex("#1A1A20"),

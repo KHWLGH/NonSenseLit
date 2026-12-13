@@ -660,6 +660,14 @@ func (a *App) editorOptionsFor(d *document, th *ui.Theme) editor.Options {
 		p = prefs.Default()
 	}
 	dim := a.focusMode && !p.NoDim
+	col := p.Column()
+	if col == 0 && !p.FullWidth() {
+		col = 740
+	}
+	lineH := p.ReadingLine()
+	if p.LineHeight == 0 {
+		lineH = 1.70
+	}
 
 	opts := editor.Options{
 		OnDocumentChange: func() {
@@ -678,25 +686,27 @@ func (a *App) editorOptionsFor(d *document, th *ui.Theme) editor.Options {
 		CodeMaxHeight:    p.CodeMaxHeight,
 		ImageMaxHeight:   p.ImageMaxHeight,
 		FontSize:         p.ReadingSize(),
-		LineHeight:       p.ReadingLine(),
+		LineHeight:       lineH,
 		Zoom:             p.Zoom(),
 		OnZoom: func(z float32) {
 			a.setZoom(z)
 		},
-		FontFamily:      p.BodyFamily(),
-		DocTitle:        a.docDisplayTitle(d),
-		Column:          p.Column(),
-		FullWidth:       p.FullWidth(),
-		Theme:           th,
-		Page:            pg,
-		AutoSpace:       p.AutoSpace,
-		CopyPlainText:   p.CopyPlainText,
-		DrawAnnotations: p.DrawAnnotations,
-		Typewriter:      p.Typewriter,
-		Dim:             dim,
-		Minimap:         p.Minimap,
-		Bindings:        a.editorBindings(),
-		Reserved:        a.reservedKeys(),
+		FontFamily:       p.BodyFamily(),
+		DocTitle:         a.docDisplayTitle(d),
+		Column:           col,
+		FullWidth:        p.FullWidth(),
+		HideStarter:      true,
+		SymmetricMargins: true,
+		Theme:            th,
+		Page:             pg,
+		AutoSpace:        p.AutoSpace,
+		CopyPlainText:    p.CopyPlainText,
+		DrawAnnotations:  p.DrawAnnotations,
+		Typewriter:       p.Typewriter,
+		Dim:              dim,
+		Minimap:          p.Minimap,
+		Bindings:         a.editorBindings(),
+		Reserved:         a.reservedKeys(),
 
 		// Outline is rendered in NonSenseLit's left sidebar Outline tab; keep
 		// editor's built-in floating outline disabled.

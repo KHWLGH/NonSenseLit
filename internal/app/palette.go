@@ -139,25 +139,30 @@ func (a *App) paletteResults(rawQuery string) []paletteItem {
 	return out
 }
 
-func (a *App) paletteModalView(pal zinePalette) {
+func (a *App) paletteModalView() {
+	pal := a.palette()
 	card := ui.Column().Key("palette-modal").Style(
-		s.Width(540), s.MaxHeight(460), s.Radius(10),
-		s.Background(pal.modalBg), s.BorderWidth(1), s.BorderColor(pal.border),
-		s.Shadow(s.BoxShadow{Y: 16, Blur: 40, Color: pal.shadow}),
+		s.Width(530), s.MaxHeight(440), s.Radius(10),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().modalBg }),
+		s.BorderWidth(1), s.BorderColor(func() s.Color { a.watchModel(); return a.palette().hairline }),
+		s.Shadow(s.BoxShadow{Y: 18, Blur: 44, Color: pal.shadow}),
 		s.Overflow(s.Clip),
+		modalCardTransition,
+		s.Enter(s.Opacity(0), s.Scale(0.98), s.Y(6)),
+		s.Exit(s.Opacity(0), s.Scale(0.98), s.Y(4)),
 	)
 	card.OnClick(func() {})
 	card.Children(func() {
 		top := ui.Row().Key("palette-input-row").Style(
-			s.Width(s.Fill), s.Height(46), s.PaddingX(14),
+			s.Width(s.Fill), s.Height(46), s.PaddingX(16),
 			s.Align(s.Center), s.Gap(10),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.hairline),
+			s.Background(func() s.Color { a.watchModel(); return a.palette().modalShellBg }),
 		)
 		top.Children(func() {
-			iconView(iconSearch, 16, pal.textMuted)
+			iconView(iconSearch, 15, pal.textSubtle)
 			inp := uimenu.BoundTextInput(a.paletteQuery)
 			inp.Key("palette-input")
-			inp.Placeholder(i18n.T("搜索项目文档（支持拼音）或输入 > 执行命令…"))
+			inp.Placeholder(tr("搜索文档或键入 > 执行命令…", "Search notes or type > for commands…"))
 			inp.Style(
 				s.Grow(1), s.MinWidth(0), s.FontSize(14), s.TextColor(pal.text),
 			)
@@ -201,21 +206,54 @@ func (a *App) paletteModalView(pal zinePalette) {
 				}
 			})
 			a.textInputMenu(inp.Element)
+
+			// Compact mode switch chip replacing the old bordered bottom hint bar.
+			ui.Dynamic(func() {
+				a.watchModel()
+				curPal := a.palette()
+				inCmd := strings.HasPrefix(strings.TrimSpace(a.paletteQuery.Get()), ">")
+				bg := curPal.surfaceHover
+				fg := curPal.textMuted
+				if inCmd {
+					bg = curPal.accentSoft
+					fg = curPal.accent
+				}
+				chip := ui.Row().Key("palette-mode-chip").Style(
+					s.Height(22), s.PaddingX(8), s.Radius(4),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Background(bg), s.Cursor(s.CursorPointer),
+					controlTransition,
+				)
+				chip.OnClick(func() {
+					raw := strings.TrimSpace(a.paletteQuery.Peek())
+					if strings.HasPrefix(raw, ">") {
+						a.paletteQuery.Set(strings.TrimSpace(strings.TrimPrefix(raw, ">")))
+					} else {
+						a.paletteQuery.Set("> " + raw)
+					}
+					a.paletteSel = 0
+					a.modelChanged()
+				})
+				chip.Children(func() {
+					ui.Text(tr("> 命令", "> Cmd")).Style(s.FontSize(11), s.FontWeight(550), s.TextColor(fg))
+				})
+			})
 		})
 
 		list := ui.ScrollView().Key("palette-list").Style(
-			s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MaxHeight(360), s.Padding(6),
+			s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MaxHeight(380), s.Padding(8, 8),
 		)
 		list.Children(func() {
 			ui.Dynamic(func() {
 				a.watchModel()
+				curPal := a.palette()
 				items := a.paletteResults(a.paletteQuery.Get())
 				if a.paletteSel >= len(items) {
 					a.paletteSel = max(0, len(items)-1)
 				}
 				if len(items) == 0 {
 					ui.Row().Style(s.Width(s.Fill), s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						ui.Text(i18n.T("无匹配结果")).Style(s.FontSize(13), s.TextColor(pal.textMuted))
+						ui.Text(i18n.T("无匹配结果")).Style(s.FontSize(13), s.TextColor(curPal.textSubtle))
 					})
 					return
 				}
@@ -224,16 +262,17 @@ func (a *App) paletteModalView(pal zinePalette) {
 					item := it
 					sel := idx == a.paletteSel
 					bg := s.Color{}
-					fg := pal.text
+					fg := curPal.text
 					if sel {
-						bg = pal.accentSoft
+						bg = curPal.accentSoft
 					}
 					row := ui.Row().Key("palette-item-"+item.id).Style(
 						s.Width(s.Fill), s.Height(34), s.PaddingX(10),
 						s.Radius(6), s.Align(s.Center), s.Gap(8),
 						s.Background(bg),
 						s.Cursor(s.CursorPointer),
-						s.Hover(s.Background(pal.surfaceHover)),
+						s.Hover(s.Background(curPal.surfaceHover)),
+						controlTransition,
 					)
 					row.OnClick(func() {
 						a.closeModal()
@@ -242,41 +281,30 @@ func (a *App) paletteModalView(pal zinePalette) {
 						}
 					})
 					row.Children(func() {
-						icColor := pal.textMuted
+						icColor := curPal.textSubtle
 						if sel {
-							icColor = pal.accent
+							icColor = curPal.accent
 						}
 						if item.icon != nil {
 							iconView(item.icon, 14, icColor)
 						}
 						ui.Text(item.label).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(fg), s.MaxLines(1))
 						if item.hint != "" {
-							ui.Text(item.hint).Style(s.FontSize(11.5), s.TextColor(pal.textSubtle), s.MaxLines(1))
+							ui.Text(item.hint).Style(s.FontSize(11.5), s.TextColor(curPal.textSubtle), s.MaxLines(1))
 						}
 						ui.Spacer()
 						if item.shortcut != "" {
 							first, _, _ := strings.Cut(item.shortcut, " / ")
 							ui.Box().Style(
 								s.Padding(2, 6), s.Radius(4),
-								s.Background(pal.kbdBg), s.BorderWidth(1), s.BorderColor(pal.kbdBorder),
+								s.Background(curPal.kbdBg),
 							).Children(func() {
-								ui.Text(first).Style(s.FontSize(10.5), s.TextColor(pal.textMuted))
+								ui.Text(first).Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(curPal.textMuted))
 							})
 						}
 					})
 				}
 			})
-		})
-
-		foot := ui.Row().Style(
-			s.Width(s.Fill), s.Height(28), s.PaddingX(12),
-			s.Background(pal.modalShellBg), s.BorderWidth(1, 0, 0, 0), s.BorderColor(pal.hairline),
-			s.Align(s.Center), s.Gap(12),
-		)
-		foot.Children(func() {
-			ui.Text(i18n.T("↑↓ 选择 · Enter 打开 · > 命令模式 · Esc 关闭")).Style(
-				s.FontSize(11), s.TextColor(pal.textSubtle),
-			)
 		})
 	})
 }

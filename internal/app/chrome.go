@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/KHWLGH/NonSenseLit/internal/editor"
 	"github.com/KHWLGH/NonSenseLit/internal/i18n"
@@ -15,8 +16,74 @@ import (
 )
 
 const (
-	topBarHeight    = 38
+	topBarHeight    = 40
 	statusBarHeight = 28
+)
+
+// Shared restrained motion curves (120–180ms paper-settling feel; MyGo
+// automatically honors ReduceMotion by snapping pose/size while keeping fades).
+var (
+	themeColorTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
+		Colors:    true,
+	})
+	controlTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut},
+		Colors:    true,
+		Opacity:   true,
+	})
+	recedeTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		Opacity:   true,
+	})
+	sidebarTransition = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 140 * time.Millisecond,
+		Width:        true,
+		Opacity:      true,
+		Colors:       true,
+	})
+	statusBarTransition = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 110 * time.Millisecond,
+		Height:       true,
+		Opacity:      true,
+		Colors:       true,
+	})
+	modalScrimTransition = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 110 * time.Millisecond,
+		Opacity:      true,
+		Colors:       true,
+	})
+	modalCardTransition = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 165 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 110 * time.Millisecond,
+		Opacity:      true,
+		Pose:         true,
+		Colors:       true,
+	})
+	toastTransition = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 170 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 120 * time.Millisecond,
+		Opacity:      true,
+		Pose:         true,
+		Colors:       true,
+	})
+	switchTrackTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut},
+		Colors:    true,
+	})
+	switchKnobTransition = ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		Pose:      true,
+	})
+	bannerTransition = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 110 * time.Millisecond,
+		Opacity:      true,
+		Pose:         true,
+	})
 )
 
 func iconView(svg *ui.SVG, size float32, color s.Color) ui.Element {
@@ -41,19 +108,36 @@ type editorPaneKey struct {
 }
 
 type modalMountKey struct {
-	modal       modalKind
-	settingsTab int
-	recording   string
-	theme       string
-	lang        string
-	searchRep   bool
-	searchCase  bool
+	modal modalKind
+	lang  string
 }
 
-// View is the root MyGo UI render function for NonSenseLit's flat Typora shell.
-// Per MyGo's reactive model, View runs once per window and uses ui.Effect,
-// ui.Dynamic, and ui.DynamicOn so state changes update only the affected subtrees
-// without unmounting live text inputs or the WYSIWYG editor.
+func (a *App) activeScrollProgress() (scrolled bool, frac float32) {
+	a.watchModel()
+	d := a.doc
+	if d == nil {
+		return false, 0
+	}
+	var y, maxY float32
+	if a.sourceMode {
+		y = d.sourceScroll.Y()
+		maxY = d.sourceScroll.MaxY()
+	} else if d.ed != nil {
+		y = d.ed.Scroll.Y()
+		maxY = d.ed.Scroll.MaxY()
+	}
+	if y <= 8 {
+		return false, 0
+	}
+	if maxY > 40 {
+		frac = min(1, max(0, y/maxY))
+	}
+	return true, frac
+}
+
+// View is the root MyGo UI render function for NonSenseLit's book-spine editorial
+// shell: a full-height left Contents spine beside a seamless paper sheet with a
+// strictly centered running title, scroll-reactive ink rule, and quiet folio footer.
 func (a *App) View() {
 	c := ui.Current()
 	a.uiCtx = c
@@ -74,47 +158,52 @@ func (a *App) View() {
 		a.registerShortcuts()
 	})
 
-	root := ui.Column().Key("nonsenselit-root").Style(
+	root := ui.Box().Key("nonsenselit-root").Style(
 		s.Size(s.Fill),
 		s.Background(func() s.Color { a.watchModel(); return a.palette().paper }),
 		s.Overflow(s.Clip),
+		themeColorTransition,
 	)
 	root.OnFileDrop(func(files []string) {
 		a.handleWindowDrop(files)
 	})
 
 	root.Children(func() {
-		// Top bar.
-		ui.Dynamic(func() {
-			a.watchModel()
-			a.topBarView(c, a.currentUITheme(), a.palette())
-		})
-
-		// Main workspace row: collapsible left sidebar + full-bleed editor.
-		body := ui.Row().Key("workspace-body").Style(
-			s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0),
-			s.Background(func() s.Color { a.watchModel(); return a.palette().paper }),
+		// Main book-spine workspace row: full-height left Contents spine + full-bleed paper sheet.
+		shell := ui.Row().Key("workspace-body").Style(
+			s.Size(s.Fill), s.MinWidth(0), s.MinHeight(0),
 		)
-		body.Children(func() {
-			ui.Dynamic(func() {
+		shell.Children(func() {
+			ui.Show(func() bool {
 				a.watchModel()
-				if a.sidebarOpen && !a.focusMode {
-					a.sidebarView(a.currentUITheme(), a.palette())
-				}
+				return a.sidebarOpen && !a.focusMode
+			}, func() {
+				a.sidebarView(c)
 			})
 
-			mainPane := ui.Column().Key("editor-main-pane").Style(
+			paperSheet := ui.Column().Key("editor-main-pane").Style(
 				s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 				s.Background(func() s.Color { a.watchModel(); return a.palette().paper }),
+				themeColorTransition,
 			)
-			mainPane.Children(func() {
-				ui.Dynamic(func() {
+			paperSheet.Children(func() {
+				// Seamless editorial running header (strictly centered on the paper axis).
+				a.topBarView(c)
+
+				// External disk-conflict notice.
+				ui.Show(func() bool {
 					a.watchModel()
-					if a.doc != nil && (a.doc.conflict || a.doc.missingOnDisk) {
-						a.conflictBannerView(a.doc, a.palette())
-					}
+					return a.doc != nil && (a.doc.conflict || a.doc.missingOnDisk)
+				}, func() {
+					ui.Dynamic(func() {
+						a.watchModel()
+						if a.doc != nil && (a.doc.conflict || a.doc.missingOnDisk) {
+							a.conflictBannerView(a.doc, a.palette())
+						}
+					})
 				})
 
+				// Primary writing canvas (WYSIWYG or Source mode).
 				ui.DynamicOn(func() editorPaneKey {
 					a.watchModel()
 					return editorPaneKey{
@@ -135,26 +224,27 @@ func (a *App) View() {
 						editor.View(k.doc.ed, a.editorOptionsFor(k.doc, th))
 					}
 				})
+
+				// Quiet folio footer (same paper tone, no harsh divider; auto-hidden in focus mode).
+				ui.Show(func() bool {
+					a.watchModel()
+					return !a.focusMode && (a.prefs == nil || !a.prefs.StatusBarHidden)
+				}, func() {
+					a.statusBarView()
+				})
 			})
 		})
 
-		// Minimal Typora-style bottom status bar (auto-hidden in focus mode).
-		ui.Dynamic(func() {
-			a.watchModel()
-			if !a.focusMode && (a.prefs == nil || !a.prefs.StatusBarHidden) {
-				a.statusBarView(a.palette())
-			}
-		})
-
 		// Floating toast / undo feedback bar.
-		ui.Dynamic(func() {
+		ui.Show(func() bool {
 			a.watchModel()
-			if a.toastText != "" {
-				a.toastView(a.palette())
-			}
+			return a.toastText != ""
+		}, func() {
+			a.toastView()
 		})
 
-		// Modal dialogs: DynamicOn keeps TextInputs mounted while typing inside Palette/Search!
+		// Modal dialogs: DynamicOn keyed only by modalKind + language so switching
+		// Settings tabs, themes, or Search options never remounts or flashes the card.
 		ui.DynamicOn(func() modalMountKey {
 			a.watchModel()
 			lang := ""
@@ -162,17 +252,12 @@ func (a *App) View() {
 				lang = a.prefs.Language
 			}
 			return modalMountKey{
-				modal:       a.modal,
-				settingsTab: a.settingsTab,
-				recording:   a.recording,
-				theme:       a.activeThemeID(),
-				lang:        lang,
-				searchRep:   a.searchReplaceOpen,
-				searchCase:  a.searchCase,
+				modal: a.modal,
+				lang:  lang,
 			}
 		}, func(k modalMountKey) {
 			if k.modal != modalNone {
-				a.modalOverlayView(a.currentUITheme(), a.palette())
+				a.modalOverlayView(k.modal)
 			}
 		})
 	})
@@ -203,68 +288,162 @@ func (a *App) registerShortcuts() {
 	a.commandShortcut("settings", func() { a.openSettings(0) })
 }
 
-func (a *App) topBarView(c *ui.Context, th *ui.Theme, pal zinePalette) {
-	tb := c.TitleBar().Get()
-	leftInset := tb.Left
-	if leftInset < 10 {
-		leftInset = 10
+func (a *App) topBarView(c *ui.Context) {
+	centerSafePad := float32(116)
+	if hasAppWindowControls() {
+		centerSafePad = 204
+	}
+
+	chromeOpacity := func() float32 {
+		if a.topBarHovered.Get() || a.moreMenuOpen.Get() || a.projectSwitcherOpen.Get() {
+			return 1
+		}
+		return 0.52
+	}
+	winCtrlOpacity := func() float32 {
+		if a.topBarHovered.Get() {
+			return 1
+		}
+		return 0.68
 	}
 
 	bar := ui.Row().Key("top-bar").Style(
 		s.Width(s.Fill),
 		s.Height(topBarHeight),
-		s.Background(pal.topBarBg),
-		s.BorderWidth(0, 0, 1, 0),
-		s.BorderColor(pal.hairline),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().topBarBg }),
 		s.Align(s.Center),
-		s.Padding(0, 8, 0, leftInset),
-		s.Gap(4),
+		s.PaddingRight(8),
+		s.PaddingLeft(func() float32 {
+			a.watchModel()
+			if a.sidebarOpen && !a.focusMode {
+				return 10
+			}
+			leftInset := c.TitleBar().Get().Left
+			if leftInset < 10 {
+				leftInset = 10
+			}
+			return leftInset
+		}),
+		themeColorTransition,
 	)
 	bar.DragWindow()
+	bar.OnHover(a.topBarHovered.Set)
 
 	bar.Children(func() {
-		// Left actions: Sidebar toggle + Navigation history (when in project).
-		leftGrp := ui.Row().Key("topbar-left").Style(s.Align(s.Center), s.Gap(2))
-		leftGrp.Children(func() {
-			a.zineIconBtn("topbar-sidebar", iconSidebar, "", a.sidebarOpen && !a.focusMode, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
-			if a.projectRoot != "" {
-				backBtn := a.zineIconBtn("topbar-back", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
-				if !a.canGoHistory(-1) {
-					backBtn.Style(s.Opacity(0.35))
-				}
-				fwdBtn := a.zineIconBtn("topbar-forward", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
-				if !a.canGoHistory(1) {
-					fwdBtn.Style(s.Opacity(0.35))
-				}
-			}
-		})
-
-		// Center: Clickable document title pill -> Project Notes Switcher popover.
-		center := ui.Row().Key("topbar-center").Style(
-			s.Grow(1), s.MinWidth(0), s.Justify(s.Center), s.Align(s.Center), s.PaddingX(12),
+		// Left actions: only shown on the paper header when the full-height spine is collapsed.
+		leftWrap := ui.Row().Key("topbar-left").Style(
+			s.Align(s.Center), s.Gap(2),
+			s.Opacity(chromeOpacity),
+			recedeTransition,
 		)
-		center.Children(func() {
-			a.titleSwitcherView(th, pal)
+		leftWrap.Children(func() {
+			ui.Dynamic(func() {
+				a.watchModel()
+				if a.sidebarOpen && !a.focusMode {
+					return
+				}
+				a.zineIconBtn("topbar-sidebar", iconSidebar, "", false, a.withKey("大纲侧边栏", "sidebar"), a.toggleSidebar)
+				if a.projectRoot != "" {
+					backBtn := a.zineIconBtn("topbar-back", iconBack, "", false, a.withKey("后退", "back"), func() { a.goHistory(-1) })
+					if !a.canGoHistory(-1) {
+						backBtn.Style(s.Opacity(0.32))
+					}
+					fwdBtn := a.zineIconBtn("topbar-forward", iconForward, "", false, a.withKey("前进", "forward"), func() { a.goHistory(1) })
+					if !a.canGoHistory(1) {
+						fwdBtn.Style(s.Opacity(0.32))
+					}
+				}
+			})
 		})
 
-		// Right actions: Quick Switcher, Theme toggle, More menu, Window controls.
+		ui.Spacer()
+
+		// Right actions: Quick Switcher, Theme toggle, More menu + breathing space + Window controls.
 		rightGrp := ui.Row().Key("topbar-right").Style(s.Align(s.Center), s.Gap(2))
 		rightGrp.Children(func() {
-			a.zineIconBtn("topbar-palette", iconSearch, "", false, a.withKey("快速切换 / 搜索", "palette"), func() {
-				a.openPalette(false)
+			tools := ui.Row().Key("topbar-tools").Style(
+				s.Align(s.Center), s.Gap(2),
+				s.Opacity(chromeOpacity),
+				recedeTransition,
+			)
+			tools.Children(func() {
+				ui.Dynamic(func() {
+					a.watchModel()
+					th := a.currentUITheme()
+					pal := a.palette()
+					a.zineIconBtn("topbar-palette", iconSearch, "", false, a.withKey("快速切换 / 搜索", "palette"), func() {
+						a.openPalette(false)
+					})
+					themeIcon := iconMoon
+					if pal.dark {
+						themeIcon = iconSun
+					}
+					a.zineIconBtn("topbar-theme", themeIcon, "", false, i18n.T("切换主题"), a.cycleTheme)
+					a.moreMenuButton(th, pal)
+				})
 			})
-			themeIcon := iconMoon
-			if pal.dark {
-				themeIcon = iconSun
-			}
-			a.zineIconBtn("topbar-theme", themeIcon, "", false, i18n.T("切换主题"), a.cycleTheme)
-			a.moreMenuButton(th, pal)
 
 			if hasAppWindowControls() {
-				ui.Box().Style(s.Width(1), s.Height(14), s.Background(pal.hairline), s.MarginX(4))
-				a.windowButtonsView(th, pal)
+				winWrap := ui.Row().Key("window-controls-wrap").Style(
+					s.Align(s.Center), s.PaddingLeft(10),
+					s.Opacity(winCtrlOpacity),
+					recedeTransition,
+				)
+				winWrap.Children(func() {
+					ui.Dynamic(func() {
+						a.watchModel()
+						a.windowButtonsView(a.currentUITheme(), a.palette())
+					})
+				})
 			}
 		})
+
+		// True geometric center of the paper sheet: never skewed by left/right buttons.
+		centerLayer := ui.Row().Key("topbar-center").Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0),
+			s.Justify(s.Center), s.Align(s.Center),
+			s.PaddingX(centerSafePad),
+		).PassThrough(true)
+		centerLayer.Children(func() {
+			ui.Dynamic(func() {
+				a.watchModel()
+				a.titleSwitcherView(a.currentUITheme(), a.palette())
+			})
+		})
+
+		// Scroll-reactive bottom hairline + delicate vermilion reading-progress ink rule.
+		ui.Box().Key("topbar-scroll-rule").Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1),
+			s.Background(func() s.Color { a.watchModel(); return a.palette().hairline }),
+			s.Opacity(func() float32 {
+				scrolled, _ := a.activeScrollProgress()
+				if scrolled {
+					return 1
+				}
+				return 0
+			}),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Colors: true}),
+		).PassThrough(true)
+
+		ui.Box().Key("topbar-reading-progress").Style(
+			s.Position(s.Absolute), s.Left(0), s.Bottom(0), s.Height(1.5),
+			s.Background(func() s.Color { a.watchModel(); return a.palette().accent.Alpha(0.55) }),
+			s.Width(func() s.Length {
+				scrolled, frac := a.activeScrollProgress()
+				if !scrolled || frac <= 0 {
+					return s.Percent(0)
+				}
+				return s.Percent(frac * 100)
+			}),
+			s.Opacity(func() float32 {
+				scrolled, frac := a.activeScrollProgress()
+				if scrolled && frac > 0 {
+					return 1
+				}
+				return 0
+			}),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Colors: true}),
+		).PassThrough(true)
 	})
 }
 
@@ -275,9 +454,11 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 	trig.Style(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6),
 		s.Height(26), s.PaddingX(10), s.Radius(6),
+		s.MinWidth(0), s.Shrink(1),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(pal.surfaceHover)),
 		s.Pressed(s.Background(pal.surfaceActive)),
+		controlTransition,
 	)
 	if a.projectRoot != "" {
 		trig.Tooltip(filepath.Base(a.projectRoot) + " — " + tr("点击切换文档", "Switch note"))
@@ -287,12 +468,16 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 	trig.Children(func() {
 		title := a.docDisplayTitle(a.doc)
 		if a.doc != nil && a.doc.isDirty() {
+			// Subtle vermilion hanko seal square indicating unsaved ink.
 			ui.Box().Key("dirty-dot").Style(
-				s.Size(6), s.Radius(999), s.Background(pal.accent),
+				s.Size(5), s.Radius(1.2), s.Background(pal.accent), s.NoShrink(true),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}),
+				s.Enter(s.Opacity(0)),
 			)
 		}
 		ui.Text(title).Key("topbar-title").Style(
-			s.FontSize(13), s.FontWeight(550), s.TextColor(pal.text), s.MaxLines(1),
+			s.FontSize(13), s.FontWeight(550), s.LetterSpacing(0.25),
+			s.TextColor(pal.text), s.MaxLines(1),
 		)
 		if a.doc != nil && a.doc.rel != "" {
 			dir := filepath.ToSlash(filepath.Dir(a.doc.rel))
@@ -306,7 +491,15 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 				s.FontSize(11.5), s.TextColor(pal.textSubtle), s.MaxLines(1),
 			)
 		}
-		iconView(iconChevronDown, 11.5, pal.textSubtle)
+		iconView(iconChevronDown, 11, pal.textSubtle).Style(
+			s.Opacity(func() float32 {
+				if a.topBarHovered.Get() || a.projectSwitcherOpen.Get() {
+					return 0.9
+				}
+				return 0.48
+			}),
+			recedeTransition,
+		)
 	})
 
 	opts := editor.GlassPopoverMenuButtonOptions(th, a.currentPageStyle(), ui.PopoverMenuButtonOptions{
@@ -373,7 +566,6 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 		}
 
 		if a.projectRoot != "" {
-			m.Separator()
 			editor.GlassMenuItem(m, iconX, tr("关闭项目文件夹", "Close Folder")).OnClick(a.closeProject)
 		}
 	})
@@ -388,6 +580,7 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 		s.Width(28), s.Height(26), s.Radius(5),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(pal.surfaceHover)),
+		controlTransition,
 	)
 	trigger.Tooltip(i18n.T("更多操作"))
 	trigger.Children(func() {
@@ -411,13 +604,11 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 		a.menuKey(editor.GlassCheckMenuItem(m, iconMaximize2, i18n.T("专注模式"), a.focusMode), "focus").OnClick(a.toggleFocusMode)
 		a.menuKey(editor.GlassCheckMenuItem(m, iconType, i18n.T("打字机模式"), a.prefs != nil && a.prefs.Typewriter), "typewriter").OnClick(a.toggleTypewriter)
 		a.menuKey(editor.GlassCheckMenuItem(m, iconUnfoldHorizontal, i18n.T("全宽页面"), a.prefs != nil && a.prefs.FullWidth()), "full-width").OnClick(a.toggleFullWidth)
-		m.Separator()
-
 		editor.GlassSubmenuItem(m, iconPalette, i18n.T("主题风格"), func(sub *editor.PopupMenu) {
 			cur := a.activeThemeID()
 			for _, spec := range themeSpecs {
 				id := spec.id
-				editor.GlassChoiceItem(sub, spec.label+" — "+i18n.T(spec.desc), cur == id).OnClick(func() {
+				editor.GlassChoiceItem(sub, spec.label+" · "+i18n.T(spec.desc), cur == id).OnClick(func() {
 					a.setTheme(id)
 				})
 			}
@@ -434,7 +625,6 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 			editor.GlassMenuItem(m, iconExternalLink, i18n.RevealInFileManager()).OnClick(func() {
 				a.revealPath(a.docDiskPath(a.doc))
 			})
-			m.Separator()
 		}
 		a.menuKey(editor.GlassMenuItem(m, iconSettings, i18n.T("设置…")), "settings").OnClick(func() {
 			a.openSettings(0)
@@ -451,6 +641,7 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 		minBtn := ui.Row().Key("win-minimize").Style(
 			s.Align(s.Center), s.Justify(s.Center), s.Width(30), s.Height(26), s.Radius(5),
 			s.Cursor(s.CursorPointer), s.Hover(s.Background(pal.surfaceHover)),
+			controlTransition,
 		)
 		minBtn.OnClick(func() {
 			if a.win != nil {
@@ -464,6 +655,7 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 		maxBtn := ui.Row().Key("win-maximize").Style(
 			s.Align(s.Center), s.Justify(s.Center), s.Width(30), s.Height(26), s.Radius(5),
 			s.Cursor(s.CursorPointer), s.Hover(s.Background(pal.surfaceHover)),
+			controlTransition,
 		)
 		maxBtn.MaximizeButton()
 		maxBtn.OnClick(func() {
@@ -482,6 +674,7 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 			s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(closeBg), s.TextColor(closeFg)),
 			s.Pressed(s.Background(closePressedBg), s.TextColor(closeFg)),
+			controlTransition,
 		)
 		closeBtn.OnClick(func() {
 			if a.win != nil {
@@ -494,68 +687,97 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 	})
 }
 
-func (a *App) statusBarView(pal zinePalette) {
+func (a *App) statusBarView() {
+	leftOpacity := func() float32 {
+		a.watchModel()
+		if a.statusBarHovered.Get() || a.sourceMode {
+			return 1
+		}
+		return 0.48
+	}
+
 	bar := ui.Row().Key("status-bar").Style(
 		s.Width(s.Fill),
 		s.Height(statusBarHeight),
-		s.Background(pal.statusBarBg),
-		s.BorderWidth(1, 0, 0, 0),
-		s.BorderColor(pal.hairline),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().statusBarBg }),
 		s.Align(s.Center),
-		s.PaddingX(10),
+		s.PaddingX(14),
 		s.Gap(8),
+		s.Overflow(s.Clip),
+		statusBarTransition,
+		s.Enter(s.Height(0), s.Opacity(0)),
+		s.Exit(s.Height(0), s.Opacity(0)),
 	)
+	bar.OnHover(a.statusBarHovered.Set)
+
 	bar.Children(func() {
-		// Left: Sidebar toggle + Source mode </> toggle + optional Split toggle.
-		left := ui.Row().Key("status-left").Style(s.Align(s.Center), s.Gap(4))
+		// Left: softly recessed view toggles.
+		left := ui.Row().Key("status-left").Style(
+			s.Align(s.Center), s.Gap(4),
+			s.Opacity(leftOpacity),
+			recedeTransition,
+		)
 		left.Children(func() {
-			a.statusChip("status-sidebar", iconSidebar, "", a.sidebarOpen, a.withKey("侧边栏", "sidebar"), a.toggleSidebar)
-			a.statusChip("status-source", iconCode, "", a.sourceMode, a.withKey("源码模式", "source"), a.toggleSourceMode)
-			if a.sourceMode {
-				a.statusChip("status-split", iconColumns2, i18n.T("分屏"), a.sourceSplit, i18n.T("分屏实时预览"), a.toggleSourceSplit)
-				if a.sourceSplit {
-					a.statusChip("status-split-swap", iconArrowLeftRight, "", false, i18n.T("左右互换"), a.swapSourceSplit)
+			ui.Dynamic(func() {
+				a.watchModel()
+				a.statusChip("status-sidebar", iconSidebar, "", false, a.withKey("侧边栏", "sidebar"), a.toggleSidebar)
+				a.statusChip("status-source", iconCode, "", a.sourceMode, a.withKey("源码模式", "source"), a.toggleSourceMode)
+				if a.sourceMode {
+					a.statusChip("status-split", iconColumns2, i18n.T("分屏"), a.sourceSplit, i18n.T("分屏实时预览"), a.toggleSourceSplit)
+					if a.sourceSplit {
+						a.statusChip("status-split-swap", iconArrowLeftRight, "", false, i18n.T("左右互换"), a.swapSourceSplit)
+					}
 				}
-			}
+			})
 		})
 
 		ui.Spacer()
 
-		// Right: Save state + Word count / reading time + Zoom + LF/CRLF toggle.
+		// Right: quiet folio note with tabular numerals (LF/CRLF shown only in source mode).
 		right := ui.Row().Key("status-right").Style(s.Align(s.Center), s.Gap(10))
 		right.Children(func() {
-			saveLabel := tr("已保存", "Saved")
-			saveColor := pal.textSubtle
-			if a.doc != nil {
-				if a.doc.saving {
-					saveLabel = tr("正在保存…", "Saving…")
-				} else if a.doc.isUntitled() && a.doc.isDirty() {
-					saveLabel = tr("未保存", "Unsaved")
-					saveColor = pal.accent
-				} else if a.doc.isDirty() {
-					saveLabel = tr("已修改", "Modified")
-					saveColor = pal.accent
-				} else if a.doc.isUntitled() {
-					saveLabel = tr("草稿", "Draft")
+			ui.Dynamic(func() {
+				a.watchModel()
+				pal := a.palette()
+				saveLabel := tr("已保存", "Saved")
+				saveColor := pal.textSubtle
+				if a.doc != nil {
+					if a.doc.saving {
+						saveLabel = tr("正在保存…", "Saving…")
+					} else if a.doc.isUntitled() && a.doc.isDirty() {
+						saveLabel = tr("未保存", "Unsaved")
+						saveColor = pal.accent
+					} else if a.doc.isDirty() {
+						saveLabel = tr("已修改", "Modified")
+						saveColor = pal.accent
+					} else if a.doc.isUntitled() {
+						saveLabel = tr("草稿", "Draft")
+					}
 				}
-			}
-			ui.Text(saveLabel).Key("status-save-state").Style(s.FontSize(11), s.TextColor(saveColor))
+				ui.Text(saveLabel).Key("status-save-state").Style(
+					s.FontSize(11), s.LetterSpacing(0.2), s.TextColor(saveColor),
+				)
 
-			words := a.docWordCount(a.doc)
-			mins := a.docReadMinutes(words)
-			wcLabel := fmt.Sprintf(tr("%d 字", "%d words"), words)
-			if mins > 0 {
-				wcLabel = fmt.Sprintf(tr("%d 字 · %d 分钟", "%d words · %d min"), words, mins)
-			}
-			ui.Text(wcLabel).Key("status-word-count").Style(s.FontSize(11), s.TextColor(pal.textMuted))
+				words := a.docWordCount(a.doc)
+				mins := a.docReadMinutes(words)
+				wcLabel := fmt.Sprintf(tr("%d 字", "%d words"), words)
+				if mins > 0 {
+					wcLabel = fmt.Sprintf(tr("%d 字 · %d 分钟", "%d words · %d min"), words, mins)
+				}
+				ui.Text(wcLabel).Key("status-word-count").Style(
+					s.FontSize(11), s.FontFeatures("tnum"), s.LetterSpacing(0.15), s.TextColor(pal.textSubtle),
+				)
 
-			if a.prefs != nil && a.prefs.Zoom() != 1.0 {
-				pct := fmt.Sprintf("%d%%", int(a.prefs.Zoom()*100+0.5))
-				a.statusChip("status-zoom", nil, pct, false, i18n.T("点击重置缩放 (100%)"), a.resetZoom)
-			}
+				if a.prefs != nil && a.prefs.Zoom() != 1.0 {
+					pct := fmt.Sprintf("%d%%", int(a.prefs.Zoom()*100+0.5))
+					a.statusChip("status-zoom", nil, pct, false, i18n.T("点击重置缩放 (100%)"), a.resetZoom)
+				}
 
-			le := a.lineEndingLabel(a.doc)
-			a.statusChip("status-line-ending", nil, le, false, i18n.T("切换换行符 (LF / CRLF)"), a.toggleLineEnding)
+				if a.sourceMode {
+					le := a.lineEndingLabel(a.doc)
+					a.statusChip("status-line-ending", nil, le, false, i18n.T("切换换行符 (LF / CRLF)"), a.toggleLineEnding)
+				}
+			})
 		})
 	})
 }
@@ -573,6 +795,7 @@ func (a *App) statusChip(key string, icon *ui.SVG, label string, active bool, ti
 		s.Background(bg),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(pal.surfaceHover)),
+		controlTransition,
 	)
 	if tip != "" {
 		el.Tooltip(tip)
@@ -583,7 +806,7 @@ func (a *App) statusChip(key string, icon *ui.SVG, label string, active bool, ti
 			iconView(icon, 12.5, fg)
 		}
 		if label != "" {
-			ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(fg))
+			ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(fg))
 		}
 	})
 	return el
@@ -597,11 +820,12 @@ func (a *App) conflictBannerView(d *document, pal zinePalette) {
 	bar := ui.Row().Key("conflict-banner").Style(
 		s.Width(s.Fill),
 		s.Background(pal.accentSoft),
-		s.BorderWidth(0, 0, 1, 0),
-		s.BorderColor(pal.accent.Alpha(0.28)),
 		s.Padding(7, 16),
 		s.Align(s.Center),
 		s.Gap(10),
+		bannerTransition,
+		s.Enter(s.Opacity(0), s.Y(-6)),
+		s.Exit(s.Opacity(0), s.Y(-4)),
 	)
 	bar.Children(func() {
 		iconView(iconAlert, 14, pal.accent)
@@ -613,13 +837,7 @@ func (a *App) conflictBannerView(d *document, pal zinePalette) {
 	})
 }
 
-func (a *App) toastView(pal zinePalette) {
-	bg := pal.modalBg
-	border := pal.border
-	fg := pal.text
-	if a.toastKind == toastError {
-		border = pal.danger.Alpha(0.45)
-	}
+func (a *App) toastView() {
 	wrap := ui.Box().Key("toast-overlay").Style(
 		s.Position(s.Absolute), s.Right(18), s.Bottom(statusBarHeight+14), s.ZIndex(50),
 	)
@@ -627,34 +845,55 @@ func (a *App) toastView(pal zinePalette) {
 		pill := ui.Row().Key("toast-pill").Style(
 			s.Align(s.Center), s.Gap(10),
 			s.Padding(8, 13),
-			s.Radius(7),
-			s.Background(bg),
-			s.BorderWidth(1), s.BorderColor(border),
-			s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Color: pal.shadow}),
+			s.Radius(8),
+			s.Background(func() s.Color { a.watchModel(); return a.palette().modalBg }),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color {
+				a.watchModel()
+				pal := a.palette()
+				if a.toastKind == toastError {
+					return pal.danger.Alpha(0.42)
+				}
+				return pal.hairline
+			}),
+			s.Shadow(func() s.BoxShadow {
+				a.watchModel()
+				return s.BoxShadow{Y: 8, Blur: 22, Color: a.palette().shadow}
+			}),
+			toastTransition,
+			s.Enter(s.Opacity(0), s.Y(10)),
+			s.Exit(s.Opacity(0), s.Y(6)),
 		)
 		pill.Children(func() {
-			if a.toastKind == toastError {
-				iconView(iconAlert, 14, pal.danger)
-			}
-			ui.Text(a.toastText).Style(s.FontSize(12.5), s.TextColor(fg))
-			if a.toastUndo != nil {
-				undo := a.toastUndo
-				a.zineSmallBtn("toast-undo", i18n.T("撤销"), true, func() {
-					a.dismissToast()
-					undo()
-				})
-			}
-			a.zineIconBtn("toast-close", iconX, "", false, "", a.dismissToast)
+			ui.Dynamic(func() {
+				a.watchModel()
+				pal := a.palette()
+				if a.toastKind == toastError {
+					iconView(iconAlert, 14, pal.danger)
+				}
+				ui.Text(a.toastText).Style(s.FontSize(12.5), s.TextColor(pal.text))
+				if a.toastUndo != nil {
+					undo := a.toastUndo
+					a.zineSmallBtn("toast-undo", i18n.T("撤销"), true, func() {
+						a.dismissToast()
+						undo()
+					})
+				}
+				a.zineIconBtn("toast-close", iconX, "", false, "", a.dismissToast)
+			})
 		})
 	})
 }
 
-func (a *App) modalOverlayView(th *ui.Theme, pal zinePalette) {
+func (a *App) modalOverlayView(kind modalKind) {
 	scrim := ui.Column().Key("modal-scrim").Style(
 		s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 		s.ZIndex(80),
-		s.Background(pal.modalScrim),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().modalScrim }),
 		s.Align(s.Center), s.Justify(s.Center),
+		modalScrimTransition,
+		s.Enter(s.Opacity(0)),
+		s.Exit(s.Opacity(0)),
 	)
 	scrim.OnClick(func() {
 		a.closeModal()
@@ -672,17 +911,17 @@ func (a *App) modalOverlayView(th *ui.Theme, pal zinePalette) {
 		return false
 	})
 	scrim.Children(func() {
-		switch a.modal {
+		switch kind {
 		case modalPalette:
-			a.paletteModalView(pal)
+			a.paletteModalView()
 		case modalSearch:
-			a.searchModalView(pal)
+			a.searchModalView()
 		case modalSettings:
-			a.settingsModalView(th, pal)
+			a.settingsModalView()
 		case modalUnsaved:
-			a.unsavedModalView(pal)
+			a.unsavedModalView()
 		case modalRename:
-			a.renameModalView(pal)
+			a.renameModalView()
 		}
 	})
 }
@@ -694,12 +933,17 @@ func (a *App) closeModal() {
 	a.modelChanged()
 }
 
-func (a *App) renameModalView(pal zinePalette) {
+func (a *App) renameModalView() {
+	pal := a.palette()
 	card := ui.Column().Key("rename-modal").Style(
-		s.Width(380), s.Radius(10), s.Background(pal.modalBg),
-		s.BorderWidth(1), s.BorderColor(pal.border),
-		s.Shadow(s.BoxShadow{Y: 14, Blur: 34, Color: pal.shadow}),
+		s.Width(380), s.Radius(10),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().modalBg }),
+		s.BorderWidth(1), s.BorderColor(func() s.Color { a.watchModel(); return a.palette().hairline }),
+		s.Shadow(s.BoxShadow{Y: 16, Blur: 38, Color: pal.shadow}),
 		s.Padding(20), s.Gap(12),
+		modalCardTransition,
+		s.Enter(s.Opacity(0), s.Scale(0.98), s.Y(6)),
+		s.Exit(s.Opacity(0), s.Scale(0.98), s.Y(4)),
 	)
 	card.OnClick(func() {})
 	card.Children(func() {
@@ -707,9 +951,9 @@ func (a *App) renameModalView(pal zinePalette) {
 		inp := uimenu.BoundTextInput(a.renameInput)
 		inp.Key("rename-modal-input")
 		inp.Style(
-			s.Width(s.Fill), s.Height(32), s.Padding(4, 10),
-			s.FontSize(13), s.Radius(5),
-			s.Background(pal.paper), s.BorderWidth(1), s.BorderColor(pal.accent),
+			s.Width(s.Fill), s.Height(34), s.Padding(4, 10),
+			s.FontSize(13), s.Radius(6),
+			s.Background(pal.paper), s.BorderWidth(1), s.BorderColor(pal.accent.Alpha(0.75)),
 			s.TextColor(pal.text),
 		)
 		if a.renameFocusReq {
@@ -741,12 +985,17 @@ func (a *App) renameModalView(pal zinePalette) {
 	})
 }
 
-func (a *App) unsavedModalView(pal zinePalette) {
+func (a *App) unsavedModalView() {
+	pal := a.palette()
 	card := ui.Column().Key("unsaved-modal").Style(
-		s.Width(400), s.Radius(10), s.Background(pal.modalBg),
-		s.BorderWidth(1), s.BorderColor(pal.border),
-		s.Shadow(s.BoxShadow{Y: 14, Blur: 34, Color: pal.shadow}),
+		s.Width(400), s.Radius(10),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().modalBg }),
+		s.BorderWidth(1), s.BorderColor(func() s.Color { a.watchModel(); return a.palette().hairline }),
+		s.Shadow(s.BoxShadow{Y: 16, Blur: 38, Color: pal.shadow}),
 		s.Padding(20), s.Gap(12),
+		modalCardTransition,
+		s.Enter(s.Opacity(0), s.Scale(0.98), s.Y(6)),
+		s.Exit(s.Opacity(0), s.Scale(0.98), s.Y(4)),
 	)
 	card.OnClick(func() {}) // keep clicks inside modal from dismissing scrim
 	card.Children(func() {
@@ -812,6 +1061,7 @@ func (a *App) zineIconBtn(key string, icon *ui.SVG, label string, active bool, t
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(pal.surfaceHover)),
 		s.Pressed(s.Background(pal.surfaceActive)),
+		controlTransition,
 	)
 	if tip != "" {
 		el.Tooltip(tip)
@@ -832,19 +1082,18 @@ func (a *App) zineSmallBtn(key, label string, primary bool, onClick func()) ui.E
 	pal := a.palette()
 	bg := pal.surface
 	fg := pal.text
-	border := pal.border
-	hoverBg := pal.surfaceHover
+	hoverBg := pal.surfaceActive
 	if primary {
 		bg = pal.accent
 		fg = pal.accentText
-		border = pal.accent
 		hoverBg = pal.accent.Mix(white, 0.12)
 	}
 	el := ui.Row().Key(key).Style(
-		s.Align(s.Center), s.Justify(s.Center), s.Height(28), s.PaddingX(11), s.Radius(5),
-		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
+		s.Align(s.Center), s.Justify(s.Center), s.Height(28), s.PaddingX(12), s.Radius(6),
+		s.Background(bg),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(hoverBg)),
+		controlTransition,
 	)
 	el.OnClick(onClick)
 	el.Children(func() {
@@ -856,10 +1105,11 @@ func (a *App) zineSmallBtn(key, label string, primary bool, onClick func()) ui.E
 func (a *App) zineDangerBtn(key, label string, onClick func()) ui.Element {
 	pal := a.palette()
 	el := ui.Row().Key(key).Style(
-		s.Align(s.Center), s.Justify(s.Center), s.Height(28), s.PaddingX(11), s.Radius(5),
-		s.Background(pal.dangerSoft), s.BorderWidth(1), s.BorderColor(pal.danger.Alpha(0.35)),
+		s.Align(s.Center), s.Justify(s.Center), s.Height(28), s.PaddingX(12), s.Radius(6),
+		s.Background(pal.dangerSoft),
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(pal.danger), s.TextColor(white)),
+		controlTransition,
 	)
 	el.OnClick(onClick)
 	el.Children(func() {
@@ -871,19 +1121,25 @@ func (a *App) zineDangerBtn(key, label string, onClick func()) ui.Element {
 func (a *App) zineSwitch(key string, on bool, onToggle func()) ui.Element {
 	pal := a.palette()
 	trackBg := pal.switchOffBg
-	justify := s.Start
+	knobX := float32(0)
 	if on {
 		trackBg = pal.accent
-		justify = s.End
+		knobX = 16
 	}
 	track := ui.Row().Key(key).Style(
 		s.Width(36), s.Height(20), s.Radius(999), s.Padding(2),
-		s.Background(trackBg), s.Align(s.Center), s.Justify(justify),
+		s.Background(trackBg), s.Align(s.Center), s.Justify(s.Start),
 		s.Cursor(s.CursorPointer),
+		switchTrackTransition,
 	)
 	track.OnClick(onToggle)
 	track.Children(func() {
-		ui.Box().Style(s.Size(16), s.Radius(999), s.Background(white))
+		ui.Box().Key(key+"-knob").Style(
+			s.Size(16), s.Radius(999), s.Background(white),
+			s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: black.Alpha(0.18)}),
+			s.X(knobX),
+			switchKnobTransition,
+		)
 	})
 	return track
 }

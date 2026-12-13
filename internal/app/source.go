@@ -320,7 +320,7 @@ func (a *App) sourceEditorPane(d *document, pal zinePalette, pg editor.Page) {
 			gutterWidth = 56
 		}
 
-		maxW := float32(820)
+		maxW := float32(740)
 		if a.sourceSplit || (a.prefs != nil && a.prefs.FullWidth()) {
 			maxW = 0
 		}
@@ -536,10 +536,11 @@ func (a *App) sourceFindBar(d *document, pal zinePalette, pg editor.Page) {
 	bar := ui.Column().Key("source-find-bar").Style(
 		s.Width(s.Fill),
 		s.Background(pal.sidebarBg),
-		s.BorderWidth(0, 0, 1, 0),
-		s.BorderColor(pal.hairline),
-		s.Padding(6, 14),
+		s.Padding(7, 16),
 		s.Gap(6),
+		bannerTransition,
+		s.Enter(s.Opacity(0), s.Y(-5)),
+		s.Exit(s.Opacity(0), s.Y(-4)),
 	)
 	bar.Children(func() {
 		row1 := ui.Row().Key("source-find-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8))

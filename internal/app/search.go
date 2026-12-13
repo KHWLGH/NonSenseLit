@@ -235,29 +235,34 @@ func replaceAllString(src, query, replacement string, caseSensitive bool) (strin
 	return out, count
 }
 
-func (a *App) searchModalView(pal zinePalette) {
+func (a *App) searchModalView() {
+	pal := a.palette()
 	card := ui.Column().Key("project-search-modal").Style(
 		s.Width(640), s.Height(520), s.Radius(10),
-		s.Background(pal.modalBg), s.BorderWidth(1), s.BorderColor(pal.border),
-		s.Shadow(s.BoxShadow{Y: 16, Blur: 40, Color: pal.shadow}), s.Overflow(s.Clip),
+		s.Background(func() s.Color { a.watchModel(); return a.palette().modalBg }),
+		s.BorderWidth(1), s.BorderColor(func() s.Color { a.watchModel(); return a.palette().hairline }),
+		s.Shadow(s.BoxShadow{Y: 18, Blur: 44, Color: pal.shadow}), s.Overflow(s.Clip),
+		modalCardTransition,
+		s.Enter(s.Opacity(0), s.Scale(0.98), s.Y(6)),
+		s.Exit(s.Opacity(0), s.Scale(0.98), s.Y(4)),
 	)
 	card.OnClick(func() {})
 	card.Children(func() {
 		hdr := ui.Column().Style(
-			s.Width(s.Fill), s.Padding(14), s.Gap(8),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.hairline),
+			s.Width(s.Fill), s.Padding(14, 16), s.Gap(8),
+			s.Background(func() s.Color { a.watchModel(); return a.palette().modalShellBg }),
 		)
 		hdr.Children(func() {
 			row1 := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8))
 			row1.Children(func() {
-				iconView(iconSearch, 15, pal.textMuted)
+				iconView(iconSearch, 15, pal.textSubtle)
 				inp := uimenu.BoundTextInput(a.searchQuery)
 				inp.Key("project-search-input")
-				inp.Placeholder(i18n.T("在当前项目所有 Markdown 文档中搜索…"))
+				inp.Placeholder(tr("在项目中搜索…", "Search in project…"))
 				inp.Style(
-					s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(4, 9),
-					s.FontSize(13), s.Radius(5),
-					s.Background(pal.paper), s.BorderWidth(1), s.BorderColor(pal.border),
+					s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(4, 10),
+					s.FontSize(13), s.Radius(6),
+					s.Background(pal.paper),
 					s.TextColor(pal.text),
 				)
 				if a.searchFocusReq {
@@ -267,27 +272,38 @@ func (a *App) searchModalView(pal zinePalette) {
 				inp.OnChange(a.modelChanged)
 				a.textInputMenu(inp.Element)
 
-				a.zineIconBtn("project-search-case", nil, "Aa", a.searchCase, i18n.T("区分大小写"), func() {
-					a.searchCase = !a.searchCase
-					a.modelChanged()
+				ui.Dynamic(func() {
+					a.watchModel()
+					a.zineIconBtn("project-search-case", nil, "Aa", a.searchCase, i18n.T("区分大小写"), func() {
+						a.searchCase = !a.searchCase
+						a.modelChanged()
+					})
+					a.zineIconBtn("project-search-toggle-replace", iconArrowLeftRight, "", a.searchReplaceOpen, i18n.T("展开/收起替换"), func() {
+						a.searchReplaceOpen = !a.searchReplaceOpen
+						a.modelChanged()
+					})
+					a.zineIconBtn("project-search-close", iconX, "", false, i18n.T("关闭"), a.closeModal)
 				})
-				a.zineIconBtn("project-search-toggle-replace", iconArrowLeftRight, "", a.searchReplaceOpen, i18n.T("展开/收起替换"), func() {
-					a.searchReplaceOpen = !a.searchReplaceOpen
-					a.modelChanged()
-				})
-				a.zineIconBtn("project-search-close", iconX, "", false, i18n.T("关闭"), a.closeModal)
 			})
 
-			if a.searchReplaceOpen {
-				row2 := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingLeft(23))
+			ui.Show(func() bool {
+				a.watchModel()
+				return a.searchReplaceOpen
+			}, func() {
+				row2 := ui.Row().Key("project-replace-row").Style(
+					s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingLeft(23),
+					bannerTransition,
+					s.Enter(s.Opacity(0), s.Y(-4)),
+					s.Exit(s.Opacity(0), s.Y(-3)),
+				)
 				row2.Children(func() {
 					rep := uimenu.BoundTextInput(a.searchReplace)
 					rep.Key("project-replace-input")
 					rep.Placeholder(i18n.T("替换为…"))
 					rep.Style(
-						s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(4, 9),
-						s.FontSize(13), s.Radius(5),
-						s.Background(pal.paper), s.BorderWidth(1), s.BorderColor(pal.border),
+						s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(4, 10),
+						s.FontSize(13), s.Radius(6),
+						s.Background(pal.paper),
 						s.TextColor(pal.text),
 					)
 					a.textInputMenu(rep.Element)
@@ -297,13 +313,13 @@ func (a *App) searchModalView(pal zinePalette) {
 						a.modelChanged()
 					})
 				})
-			}
+			})
 
 			ui.Text(func() string {
 				a.watchModel()
 				q := a.searchQuery.Get()
 				if strings.TrimSpace(q) == "" {
-					return i18n.T("输入关键词开始搜索")
+					return ""
 				}
 				hits := a.SearchProjectLines(q, a.searchCase, 300)
 				seen := make(map[string]bool)
@@ -311,7 +327,7 @@ func (a *App) searchModalView(pal zinePalette) {
 					seen[h.Path] = true
 				}
 				return fmt.Sprintf(i18n.T("%d 个文件，共 %d 处匹配"), len(seen), len(hits))
-			}).Style(s.FontSize(11.5), s.TextColor(pal.textSubtle))
+			}).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textSubtle))
 		})
 
 		scroll := ui.ScrollView().Key("project-search-results").Style(
@@ -363,6 +379,7 @@ func (a *App) searchModalView(pal zinePalette) {
 							s.Radius(5), s.Align(s.Center), s.Gap(10),
 							s.Cursor(s.CursorPointer),
 							s.Hover(s.Background(pal.surfaceHover)),
+							controlTransition,
 						)
 						row.OnClick(func() {
 							a.closeModal()

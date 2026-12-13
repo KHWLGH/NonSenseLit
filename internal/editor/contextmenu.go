@@ -84,6 +84,47 @@ func glassMenuColors(t *ui.Theme, pg Page) glassMenuPalette {
 	hi := uimenu.Highlight(t.Dark)
 	if t.Dark {
 		text := t.Text.Mix(white, 0.22)
+		if pg.VellumMenu {
+			base := pg.Popover
+			if base.A == 0 {
+				base = s.Hex("#1B1B20")
+			}
+			return glassMenuPalette{
+				dark:      true,
+				glassTint: base.Alpha(0.92),
+				clarity:   0.12,
+				sheenTop:  white.Alpha(0.03),
+				sheenBot:  s.Transparent,
+				rimGrad: ui.LinearGradient{
+					Angle: 145,
+					Stops: []ui.GradientStop{
+						{Color: white.Alpha(0.14), At: 0},
+						{Color: white.Alpha(0.07), At: 0.5},
+						{Color: white.Alpha(0.10), At: 1},
+					},
+				},
+				shadow:           black.Alpha(0.46),
+				text:             text,
+				icon:             text.Alpha(0.84),
+				muted:            text.Alpha(0.54),
+				disabled:         text.Alpha(0.35),
+				sep:              white.Alpha(0.09),
+				accent:           accent,
+				onAccent:         onAccent,
+				onAccentMuted:    onAccent.Alpha(0.84),
+				highlight:        hi.Fill,
+				onHighlight:      hi.OnFill,
+				onHighlightMuted: hi.OnFillMuted,
+				parentHover:      hi.ParentFill,
+				dangerInk:        dangerInk,
+				dangerFill:       dangerFill,
+				onDanger:         white,
+				quickActiveBg:    accent.Alpha(0.24),
+				quickActiveInk:   accent.Mix(onAccent, 0.42),
+				hoverBg:          white.Alpha(0.08),
+				ringColor:        white.Alpha(0.88),
+			}
+		}
 
 		return glassMenuPalette{
 			dark:      true,
@@ -132,6 +173,43 @@ func glassMenuColors(t *ui.Theme, pg Page) glassMenuPalette {
 	muted := pg.Caption
 	if muted.A == 0 {
 		muted = t.TextMuted
+	}
+	if pg.VellumMenu {
+		return glassMenuPalette{
+			dark:      false,
+			glassTint: popover.Alpha(0.94),
+			clarity:   0.10,
+			sheenTop:  white.Alpha(0.14),
+			sheenBot:  s.Transparent,
+			rimGrad: ui.LinearGradient{
+				Angle: 145,
+				Stops: []ui.GradientStop{
+					{Color: t.Text.Alpha(0.11), At: 0},
+					{Color: t.Text.Alpha(0.08), At: 0.5},
+					{Color: t.Text.Alpha(0.11), At: 1},
+				},
+			},
+			shadow:           t.Text.Alpha(0.11),
+			text:             t.Text,
+			icon:             icon,
+			muted:            muted,
+			disabled:         t.Text.Alpha(0.34),
+			sep:              t.Text.Alpha(0.075),
+			accent:           accent,
+			onAccent:         onAccent,
+			onAccentMuted:    onAccent.Alpha(0.86),
+			highlight:        hi.Fill,
+			onHighlight:      hi.OnFill,
+			onHighlightMuted: hi.OnFillMuted,
+			parentHover:      hi.ParentFill,
+			dangerInk:        dangerInk,
+			dangerFill:       dangerFill,
+			onDanger:         white,
+			quickActiveBg:    accent.Alpha(0.13),
+			quickActiveInk:   accent,
+			hoverBg:          t.Text.Alpha(0.05),
+			ringColor:        t.Text.Alpha(0.68),
+		}
 	}
 	return glassMenuPalette{
 		dark:      false,

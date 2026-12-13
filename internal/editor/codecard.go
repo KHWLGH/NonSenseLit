@@ -71,6 +71,7 @@ func (e *Editor) populateCodeDecoration(d *decoration, b *document.Block, r row)
 	d.codeExpandable = r.codeExpandable
 	d.codeLineCount = codeLineCount(b.Text())
 	d.codeNoWrap = e.isCodeNoWrap(b)
+	d.codeHideDots = e.page.CodeCard.HideWindowDots
 }
 
 type codeLabelKey struct {
@@ -117,6 +118,9 @@ func codeHeaderRect(d decoration) ui.Rect {
 }
 
 func codeHasWindowDots(d decoration) bool {
+	if d.codeHideDots {
+		return false
+	}
 	z := codeDecZoom(d)
 	return d.rect.W >= 240*z
 }

@@ -31,6 +31,8 @@ type layoutPageKey struct {
 	codeNoWrap                    bool
 	codeMaxHeight, imageMaxHeight float32
 	compactMargins                bool
+	symmetricMargins              bool
+	hideStarter                   bool
 }
 
 func sameLayoutPageKey(a, b layoutPageKey) bool {
@@ -46,6 +48,8 @@ func sameLayoutPageKey(a, b layoutPageKey) bool {
 		a.codeMaxHeight == b.codeMaxHeight &&
 		a.imageMaxHeight == b.imageMaxHeight &&
 		a.compactMargins == b.compactMargins &&
+		a.symmetricMargins == b.symmetricMargins &&
+		a.hideStarter == b.hideStarter &&
 		samePage(a.page, b.page)
 }
 
@@ -159,6 +163,7 @@ type Editor struct {
 	// layout left room for the starter.
 	contentEnd     float32
 	laidBlank      bool
+	hideStarter    bool
 	dropFiles      func([]string, int)
 	fileOver       float32
 	fileDragInside bool
@@ -408,6 +413,7 @@ type decoration struct {
 	codeExpandable bool
 	codeLineCount  int
 	codeNoWrap     bool
+	codeHideDots   bool
 	yApplied       float64
 }
 
@@ -723,6 +729,11 @@ type Options struct {
 	// Footer, when set, draws below the document, in the page's text
 	// column.
 	Footer func()
+	// HideStarter suppresses the blank-page quick-start chip bar for pure-paper hosts.
+	HideStarter bool
+	// SymmetricMargins keeps left and right page gutters strictly equal so
+	// prose stays geometrically centered inside the editor pane at every width.
+	SymmetricMargins bool
 	// DrawAnnotations lets the marks in view draw themselves, one after
 	// another, the first time this editor shows its document.
 	DrawAnnotations bool
@@ -971,6 +982,7 @@ func View(e *Editor, o Options) ui.Element {
 	mount.applyOptions = func() {
 		o = mount.options
 		e.noAutoPair, e.autoSpace, e.copyPlainText, e.codeNoWrap = o.NoAutoPair, o.AutoSpace, o.CopyPlainText, o.CodeNoWrap
+		e.hideStarter = o.HideStarter
 		e.noCodeAutoFormat = o.NoCodeAutoFormat
 		e.codeMaxHeight, e.imageMaxHeight = o.CodeMaxHeight, o.ImageMaxHeight
 		if e.ReadOnly {
@@ -1420,7 +1432,7 @@ func View(e *Editor, o Options) ui.Element {
 				}
 				ui.DynamicOn(func() starterState {
 					layoutUpdate.Get()
-					return starterState{!e.ReadOnly && e.Blank() && e.mark == nil && !e.slashOpen, e.dropFiles != nil, e.contentEnd, e.padding, e.bodyWidth()}
+					return starterState{!e.ReadOnly && !e.hideStarter && e.Blank() && e.mark == nil && !e.slashOpen, e.dropFiles != nil, e.contentEnd, e.padding, e.bodyWidth()}
 				}, func(v starterState) {
 					if v.visible {
 						e.starter()
@@ -1666,19 +1678,21 @@ func (e *Editor) layout(o Options) {
 	z := e.zoomFactor()
 	defer func() { e.laidInline = e.inlineEditing }()
 	pageKey := layoutPageKey{
-		has:            true,
-		page:           e.page,
-		fontSize:       o.FontSize,
-		lineHeight:     o.LineHeight,
-		fontFamily:     o.FontFamily,
-		column:         o.Column,
-		zoom:           z,
-		fullWidth:      o.FullWidth,
-		noteKey:        e.noteKey(),
-		codeNoWrap:     e.codeNoWrap,
-		codeMaxHeight:  o.CodeMaxHeight,
-		imageMaxHeight: o.ImageMaxHeight,
-		compactMargins: o.CompactMargins,
+		has:              true,
+		page:             e.page,
+		fontSize:         o.FontSize,
+		lineHeight:       o.LineHeight,
+		fontFamily:       o.FontFamily,
+		column:           o.Column,
+		zoom:             z,
+		fullWidth:        o.FullWidth,
+		noteKey:          e.noteKey(),
+		codeNoWrap:       e.codeNoWrap,
+		codeMaxHeight:    o.CodeMaxHeight,
+		imageMaxHeight:   o.ImageMaxHeight,
+		compactMargins:   o.CompactMargins,
+		symmetricMargins: o.SymmetricMargins,
+		hideStarter:      o.HideStarter,
 	}
 	finishResize := e.resizePending && (!o.Resizing || e.resizeBatch)
 	refreshResize := e.resizePending && e.resizeScroll != e.Scroll.Y()
@@ -1749,6 +1763,13 @@ func (e *Editor) layout(o Options) {
 	} else if o.CompactMargins {
 		e.padding = max(24, centerPad)
 		e.rightPadding = max(24, centerPad)
+	} else if o.SymmetricMargins {
+		minSide := float32(80)
+		if !o.FullWidth && o.Width < 760 {
+			minSide = max(56, o.Width*0.10)
+		}
+		e.padding = max(minSide, centerPad)
+		e.rightPadding = max(minSide, centerPad)
 	} else {
 		e.padding = max(80, centerPad)
 		minRight := min(float32(46), max(24, o.Width*0.12))
@@ -1936,7 +1957,7 @@ func (e *Editor) layout(o Options) {
 	}
 	e.contentEnd = y
 	e.height = y + pageBottom
-	e.laidBlank = e.Blank()
+	e.laidBlank = !e.hideStarter && e.Blank()
 	if e.laidBlank {
 		e.height += starterRoom
 	}
@@ -2962,6 +2983,9 @@ func (e *Editor) paintHint(p *ui.Painter, bounds ui.Rect, r row, t *ui.Theme) {
 	}
 	line := r.layout.Caret(0)
 	span := ui.Span{Text: hint, Style: s.Of(s.FontSize(size*e.zoomFactor()), s.TextColor(e.page.Placeholder))}
+	if e.fontFamily != "" {
+		span.Style = s.Of(span.Style, s.Font(bodyFamily(e.fontFamily)))
+	}
 	if b.Kind == "heading" {
 		span.Style = s.Of(span.Style, s.FontWeight(s.Weight(e.page.HeadingFontWeight())))
 	}

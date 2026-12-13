@@ -110,6 +110,11 @@ type App struct {
 	projectSwitcherOpen *ui.Signal[bool]
 	moreMenuOpen        *ui.Signal[bool]
 
+	// Subtle hover states for receding editorial chrome & resize handle.
+	topBarHovered      *ui.Signal[bool]
+	statusBarHovered   *ui.Signal[bool]
+	sidebarEdgeHovered *ui.Signal[bool]
+
 	// Outline sidebar drag-reorder state.
 	outlineDrag *outlineDragState
 
@@ -223,6 +228,9 @@ func New(cfg Config) (*App, error) {
 		sidebarWidth:        p.EffectiveSidebarWidth(),
 		projectSwitcherOpen: ui.NewSignal(false),
 		moreMenuOpen:        ui.NewSignal(false),
+		topBarHovered:       ui.NewSignal(false),
+		statusBarHovered:    ui.NewSignal(false),
+		sidebarEdgeHovered:  ui.NewSignal(false),
 		renameInput:         ui.NewSignal(""),
 		paletteQuery:        ui.NewSignal(""),
 		searchQuery:         ui.NewSignal(""),
@@ -922,7 +930,7 @@ func (a *App) toggleFullWidth() {
 		return
 	}
 	if a.prefs.FullWidth() {
-		a.prefs.Page = "medium"
+		a.prefs.Page = ""
 	} else {
 		a.prefs.Page = "full"
 	}
