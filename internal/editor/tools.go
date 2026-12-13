@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -34,10 +34,8 @@ func (e *Editor) insertItemAfter(prepare func(), item insertion) {
 			e.Engine.Insert(document.Columns())
 		case "rule":
 			e.Engine.Insert(document.NewBlock("rule", ""))
-		case "image", "pdf", "epub", "html", "db-link", "db-new", "card":
-			// The host or inline picker completes the insertion after slash cleanup.
-		case "wiki":
-			e.Engine.Replace(e.Caret, e.Caret, "[[")
+		case "image":
+			// The host picks and inserts the image after slash cleanup.
 		case "mermaid-flow":
 			e.InsertMermaidFlowchart()
 		case "mermaid-seq":
@@ -46,8 +44,6 @@ func (e *Editor) insertItemAfter(prepare func(), item insertion) {
 			e.InsertMermaidState()
 		case "mermaid-timeline":
 			e.InsertMermaidTimeline()
-		case "whiteboard":
-			e.InsertWhiteboard()
 		case "toggle":
 			e.Engine.SetKind("toggle", 0)
 			e.Engine.OpenToggle(e.Engine.LeafAt(e.Caret).Block.ID)
@@ -66,27 +62,6 @@ func (e *Editor) insertItemAfter(prepare func(), item insertion) {
 	e.sync()
 	if item.kind == "image" && e.attach != nil {
 		e.attach()
-	}
-	if item.kind == "pdf" && e.attachPDF != nil {
-		e.attachPDF()
-	}
-	if item.kind == "epub" && e.attachEPUB != nil {
-		e.attachEPUB()
-	}
-	if item.kind == "html" && e.attachHTML != nil {
-		e.attachHTML()
-	}
-	if item.kind == "db-link" && e.listDatabases != nil {
-		e.dbPickerOpen = true
-		e.dbPickerQuery = ""
-	}
-	if item.kind == "db-new" && e.createDatabase != nil {
-		if targetRel, viewID, snapMD, err := e.createDatabase(i18n.T("未命名数据库")); err == nil && targetRel != "" {
-			e.InsertDatabaseEmbed(targetRel, viewID, snapMD, dbDefaultInlineH)
-		}
-	}
-	if item.kind == "card" && e.pickCard != nil {
-		e.pickCard()
 	}
 }
 
@@ -219,24 +194,22 @@ func (e *Editor) moreMenu() {
 				}
 			})
 		case "code":
-			if !isWhiteboardBlock(leaf.Block) {
-				m.Separator()
-				if !isMermaidBlock(leaf.Block) {
-					GlassMenuItem(m, iconSparkles, i18n.T("格式化代码")).
-						Disabled(!CanFormatCodeLanguage(leaf.Block.Language) || strings.TrimSpace(leaf.Block.Text()) == "").
-						OnClick(func() {
-							e.FormatCodeBlock(leaf.Block.ID)
-							e.Focus()
-						})
-					GlassCheckMenuItem(m, iconWrapText, i18n.T("自动换行"), !e.isCodeNoWrap(leaf.Block)).OnClick(func() {
-						e.ToggleCodeWrap(leaf.Block.ID)
+			m.Separator()
+			if !isMermaidBlock(leaf.Block) {
+				GlassMenuItem(m, iconSparkles, i18n.T("格式化代码")).
+					Disabled(!CanFormatCodeLanguage(leaf.Block.Language) || strings.TrimSpace(leaf.Block.Text()) == "").
+					OnClick(func() {
+						e.FormatCodeBlock(leaf.Block.ID)
 						e.Focus()
 					})
-				}
-				GlassMenuItem(m, iconCopy, i18n.T("复制代码")).OnClick(func() {
-					e.copyBlock(leaf.Block.ID)
+				GlassCheckMenuItem(m, iconWrapText, i18n.T("自动换行"), !e.isCodeNoWrap(leaf.Block)).OnClick(func() {
+					e.ToggleCodeWrap(leaf.Block.ID)
+					e.Focus()
 				})
 			}
+			GlassMenuItem(m, iconCopy, i18n.T("复制代码")).OnClick(func() {
+				e.copyBlock(leaf.Block.ID)
+			})
 		case "cell":
 			m.Separator()
 			GlassSubmenuItem(m, iconTable, i18n.T("表格"), func(sub *PopupMenu) {
@@ -467,6 +440,11 @@ func (e *Editor) blockByID(id string) *document.Block {
 	return e.Engine.BlockByID(id)
 }
 
+// WordCount returns the document's word count (CJK characters plus Latin/numeric runs).
+func (e *Editor) WordCount() int {
+	return e.wordCount()
+}
+
 // wordCount counts the document as Chinese writers do: each Han
 // character, kana or hangul is a word, as is each run of other letters and
 // digits. It streams over leaf blocks without flattening the full document text.
@@ -641,10 +619,7 @@ func (e *Editor) clearSlashDismissed(id string) {
 func (e *Editor) dismissInlineMenusOnPaste(startID string) {
 	afterID := e.Engine.LeafAt(e.Caret).Block.ID
 	e.dismissSlash(startID, afterID)
-	if e.wiki.open {
-		e.wiki.open, e.wiki.dismissed = false, e.wiki.start
-		e.wiki.dismissSticky = true
-	}
+	e.dismissLinkComplete()
 	if e.complete.open {
 		e.complete.open, e.complete.dismissed = false, e.complete.start
 	}

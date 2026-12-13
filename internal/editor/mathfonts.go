@@ -8,8 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/pdf"
-	"github.com/Ciao1019/ArcMD/internal/tex"
+	"github.com/KHWLGH/NonSenseLit/internal/pdf"
+	"github.com/KHWLGH/NonSenseLit/internal/tex"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"

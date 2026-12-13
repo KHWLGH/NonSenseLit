@@ -7,11 +7,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/tex"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
-	"github.com/Ciao1019/ArcMD/internal/uimenu"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/tex"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/uimenu"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -98,30 +98,9 @@ func BlockExcerpt(b *document.Block) string {
 	}
 	switch b.Kind {
 	case "image":
-		clean, _ := ParsePDFURLPage(b.URL)
-		if IsBookURL(b.URL) {
-			clean, _, _ = ParseBookURLRef(b.URL)
-		}
+		clean := b.URL
 		if name := clean[strings.LastIndex(clean, "/")+1:]; name != "" {
-			if IsPDFURL(clean) {
-				return "PDF · " + name
-			}
-			if IsEPUBURL(clean) {
-				return "EPUB · " + name
-			}
-			if IsHTMLURL(clean) {
-				return "HTML · " + name
-			}
 			return i18n.T("图片 · ") + name
-		}
-		if IsPDFURL(clean) {
-			return "PDF"
-		}
-		if IsEPUBURL(clean) {
-			return "EPUB"
-		}
-		if IsHTMLURL(clean) {
-			return "HTML"
 		}
 		return i18n.T("图片")
 	case "table":

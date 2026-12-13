@@ -4,7 +4,7 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 )
 
 // relayoutText reshapes one top-level block and translates the following

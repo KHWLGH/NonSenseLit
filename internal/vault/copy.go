@@ -83,7 +83,7 @@ func ImportFolder(src, root, dir string) (string, error) {
 	if base == "" || base == "." || base == ".." || base == "/" || base == string(filepath.Separator) || base == filepath.VolumeName(clean) {
 		return "", fmt.Errorf("vault: invalid folder %q", src)
 	}
-	if skipDir(base) || base == "assets" {
+	if skipDir(base) || IsAssetsDirName(base) {
 		return "", fmt.Errorf("vault: cannot import folder %q", base)
 	}
 	dstParent, err := resolveTargetDir(root, dir)

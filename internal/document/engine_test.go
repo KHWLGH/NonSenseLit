@@ -843,7 +843,7 @@ func TestPrependMarkdownPrefixPreservesExistingContent(t *testing.T) {
 }
 
 func TestTypingAndEnterAfterLinkDoNotExtendLink(t *testing.T) {
-	url := "https://github.com/Ciao1019/ArcMD/issues/20"
+	url := "https://github.com/KHWLGH/NonSenseLit/issues/20"
 	d := New()
 	d.Blocks = []*Block{{
 		ID:   NewID(),
@@ -951,37 +951,12 @@ func TestRemoveBlockWhiteboardAndColumns(t *testing.T) {
 		t.Fatalf("Validate after structural guard: %v", err)
 	}
 
-	// Enter on an inline excalidraw code block inserts a paragraph below instead of splitting JSON.
-	inlineBoard := NewBlock("code", `{"type":"excalidraw","version":2,"elements":[]}`)
-	inlineBoard.Language = "excalidraw"
-	e = blocks(inlineBoard)
-	e.SetSelection(4, 4)
-	e.Enter(false)
-	if len(e.Doc.Blocks) != 2 || e.Doc.Blocks[0].Kind != "code" || e.Doc.Blocks[0].Text() != `{"type":"excalidraw","version":2,"elements":[]}` || e.Doc.Blocks[1].Kind != "paragraph" {
-		t.Fatalf("Enter on excalidraw block corrupted blocks: %+v", e.Doc.Blocks)
-	}
-	if err := e.Doc.Validate(); err != nil {
-		t.Fatalf("Validate after Enter on excalidraw: %v", err)
-	}
-
-	// Multi-block Replace starting at an excalidraw code block or image clears metadata cleanly.
-	e = blocks(inlineBoard.Clone(), NewBlock("paragraph", "After"))
-	leaf0 := e.Doc.Leaves()[0]
-	leaf1 := e.Doc.Leaves()[1]
-	e.Replace(leaf0.Start, leaf1.Start+2, "")
-	if len(e.Doc.Blocks) != 1 || e.Doc.Blocks[0].Kind != "paragraph" || e.Doc.Blocks[0].Language != "" || e.Doc.Blocks[0].Text() != "ter" {
-		t.Fatalf("multi-block Replace from excalidraw leaked JSON/language: %+v", e.Doc.Blocks)
-	}
-	if err := e.Doc.Validate(); err != nil {
-		t.Fatalf("Validate after multi-block Replace from excalidraw: %v", err)
-	}
-
-	img := NewBlock("image", "手绘白板")
-	img.URL = "assets/w.excalidraw.svg"
+	img := NewBlock("image", "图片")
+	img.URL = "assets/photo.png"
 	img.ImageWidth = 360
 	e = blocks(img, NewBlock("paragraph", "After"))
-	leaf0 = e.Doc.Leaves()[0]
-	leaf1 = e.Doc.Leaves()[1]
+	leaf0 := e.Doc.Leaves()[0]
+	leaf1 := e.Doc.Leaves()[1]
 	e.Replace(leaf0.Start, leaf1.Start+2, "")
 	if len(e.Doc.Blocks) != 1 || e.Doc.Blocks[0].Kind != "paragraph" || e.Doc.Blocks[0].URL != "" || e.Doc.Blocks[0].ImageWidth != 0 || e.Doc.Blocks[0].Text() != "ter" {
 		t.Fatalf("multi-block Replace from image leaked URL/ImageWidth: %+v", e.Doc.Blocks)

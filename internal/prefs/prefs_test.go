@@ -1,31 +1,228 @@
 package prefs
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestRoundTrip(t *testing.T) {
+func TestRoundTripAndDefaults(t *testing.T) {
 	s := Store{Path: filepath.Join(t.TempDir(), "sub", "prefs.json")}
 	p, err := s.Load()
 	if err != nil || p.Typewriter || p.Version != CurrentVersion {
 		t.Fatalf("defaults %+v %v", p, err)
 	}
+	if !p.SidebarOpen || !p.ImageCopyExternal {
+		t.Fatalf("expected SidebarOpen=true and ImageCopyExternal=true by default, got %+v", p)
+	}
+	if p.EffectiveTheme() != ThemeBungaku || p.EffectiveSidebarTab() != SidebarTabFiles ||
+		p.EffectiveImageInsertMode() != ImageInsertInPlace ||
+		p.EffectiveImageAssetsStyle() != ImageAssetsSubdir ||
+		p.EffectiveImageClipboardFallback() != ImageClipboardAssets {
+		t.Fatalf("unexpected effective defaults: %+v", p)
+	}
+
 	p.Typewriter = true
-	p.Keys = map[string]string{"palette": "Cmd+J"}
-	p.TourSeen = true
+	p.DrawAnnotations = true
+	p.NoDim = true
+	p.NoAutosave = true
+	p.AutoSpace = true
+	p.CodeNoWrap = true
+	p.NoCodeAutoFormat = true
+	p.NoDefaultTitle = true
+	p.Keys = map[string]string{"palette": "Ctrl+P"}
 	if err := s.Save(p); err != nil {
 		t.Fatal(err)
 	}
 	q, err := s.Load()
-	if err != nil || !q.Typewriter || q.Keys["palette"] != "Cmd+J" || !q.TourSeen {
+	if err != nil || !q.Typewriter || !q.DrawAnnotations || !q.NoDim || !q.NoAutosave ||
+		!q.AutoSpace || !q.CodeNoWrap || !q.NoCodeAutoFormat || !q.NoDefaultTitle ||
+		q.Keys["palette"] != "Ctrl+P" {
 		t.Fatalf("loaded %+v %v", q, err)
 	}
-	os.WriteFile(s.Path, []byte(`{"version": 9}`), 0o644)
+	if err := os.WriteFile(s.Path, []byte(`{"version": 9}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Load(); err == nil {
 		t.Error("newer version accepted")
+	}
+}
+
+func TestThemeSidebarStatusBarAndImagePolicyRoundTrip(t *testing.T) {
+	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
+
+	// Partial JSON omitting bools must still default SidebarOpen and ImageCopyExternal to true.
+	if err := os.WriteFile(s.Path, []byte(`{"version":1,"theme":"midnight"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Theme != ThemeMidnight || p.EffectiveTheme() != ThemeMidnight || !IsDarkTheme(p.EffectiveTheme()) {
+		t.Fatalf("midnight theme mismatch: %+v", p)
+	}
+	if !p.SidebarOpen || !p.ImageCopyExternal {
+		t.Fatalf("partial JSON did not default SidebarOpen/ImageCopyExternal to true: %+v", p)
+	}
+
+	// Explicit false values must persist cleanly across Save -> Load.
+	p.Theme = ThemeSepia
+	p.SidebarOpen = false
+	p.SidebarTab = SidebarTabOutline
+	p.StatusBarHidden = true
+	p.ImageInsertMode = ImageInsertAssets
+	p.ImageCopyExternal = false
+	p.ImageAssetsStyle = ImageAssetsFilename
+	p.ImageClipboardFallback = ImageClipboardSameDir
+	if err := s.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Theme != ThemeSepia || IsDarkTheme(got.EffectiveTheme()) {
+		t.Fatalf("theme roundtrip = %q", got.Theme)
+	}
+	if got.SidebarOpen || got.SidebarTab != SidebarTabOutline || got.EffectiveSidebarTab() != SidebarTabOutline || !got.StatusBarHidden {
+		t.Fatalf("sidebar/statusbar roundtrip = %+v", got)
+	}
+	if got.ImageInsertMode != ImageInsertAssets || got.EffectiveImageInsertMode() != ImageInsertAssets ||
+		got.ImageCopyExternal ||
+		got.ImageAssetsStyle != ImageAssetsFilename || got.EffectiveImageAssetsStyle() != ImageAssetsFilename ||
+		got.ImageClipboardFallback != ImageClipboardSameDir || got.EffectiveImageClipboardFallback() != ImageClipboardSameDir {
+		t.Fatalf("image policy roundtrip = %+v", got)
+	}
+
+	// All 4 themes and all 3 asset styles validate and round-trip.
+	for _, th := range Themes {
+		if !IsValidTheme(th) {
+			t.Fatalf("IsValidTheme(%q) = false", th)
+		}
+		got.Theme = th
+		if err := s.Save(got); err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := s.Load()
+		if err != nil || reloaded.Theme != th || reloaded.EffectiveTheme() != th {
+			t.Fatalf("theme %q failed roundtrip: %+v, %v", th, reloaded, err)
+		}
+	}
+	for _, st := range ImageAssetsStyles {
+		got.ImageAssetsStyle = st
+		if err := s.Save(got); err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := s.Load()
+		if err != nil || reloaded.ImageAssetsStyle != st || reloaded.EffectiveImageAssetsStyle() != st {
+			t.Fatalf("assets style %q failed roundtrip: %+v, %v", st, reloaded, err)
+		}
+	}
+
+	// Unknown enum values normalize safely to defaults.
+	badJSON := `{"version":1,"theme":"neon","sidebarTab":"graph","imageInsertMode":"cloud","imageAssetsStyle":"weird","imageClipboardFallback":"tmp"}`
+	if err := os.WriteFile(s.Path, []byte(badJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sanitized, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sanitized.Theme != "" || sanitized.EffectiveTheme() != ThemeBungaku ||
+		sanitized.SidebarTab != "" || sanitized.EffectiveSidebarTab() != SidebarTabFiles ||
+		sanitized.ImageInsertMode != "" || sanitized.EffectiveImageInsertMode() != ImageInsertInPlace ||
+		sanitized.ImageAssetsStyle != "" || sanitized.EffectiveImageAssetsStyle() != ImageAssetsSubdir ||
+		sanitized.ImageClipboardFallback != "" || sanitized.EffectiveImageClipboardFallback() != ImageClipboardAssets {
+		t.Fatalf("invalid enum values were not normalized: %+v", sanitized)
+	}
+}
+
+func TestRecentProjectsAndProjectSessions(t *testing.T) {
+	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
+	projA := filepath.Join(t.TempDir(), "ProjectA")
+	projB := filepath.Join(t.TempDir(), "ProjectB")
+
+	p := Default()
+	p.AddRecentProject("relative/ignored")
+	if len(p.RecentProjects) != 0 || p.LastProject != "" {
+		t.Fatalf("relative path should be ignored: %+v", p)
+	}
+	p.AddRecentProject(projA)
+	p.AddRecentProject(projB)
+	p.AddRecentProject(projA) // moves projA back to front without duplicating
+	if !slices.Equal(p.RecentProjects, []string{filepath.Clean(projA), filepath.Clean(projB)}) || p.LastProject != filepath.Clean(projA) {
+		t.Fatalf("recent projects = %v, last = %q", p.RecentProjects, p.LastProject)
+	}
+
+	p.SetProjectSession(projA, ProjectSession{
+		LastDoc:      "./notes/chapter1.md",
+		SidebarOpen:  false,
+		SidebarTab:   SidebarTabOutline,
+		ExpandedDirs: []string{"notes", "notes/", "../escape", "archive/2026"},
+	})
+	p.SetProjectSession(projB, ProjectSession{
+		LastDoc:     "../escape.md",
+		SidebarOpen: true,
+		SidebarTab:  "bogus",
+	})
+
+	if err := s.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessA, ok := loaded.ProjectSessionOf(projA)
+	if !ok || sessA.LastDoc != "notes/chapter1.md" || sessA.SidebarOpen || sessA.SidebarTab != SidebarTabOutline ||
+		!slices.Equal(sessA.ExpandedDirs, []string{"notes", "archive/2026"}) {
+		t.Fatalf("sessA = %+v, ok=%v", sessA, ok)
+	}
+	sessB, ok := loaded.ProjectSessionOf(projB)
+	if !ok || sessB.LastDoc != "" || !sessB.SidebarOpen || sessB.EffectiveSidebarTab() != SidebarTabFiles {
+		t.Fatalf("sessB = %+v, ok=%v", sessB, ok)
+	}
+
+	// Missing project returns safe default session (SidebarOpen=true).
+	miss, ok := loaded.ProjectSessionOf(filepath.Join(t.TempDir(), "Unknown"))
+	if ok || !miss.SidebarOpen || miss.EffectiveSidebarTab() != SidebarTabFiles {
+		t.Fatalf("missing session = %+v, ok=%v", miss, ok)
+	}
+
+	// Partial ProjectSession JSON without sidebarOpen defaults to true.
+	var partial ProjectSession
+	if err := json.Unmarshal([]byte(`{"lastDoc":"README.md"}`), &partial); err != nil {
+		t.Fatal(err)
+	}
+	if !partial.SidebarOpen || partial.LastDoc != "README.md" {
+		t.Fatalf("partial ProjectSession = %+v", partial)
+	}
+
+	// Cap at MaxRecentProjects.
+	base := t.TempDir()
+	for i := 0; i < MaxRecentProjects+5; i++ {
+		loaded.AddRecentProject(filepath.Join(base, "p", string(rune('a'+i))))
+	}
+	if len(loaded.RecentProjects) != MaxRecentProjects {
+		t.Fatalf("RecentProjects len = %d; want %d", len(loaded.RecentProjects), MaxRecentProjects)
+	}
+
+	loaded.RemoveRecentProject(loaded.LastProject)
+	if loaded.LastProject != "" || len(loaded.RecentProjects) != MaxRecentProjects-1 {
+		t.Fatalf("RemoveRecentProject failed: last=%q len=%d", loaded.LastProject, len(loaded.RecentProjects))
+	}
+}
+
+func TestDefaultConfigDirEnvOverride(t *testing.T) {
+	custom := filepath.Join(t.TempDir(), "custom-home")
+	t.Setenv("NONSENSELIT_HOME", custom)
+	got, err := DefaultConfigDir()
+	if err != nil || got != filepath.Clean(custom) {
+		t.Fatalf("DefaultConfigDir = (%q, %v); want (%q, nil)", got, err, filepath.Clean(custom))
 	}
 }
 
@@ -59,7 +256,9 @@ func TestReadingPreferencesDefaultsAndRoundTrip(t *testing.T) {
 	if err != nil || q.FontSize != 22 || q.LineHeight != 1.9 || !q.NoAutoPair {
 		t.Fatal(q, err)
 	}
-	os.WriteFile(s.Path, []byte(`{"version":1,"fontSize":9999,"lineHeight":-2}`), 0600)
+	if err := os.WriteFile(s.Path, []byte(`{"version":1,"fontSize":9999,"lineHeight":-2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	q, err = s.Load()
 	if err != nil || q.ReadingSize() != 16 || q.ReadingLine() != 1.625 {
 		t.Fatal("invalid reading values", q, err)
@@ -68,7 +267,8 @@ func TestReadingPreferencesDefaultsAndRoundTrip(t *testing.T) {
 
 func TestFontAndPageWidth(t *testing.T) {
 	store := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p := &Prefs{Font: "serif", Page: "wide"}
+	p := Default()
+	p.Font, p.Page = "serif", "wide"
 	if err := store.Save(p); err != nil {
 		t.Fatal(err)
 	}
@@ -93,20 +293,10 @@ func TestFontAndPageWidth(t *testing.T) {
 	}
 }
 
-func TestLoadUnknownAIProtocol(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	if err := os.WriteFile(s.Path, []byte(`{"version":1,"ai":{"model":"custom","protocol":"unknown"}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	p, err := s.Load()
-	if err != nil || p.AI.Protocol != "" || p.AI.Model != "custom" {
-		t.Fatalf("loaded %+v, %v", p, err)
-	}
-}
-
 func TestMaxHeightNormalizeAndRoundTrip(t *testing.T) {
 	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p := &Prefs{CodeMaxHeight: 360, ImageMaxHeight: 480}
+	p := Default()
+	p.CodeMaxHeight, p.ImageMaxHeight = 360, 480
 	if err := s.Save(p); err != nil {
 		t.Fatal(err)
 	}
@@ -181,10 +371,7 @@ func TestPageZoomDefaultsStepAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.PageZoom != 0 || string(raw) == "" {
-		t.Fatalf("default zoom did not normalize to 0: %+v", loaded)
-	}
-	if stringContains(string(raw), "pageZoom") {
+	if loaded.PageZoom != 0 || strings.Contains(string(raw), "pageZoom") {
 		t.Fatalf("default 100%% zoom should be omitted from json: %s", raw)
 	}
 
@@ -205,20 +392,14 @@ func TestPageZoomDefaultsStepAndRoundTrip(t *testing.T) {
 	}
 }
 
-func stringContains(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
+func TestSidebarDensityAndWidthPrefs(t *testing.T) {
+	if DefaultSidebarWidth != 230 || MinSidebarWidth != 180 || MaxSidebarWidth != 480 {
+		t.Fatalf("sidebar bounds = %v–%v default %v", MinSidebarWidth, MaxSidebarWidth, DefaultSidebarWidth)
 	}
-	return false
-}
-
-func TestSidebarDensityRoundTrip(t *testing.T) {
 	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
 	p, err := s.Load()
-	if err != nil || p.SidebarRowHeight() != 32 {
-		t.Fatalf("default sidebar row height = %v, err=%v", p.SidebarRowHeight(), err)
+	if err != nil || p.SidebarRowHeight() != 32 || p.EffectiveSidebarWidth() != DefaultSidebarWidth {
+		t.Fatalf("defaults: %+v err=%v", p, err)
 	}
 	for _, tc := range []struct {
 		density string
@@ -238,84 +419,12 @@ func TestSidebarDensityRoundTrip(t *testing.T) {
 		}
 	}
 	p.SidebarDensity = "giant"
-	if err := s.Save(p); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Load()
-	if err != nil || got.SidebarDensity != "" || got.SidebarRowHeight() != 32 {
-		t.Fatalf("invalid density did not fall back: %+v err=%v", got, err)
-	}
-}
-
-func TestOutlinePrefsRoundTrip(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p, err := s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.EffectiveOutlineWidth() != DefaultOutlineWidth || p.OutlineDensity != "" || p.OutlineOnRight() {
-		t.Fatalf("unexpected defaults: %+v width=%v right=%v", p, p.EffectiveOutlineWidth(), p.OutlineOnRight())
-	}
-
-	p.OutlineDensity = "compact"
-	p.OutlinePosition = "right"
-	p.OutlineWidth = 196.4
-	if err := s.Save(p); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Load()
-	if err != nil || got.OutlineDensity != "compact" || !got.OutlineOnRight() || got.OutlineWidth != 196 || got.EffectiveOutlineWidth() != 196 {
-		t.Fatalf("round-trip mismatch: %+v err=%v", got, err)
-	}
-
-	// Default width omits outlineWidth on save; out-of-range values clamp or fall back.
-	got.OutlineWidth = DefaultOutlineWidth
-	got.OutlineDensity = "huge"
-	got.OutlinePosition = "top"
-	if err := s.Save(got); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(s.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "outlineWidth") || strings.Contains(string(data), "outlineDensity") || strings.Contains(string(data), "outlinePosition") {
-		t.Fatalf("expected default outline prefs omitted from json, got:\n%s", data)
-	}
-
-	got.OutlineWidth = 80
-	if err := s.Save(got); err != nil {
-		t.Fatal(err)
-	}
-	clamped, err := s.Load()
-	if err != nil || clamped.EffectiveOutlineWidth() != MinOutlineWidth {
-		t.Fatalf("min clamp failed: %+v err=%v", clamped, err)
-	}
-	clamped.OutlineWidth = 900
-	if err := s.Save(clamped); err != nil {
-		t.Fatal(err)
-	}
-	clamped, err = s.Load()
-	if err != nil || clamped.EffectiveOutlineWidth() != MaxOutlineWidth {
-		t.Fatalf("max clamp failed: %+v err=%v", clamped, err)
-	}
-}
-
-func TestSidebarWidthPrefs(t *testing.T) {
-	if DefaultSidebarWidth != 230 || MinSidebarWidth != 180 || MaxSidebarWidth != 480 {
-		t.Fatalf("sidebar bounds = %v–%v default %v", MinSidebarWidth, MaxSidebarWidth, DefaultSidebarWidth)
-	}
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p, err := s.Load()
-	if err != nil || p.SidebarWidth != 0 || p.EffectiveSidebarWidth() != DefaultSidebarWidth {
-		t.Fatalf("default sidebar width: %+v err=%v", p, err)
-	}
 	p.SidebarWidth = 310.4
 	if err := s.Save(p); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Load()
-	if err != nil || got.SidebarWidth != 310 || got.EffectiveSidebarWidth() != 310 {
+	if err != nil || got.SidebarDensity != "" || got.SidebarWidth != 310 || got.EffectiveSidebarWidth() != 310 {
 		t.Fatalf("round-trip: %+v err=%v", got, err)
 	}
 	got.SidebarWidth = DefaultSidebarWidth
@@ -334,7 +443,7 @@ func TestSidebarWidthPrefs(t *testing.T) {
 		t.Fatal(err)
 	}
 	clamped, err := s.Load()
-	if err != nil || clamped.EffectiveSidebarWidth() != MinSidebarWidth || clamped.SidebarWidth != MinSidebarWidth {
+	if err != nil || clamped.EffectiveSidebarWidth() != MinSidebarWidth {
 		t.Fatalf("min clamp: %+v err=%v", clamped, err)
 	}
 	clamped.SidebarWidth = 900
@@ -350,80 +459,14 @@ func TestSidebarWidthPrefs(t *testing.T) {
 	}
 }
 
-func TestNoDefaultTitleAndToolbarItemsNormalize(t *testing.T) {
-	if len(ValidToolbarItems) != 24 {
-		t.Fatalf("ValidToolbarItems len = %d; want 24", len(ValidToolbarItems))
-	}
-	for _, id := range ValidToolbarItems {
-		if !IsValidToolbarItem(id) {
-			t.Fatalf("IsValidToolbarItem(%q) = false; want true", id)
-		}
-	}
-	if IsValidToolbarItem("") || IsValidToolbarItem("unknown-item") || IsValidToolbarItem("TABLE") {
-		t.Fatal("IsValidToolbarItem accepted invalid ID")
-	}
-
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p, err := s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.NoDefaultTitle || p.ToolbarItems != nil {
-		t.Fatalf("defaults = (%v, %v); want (false, nil)", p.NoDefaultTitle, p.ToolbarItems)
-	}
-
-	p.NoDefaultTitle = true
-	p.ToolbarItems = []string{"math", ToolbarSeparator, "invalid", "table", "math", "code-block", ToolbarSeparator, "", "source", "table"}
-	if err := s.Save(p); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !loaded.NoDefaultTitle {
-		t.Fatal("NoDefaultTitle did not round-trip")
-	}
-	want := []string{"math", ToolbarSeparator, "table", "code-block", ToolbarSeparator, "source"}
-	if len(loaded.ToolbarItems) != len(want) {
-		t.Fatalf("ToolbarItems = %v; want %v", loaded.ToolbarItems, want)
-	}
-	for i := range want {
-		if loaded.ToolbarItems[i] != want[i] {
-			t.Fatalf("ToolbarItems[%d] = %q; want %q", i, loaded.ToolbarItems[i], want[i])
-		}
-	}
-
-	// Only invalid items or empty array normalizes to nil and omits toolbarItems from JSON.
-	if err := os.WriteFile(s.Path, []byte(`{"version":1,"toolbarItems":["bogus","nope"]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	empty, err := s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if empty.ToolbarItems != nil {
-		t.Fatalf("expected nil ToolbarItems when all invalid, got %#v", empty.ToolbarItems)
-	}
-	if err := s.Save(empty); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(s.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stringContains(string(raw), "toolbarItems") || stringContains(string(raw), "noDefaultTitle") {
-		t.Fatalf("zero values should be omitted from json: %s", raw)
-	}
-}
-
-func TestPaperPresetRoundTripAndNormalize(t *testing.T) {
+func TestPaperPresetCopyPlainTextLineEndingAndLanguage(t *testing.T) {
 	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
 	for _, preset := range PaperPresets {
 		if !IsValidPaperPreset(preset) {
-			t.Fatalf("IsValidPaperPreset(%q) = false; want true", preset)
+			t.Fatalf("IsValidPaperPreset(%q) = false", preset)
 		}
-		p := &Prefs{PaperPreset: preset}
+		p := Default()
+		p.PaperPreset = preset
 		if err := s.Save(p); err != nil {
 			t.Fatal(err)
 		}
@@ -435,211 +478,24 @@ func TestPaperPresetRoundTripAndNormalize(t *testing.T) {
 	if IsValidPaperPreset("neon") {
 		t.Fatal("IsValidPaperPreset accepted unknown preset")
 	}
-	if err := os.WriteFile(s.Path, []byte(`{"version":1,"paperPreset":"neon"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Load()
-	if err != nil || got.PaperPreset != "" {
-		t.Fatalf("invalid paperPreset should normalize to empty, got %q err=%v", got.PaperPreset, err)
-	}
-}
 
-func TestCopyPlainTextRoundTrip(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p, err := s.Load()
-	if err != nil || p.CopyPlainText {
-		t.Fatalf("default CopyPlainText = %v, err=%v; want false", p.CopyPlainText, err)
-	}
+	p := Default()
 	p.CopyPlainText = true
-	if err := s.Save(p); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := s.Load()
-	if err != nil || !loaded.CopyPlainText {
-		t.Fatalf("loaded CopyPlainText = %v, err=%v; want true", loaded.CopyPlainText, err)
-	}
-	loaded.CopyPlainText = false
-	if err := s.Save(loaded); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(s.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stringContains(string(raw), "copyPlainText") {
-		t.Fatalf("false CopyPlainText should be omitted from json: %s", raw)
-	}
-}
-
-func TestSpacesDirRoundTripAndNormalize(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	custom := filepath.Join(t.TempDir(), "my-spaces")
-	p := &Prefs{SpacesDir: "  " + custom + string(filepath.Separator) + "  "}
-	if err := s.Save(p); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := s.Load()
-	if err != nil || loaded.SpacesDir != filepath.Clean(custom) {
-		t.Fatalf("loaded SpacesDir = %q, err = %v; want %q", loaded.SpacesDir, err, filepath.Clean(custom))
-	}
-
-	// Relative paths are rejected during normalization.
-	if err := os.WriteFile(s.Path, []byte(`{"version":1,"spacesDir":"relative/spaces"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sanitized, err := s.Load()
-	if err != nil || sanitized.SpacesDir != "" {
-		t.Fatalf("relative SpacesDir should normalize to empty, got %q err=%v", sanitized.SpacesDir, err)
-	}
-}
-
-func TestLineEndingNormalizeAndRoundTrip(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p, err := s.Load()
-	if err != nil || p.LineEnding != "" {
-		t.Fatalf("default LineEnding = %q, err=%v; want empty", p.LineEnding, err)
-	}
-
-	for _, val := range []string{"lf", "crlf"} {
-		p.LineEnding = val
-		if err := s.Save(p); err != nil {
-			t.Fatal(err)
-		}
-		got, err := s.Load()
-		if err != nil || got.LineEnding != val {
-			t.Fatalf("roundtrip LineEnding = %q, err=%v; want %q", got.LineEnding, err, val)
-		}
-	}
-
-	// Default auto mode should be omitted from JSON.
-	p.LineEnding = ""
-	if err := s.Save(p); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(s.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stringContains(string(raw), "lineEnding") {
-		t.Fatalf("empty LineEnding should be omitted from json: %s", raw)
-	}
-
-	// Unknown values fall back to auto ("").
-	if err := os.WriteFile(s.Path, []byte(`{"version":1,"lineEnding":"cr"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sanitized, err := s.Load()
-	if err != nil || sanitized.LineEnding != "" {
-		t.Fatalf("invalid LineEnding should normalize to empty, got %q err=%v", sanitized.LineEnding, err)
-	}
-}
-
-func TestAIWritePolicyRoundTripAndNormalize(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p, err := s.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.AI.WritePolicy != "" || p.AI.EffectiveWritePolicy() != AIWriteAsk {
-		t.Fatalf("default WritePolicy = %q (effective %q), want \"\" / %q", p.AI.WritePolicy, p.AI.EffectiveWritePolicy(), AIWriteAsk)
-	}
-
-	for _, val := range []string{AIWriteAsk, AIWriteAuto} {
-		p.AI.WritePolicy = val
-		if err := s.Save(p); err != nil {
-			t.Fatal(err)
-		}
-		got, err := s.Load()
-		if err != nil || got.AI.WritePolicy != val || got.AI.EffectiveWritePolicy() != val {
-			t.Fatalf("roundtrip WritePolicy=%q: got %q (effective %q) err=%v", val, got.AI.WritePolicy, got.AI.EffectiveWritePolicy(), err)
-		}
-	}
-
-	// Empty WritePolicy omits writePolicy from JSON and falls back to AIWriteAsk.
-	p.AI.WritePolicy = ""
-	if err := s.Save(p); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(s.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stringContains(string(raw), "writePolicy") {
-		t.Fatalf("empty WritePolicy should be omitted from json: %s", raw)
-	}
-
-	// Unknown values normalize to empty (effective ask).
-	if err := os.WriteFile(s.Path, []byte(`{"version":1,"ai":{"writePolicy":"yolo"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sanitized, err := s.Load()
-	if err != nil || sanitized.AI.WritePolicy != "" || sanitized.AI.EffectiveWritePolicy() != AIWriteAsk {
-		t.Fatalf("invalid WritePolicy = %q (effective %q) err=%v", sanitized.AI.WritePolicy, sanitized.AI.EffectiveWritePolicy(), err)
-	}
-}
-
-func TestLanguageRoundTrip(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	for _, tc := range []struct{ in, want string }{
-		{"zh-Hans", "zh-Hans"},
-		{"zh-Hant", "zh-Hant"},
-		{"en", "en"},
-		{"fr", ""},
-	} {
-		if err := s.Save(&Prefs{Language: tc.in}); err != nil {
-			t.Fatal(err)
-		}
-		p, err := s.Load()
-		if err != nil || p.Language != tc.want {
-			t.Errorf("language %q loaded as %q, %v; want %q", tc.in, p.Language, err, tc.want)
-		}
-	}
-}
-
-func TestTrayAndCloseBehaviorRoundTrip(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p, err := s.Load()
-	if err != nil || p.HideTrayIcon || p.CloseBehavior != "" || p.EffectiveCloseBehavior() != CloseBehaviorTray {
-		t.Fatalf("defaults = %+v, err=%v", p, err)
-	}
-	p.HideTrayIcon = true
-	p.CloseBehavior = CloseBehaviorQuit
+	p.LineEnding = "crlf"
+	p.Language = "zh-Hant"
 	if err := s.Save(p); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Load()
-	if err != nil || !got.HideTrayIcon || got.CloseBehavior != CloseBehaviorQuit || got.EffectiveCloseBehavior() != CloseBehaviorQuit {
+	if err != nil || !got.CopyPlainText || got.LineEnding != "crlf" || got.Language != "zh-Hant" {
 		t.Fatalf("roundtrip = %+v, err=%v", got, err)
 	}
-	if err := os.WriteFile(s.Path, []byte(`{"version":1,"closeBehavior":"invalid"}`), 0o600); err != nil {
+
+	if err := os.WriteFile(s.Path, []byte(`{"version":1,"paperPreset":"neon","lineEnding":"cr","language":"fr"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	sanitized, err := s.Load()
-	if err != nil || sanitized.CloseBehavior != "" || sanitized.EffectiveCloseBehavior() != CloseBehaviorTray {
-		t.Fatalf("invalid closeBehavior = %q, err=%v", sanitized.CloseBehavior, err)
-	}
-}
-
-func TestSidebarAutoPeekDefaultAndRoundTrip(t *testing.T) {
-	s := Store{Path: filepath.Join(t.TempDir(), "prefs.json")}
-	p, err := s.Load()
-	if err != nil || p.NoSidebarAutoPeek {
-		t.Fatalf("default NoSidebarAutoPeek = %v, err=%v", p.NoSidebarAutoPeek, err)
-	}
-	p.NoSidebarAutoPeek = true
-	if err := s.Save(p); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Load()
-	if err != nil || !got.NoSidebarAutoPeek {
-		t.Fatalf("saved true roundtrip = %v, err=%v", got.NoSidebarAutoPeek, err)
-	}
-	got.NoSidebarAutoPeek = false
-	if err := s.Save(got); err != nil {
-		t.Fatal(err)
-	}
-	got, err = s.Load()
-	if err != nil || got.NoSidebarAutoPeek {
-		t.Fatalf("saved false roundtrip = %v, err=%v", got.NoSidebarAutoPeek, err)
+	if err != nil || sanitized.PaperPreset != "" || sanitized.LineEnding != "" || sanitized.Language != "" {
+		t.Fatalf("sanitized = %+v, err=%v", sanitized, err)
 	}
 }

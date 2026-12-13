@@ -466,22 +466,6 @@ func appendMarkdownInlineRanges(dst []ui.TextRange, s string, baseRune int, pg P
 			}
 		}
 
-		// Wikilink `[[...]]` or embedded `![[...]]`.
-		if (ch == '[' && i+1 < n && s[i+1] == '[') || (ch == '!' && i+2 < n && s[i+1] == '[' && s[i+2] == '[') {
-			prefix := 2
-			if ch == '!' {
-				prefix = 3
-			}
-			if end := strings.Index(s[i+prefix:], "]]"); end > 0 {
-				segLen := prefix + end + 2
-				segRunes := utf8.RuneCountInString(s[i : i+segLen])
-				dst = append(dst, ui.TextRange{Start: rPos, End: rPos + segRunes, Color: pg.Tokens.Function})
-				i += segLen
-				rPos += segRunes
-				continue
-			}
-		}
-
 		// Markdown link `[text](url)` or image `![alt](url)`.
 		if ch == '[' || (ch == '!' && i+1 < n && s[i+1] == '[') {
 			openBr := i

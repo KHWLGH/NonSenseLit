@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/uimenu"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/uimenu"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -56,7 +56,6 @@ var codeLanguages = []codeLanguageEntry{
 	{name: "toml", label: "TOML"},
 	{name: "markdown", label: "Markdown", aliases: []string{"md"}},
 	{name: "mermaid", label: "Mermaid", aliases: []string{"diagram", "流程图"}},
-	{name: "excalidraw", label: "Excalidraw", aliases: []string{"whiteboard", "白板"}},
 }
 
 // languageLabel names a fence language for people.

@@ -210,3 +210,51 @@ func (e *Engine) RelocateImages(urls map[string]string) {
 	}
 	e.changed()
 }
+
+// MapLinks rewrites Markdown link URLs across every text run in the document
+// without touching text, selection, or unrelated formatting.
+func (d *Document) MapLinks(change func(string) string) {
+	if d == nil || change == nil {
+		return
+	}
+	var walk func([]*Block)
+	walk = func(blocks []*Block) {
+		for _, b := range blocks {
+			if b == nil {
+				continue
+			}
+			for i := range b.Runs {
+				if link := b.Runs[i].Style.Link; link != "" {
+					b.Runs[i].Style.Link = change(link)
+				}
+			}
+			walk(b.Children)
+		}
+	}
+	walk(d.Blocks)
+}
+
+// RelocateLinks rebases link URLs across the document and undo/redo history as
+// a file-system operation (e.g. after renaming or moving a project file) rather
+// than an editing step.
+func (e *Engine) RelocateLinks(change func(string) string) {
+	if e == nil || change == nil {
+		return
+	}
+	e.notifyBeforeChange()
+	e.Doc.MapLinks(change)
+	for _, entries := range [][]historyEntry{e.undo, e.redo} {
+		for ei := range entries {
+			h := &entries[ei]
+			if h.state.Doc != nil {
+				h.state.Doc.MapLinks(change)
+			}
+			for ri := range h.runs {
+				if link := h.runs[ri].Style.Link; link != "" {
+					h.runs[ri].Style.Link = change(link)
+				}
+			}
+		}
+	}
+	e.changed()
+}

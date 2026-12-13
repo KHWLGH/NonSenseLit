@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -254,25 +254,10 @@ func (e *Editor) EvictBitmaps() {
 	}
 	e.header.coverImage = nil
 	e.header.coverRes = ImageResource{}
-	for _, v := range e.pdfs {
-		if v != nil {
-			v.ClearBitmaps()
-		}
-	}
-	for _, v := range e.books {
-		if v != nil {
-			v.ClearBitmaps()
-		}
-	}
-	for _, section := range e.noteSections {
-		if section.editor != nil {
-			section.editor.EvictBitmaps()
-		}
-	}
 	e.ready = false
 }
 
-// ClearImages releases all cached decoded image and embedded PDF bitmaps owned by this editor.
+// ClearImages releases all cached decoded image bitmaps owned by this editor.
 func (e *Editor) ClearImages() {
 	if e == nil {
 		return
@@ -287,26 +272,6 @@ func (e *Editor) ClearImages() {
 			delete(e.heightHints, id)
 		}
 	}
-	for _, v := range e.pdfs {
-		if v != nil {
-			v.ClearBitmaps()
-		}
-	}
-	clear(e.pdfs)
-	e.pdfs = nil
-	for _, v := range e.books {
-		if v != nil {
-			v.ClearBitmaps()
-		}
-	}
-	clear(e.books)
-	e.books = nil
-	for _, section := range e.noteSections {
-		if section.editor != nil {
-			section.editor.ClearImages()
-		}
-	}
-	clear(e.noteSections)
 }
 
 type imageEnterState struct {
@@ -1339,15 +1304,6 @@ func (e *Editor) imageControls(options *Options) {
 				if o.SaveImageAs != nil {
 					GlassMenuItem(m, iconDownload, i18n.T("另存为…")).OnClick(func() {
 						o.SaveImageAs(src)
-					})
-				}
-				if o.CreateCard != nil && src != "" {
-					capText := ""
-					if blk != nil {
-						capText = strings.TrimSpace(blk.Text())
-					}
-					GlassMenuItem(m, iconLayers, i18n.T("创建知识卡片")).OnClick(func() {
-						o.CreateCard(capText, src, id)
 					})
 				}
 			}

@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/mermaid"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/mermaid"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

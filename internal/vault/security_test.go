@@ -16,15 +16,15 @@ func symlinkForTest(t *testing.T, target, link string) {
 
 func TestSpaceBoundaryRejectsEscapingLinks(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
-	if err := Write(outside, "victim.arcmd", "outside original"); err != nil {
+	if err := Write(outside, "victim.md", "outside original"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Write(root, "local.arcmd", "local original"); err != nil {
+	if err := Write(root, "local.md", "local original"); err != nil {
 		t.Fatal(err)
 	}
 	symlinkForTest(t, outside, filepath.Join(root, "escape"))
-	symlinkForTest(t, filepath.Join(outside, "victim.arcmd"), filepath.Join(root, "linked.arcmd"))
-	for _, rel := range []string{"escape/victim.arcmd", "escape/new/deep.arcmd", "linked.arcmd"} {
+	symlinkForTest(t, filepath.Join(outside, "victim.md"), filepath.Join(root, "linked.md"))
+	for _, rel := range []string{"escape/victim.md", "escape/new/deep.md", "linked.md"} {
 		if _, err := Resolve(root, rel); !errors.Is(err, ErrOutside) {
 			t.Errorf("Resolve(%s) = %v", rel, err)
 		}
@@ -35,34 +35,34 @@ func TestSpaceBoundaryRejectsEscapingLinks(t *testing.T) {
 			t.Errorf("Read(%s) = %v", rel, err)
 		}
 	}
-	if _, err := CreateFile(root, "escape", "created", ".arcmd", "x"); !errors.Is(err, ErrOutside) {
+	if _, err := CreateFile(root, "escape", "created", ".md", "x"); !errors.Is(err, ErrOutside) {
 		t.Errorf("CreateFile = %v", err)
 	}
 	if _, err := Mkdir(root, "escape", "folder"); !errors.Is(err, ErrOutside) {
 		t.Errorf("Mkdir = %v", err)
 	}
-	if _, err := Rename(root, "escape/victim.arcmd", "renamed"); !errors.Is(err, ErrOutside) {
+	if _, err := Rename(root, "escape/victim.md", "renamed"); !errors.Is(err, ErrOutside) {
 		t.Errorf("Rename = %v", err)
 	}
-	if _, err := Move(root, "local.arcmd", "escape"); !errors.Is(err, ErrOutside) {
+	if _, err := Move(root, "local.md", "escape"); !errors.Is(err, ErrOutside) {
 		t.Errorf("Move = %v", err)
 	}
-	if _, _, err := MoveTo(root, "local.arcmd", root, "escape"); !errors.Is(err, ErrOutside) {
+	if _, _, err := MoveTo(root, "local.md", root, "escape"); !errors.Is(err, ErrOutside) {
 		t.Errorf("MoveTo = %v", err)
 	}
 	nodes, err := Tree(root)
-	if err != nil || Find(nodes, "escape") != nil || Find(nodes, "linked.arcmd") != nil {
+	if err != nil || Find(nodes, "escape") != nil || Find(nodes, "linked.md") != nil {
 		t.Fatal("tree exposed an outside link", err)
 	}
 	docs, err := List(root)
-	if err != nil || len(docs) != 1 || docs[0].Path != "local.arcmd" {
+	if err != nil || len(docs) != 1 || docs[0].Path != "local.md" {
 		t.Fatal("list exposed an outside link", docs, err)
 	}
-	if got, err := Read(outside, "victim.arcmd"); err != nil || got != "outside original" {
+	if got, err := Read(outside, "victim.md"); err != nil || got != "outside original" {
 		t.Fatal("outside file changed", err)
 	}
 	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 {
-		t.Fatal("files were created outside the space", err)
+		t.Fatal("files were created outside the project", err)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestSpaceBoundaryKeepsInternalLinksAndRootAliases(t *testing.T) {
 	for _, absolute := range []bool{false, true} {
 		t.Run(map[bool]string{false: "relative", true: "absolute"}[absolute], func(t *testing.T) {
 			root := t.TempDir()
-			if err := Write(root, "target/note.arcmd", "original"); err != nil {
+			if err := Write(root, "target/note.md", "original"); err != nil {
 				t.Fatal(err)
 			}
 			target := "target"
@@ -78,26 +78,26 @@ func TestSpaceBoundaryKeepsInternalLinksAndRootAliases(t *testing.T) {
 				target = filepath.Join(root, target)
 			}
 			symlinkForTest(t, target, filepath.Join(root, "alias"))
-			if err := Write(root, "alias/note.arcmd", "edited"); err != nil {
+			if err := Write(root, "alias/note.md", "edited"); err != nil {
 				t.Fatal("internal directory link stopped working", err)
 			}
-			if got, err := Read(root, "target/note.arcmd"); err != nil || got != "edited" {
+			if got, err := Read(root, "target/note.md"); err != nil || got != "edited" {
 				t.Fatal("internal link did not reach its target", err)
 			}
-			if _, err := CreateFile(root, "alias/new", "created", ".arcmd", "new"); err != nil {
+			if _, err := CreateFile(root, "alias/new", "created", ".md", "new"); err != nil {
 				t.Fatal("creation through an internal link failed", err)
 			}
 			// A link to an ancestor must not recurse indefinitely, while the
 			// non-cyclic alias remains usable in the tree.
 			symlinkForTest(t, "..", filepath.Join(root, "target", "loop"))
 			nodes, err := Tree(root)
-			if err != nil || Find(nodes, "alias/note.arcmd") == nil || Find(nodes, "alias/loop") != nil {
+			if err != nil || Find(nodes, "alias/note.md") == nil || Find(nodes, "alias/loop") != nil {
 				t.Fatal("internal tree links or cycle protection failed", err)
 			}
-			aliasRoot := filepath.Join(t.TempDir(), "space")
+			aliasRoot := filepath.Join(t.TempDir(), "project")
 			symlinkForTest(t, root, aliasRoot)
-			if err := Write(aliasRoot, "alias/note.arcmd", "root alias"); err != nil {
-				t.Fatal("a Space rooted at a symbolic link stopped working", err)
+			if err := Write(aliasRoot, "alias/note.md", "root alias"); err != nil {
+				t.Fatal("a project rooted at a symbolic link stopped working", err)
 			}
 		})
 	}
@@ -107,7 +107,7 @@ func TestResolveRejectsDanglingEscape(t *testing.T) {
 	root := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "missing")
 	symlinkForTest(t, missing, filepath.Join(root, "escape"))
-	if err := Write(root, "escape/new.arcmd", "x"); err == nil {
+	if err := Write(root, "escape/new.md", "x"); err == nil {
 		t.Fatal("wrote through a dangling outside link")
 	}
 	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
@@ -117,48 +117,48 @@ func TestResolveRejectsDanglingEscape(t *testing.T) {
 
 func TestInternalLinkMayUseRootCaseAlias(t *testing.T) {
 	parent := t.TempDir()
-	root := filepath.Join(parent, "Space")
-	if err := Write(root, "target/note.arcmd", "original"); err != nil {
+	root := filepath.Join(parent, "Project")
+	if err := Write(root, "target/note.md", "original"); err != nil {
 		t.Fatal(err)
 	}
-	alias := filepath.Join(parent, "space")
+	alias := filepath.Join(parent, "project")
 	if _, err := os.Stat(alias); errors.Is(err, os.ErrNotExist) {
 		t.Skip("case-insensitive filesystem required")
 	} else if err != nil {
 		t.Fatal(err)
 	}
 	symlinkForTest(t, filepath.Join(alias, "target"), filepath.Join(root, "alias"))
-	if err := Write(root, "alias/note.arcmd", "edited"); err != nil {
+	if err := Write(root, "alias/note.md", "edited"); err != nil {
 		t.Fatal("an internal link with different root casing was rejected", err)
 	}
-	if got, err := Read(root, "target/note.arcmd"); err != nil || got != "edited" {
+	if got, err := Read(root, "target/note.md"); err != nil || got != "edited" {
 		t.Fatal("case alias did not reach the internal target", err)
 	}
 }
 
 func TestCaseOnlyRename(t *testing.T) {
 	root := t.TempDir()
-	if err := Write(root, "Note.arcmd", "original"); err != nil {
+	if err := Write(root, "Note.md", "original"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Rename(root, "Note.arcmd", "note"); err != nil || got != "note.arcmd" {
+	if got, err := Rename(root, "Note.md", "note"); err != nil || got != "note.md" {
 		t.Fatal("case-only rename failed", got, err)
 	}
 	entries, err := os.ReadDir(root)
-	if err != nil || len(entries) != 1 || entries[0].Name() != "note.arcmd" {
+	if err != nil || len(entries) != 1 || entries[0].Name() != "note.md" {
 		t.Fatal("case-only rename did not update the name", err)
 	}
-	if got, err := Read(root, "note.arcmd"); err != nil || got != "original" {
+	if got, err := Read(root, "note.md"); err != nil || got != "original" {
 		t.Fatal("case-only rename changed the content", err)
 	}
 }
 
 func TestCaseOnlyRenamePreservesDistinctTarget(t *testing.T) {
 	root := t.TempDir()
-	if err := Write(root, "Note.arcmd", "source"); err != nil {
+	if err := Write(root, "Note.md", "source"); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.OpenFile(filepath.Join(root, "note.arcmd"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(filepath.Join(root, "note.md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, os.ErrExist) {
 		t.Skip("case-sensitive filesystem required; also run on Linux")
 	}
@@ -172,10 +172,10 @@ func TestCaseOnlyRenamePreservesDistinctTarget(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Rename(root, "Note.arcmd", "note"); !errors.Is(err, ErrExists) {
+	if _, err := Rename(root, "Note.md", "note"); !errors.Is(err, ErrExists) {
 		t.Fatal("case collision was not refused", err)
 	}
-	for rel, want := range map[string]string{"Note.arcmd": "source", "note.arcmd": "target"} {
+	for rel, want := range map[string]string{"Note.md": "source", "note.md": "target"} {
 		if got, err := Read(root, rel); err != nil || got != want {
 			t.Fatalf("%s was changed: %q, %v", rel, got, err)
 		}

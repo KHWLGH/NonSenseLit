@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// PopupMenu holds an ArcMD menu's commands independently of their trigger.
+// PopupMenu holds a NonSenseLit menu's commands independently of their trigger.
 // MenuBase owns pointer tracking, focus, dismissal and keyboard navigation.
 type PopupMenu struct{ items []*PopupItem }
 
@@ -95,12 +95,12 @@ func (m *PopupMenu) native(dst *ui.Menu, onAction func()) {
 	}
 }
 
-// GlassPopup installs ArcMD's glass panel in a native menu or submenu.
+// GlassPopup installs NonSenseLit's glass panel in a native menu or submenu.
 func GlassPopup(parts *ui.MenuParts, opts ui.PopoverMenuButtonOptions, accent func() s.Color, build func(*PopupMenu)) {
 	GlassPopupPage(parts, opts, nil, accent, nil, build)
 }
 
-// GlassPopupPage installs ArcMD's glass panel in a menu using dynamic page and accent lookups.
+// GlassPopupPage installs NonSenseLit's glass panel in a menu using dynamic page and accent lookups.
 func GlassPopupPage(parts *ui.MenuParts, opts ui.PopoverMenuButtonOptions, page func() Page, accent func() s.Color, onAction func(), build func(*PopupMenu)) {
 	parts.Popup(func(panel ui.Element) {
 		m := &PopupMenu{}

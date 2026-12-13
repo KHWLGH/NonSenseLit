@@ -56,7 +56,7 @@ func buildCorePropsXML(title, author string, now time.Time) []byte {
 	ts := now.UTC().Format("2006-01-02T15:04:05Z")
 	creator := strings.TrimSpace(author)
 	if creator == "" {
-		creator = "ArcMD"
+		creator = "NonSenseLit"
 	}
 	var buf bytes.Buffer
 	buf.WriteString(xmlHeader)
@@ -81,7 +81,7 @@ func buildAppPropsXML() []byte {
 	buf.WriteString(xmlHeader)
 	buf.WriteString(`<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" ` +
 		`xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">`)
-	buf.WriteString(`<Application>ArcMD</Application>`)
+	buf.WriteString(`<Application>NonSenseLit</Application>`)
 	buf.WriteString(`<AppVersion>16.0000</AppVersion>`)
 	buf.WriteString(`</Properties>`)
 	return buf.Bytes()

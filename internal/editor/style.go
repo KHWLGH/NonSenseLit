@@ -3,24 +3,14 @@ package editor
 import (
 	"maps"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/wiki"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// TagPaletteSize is the number of harmonious badge slots derived from a space's theme.
-const TagPaletteSize = 6
-
-// TagBadge holds the three @uiarc/badge layers (soft surface tint, deepened/pastel
-// foreground label, and leading dot mark) plus its hover fill.
-type TagBadge struct {
-	Fill, HoverFill, Text, Dot s.Color
-}
-
-// Page holds the colors of the page beyond ui.Theme. The page's look and
-// metrics follow a Feishu-style theme. ArcMD's app passes them from internal/app/theme.go; a zero Page is derived from the
-// ui.Theme, so tests and other hosts need none.
+// Page holds the colors of the page beyond ui.Theme. NonSenseLit's app passes
+// them from internal/app/theme.go; a zero Page is derived from the ui.Theme,
+// so tests and other hosts need none.
 type Page struct {
 	// Marker colors list bullets, numbers and a done task's check.
 	Marker s.Color
@@ -62,9 +52,6 @@ type Page struct {
 	TextColors, Highlights map[string]s.Color
 	// CellFills show the names of a cell's Background.
 	CellFills map[string]s.Color
-	// TagFill is the fill behind a #tag; Tags holds the space-harmonized badge slots.
-	TagFill s.Color
-	Tags    [TagPaletteSize]TagBadge
 	// Scrim is the fill behind words over a picture, as the cover's hint
 	// while it is repositioned, and OnScrim their color.
 	Scrim, OnScrim s.Color
@@ -73,11 +60,10 @@ type Page struct {
 	MathBorder, MathShadow s.Color
 	// Covers are the two colors, top-left to bottom-right, of each of
 	// document.CoverGradients.
-	Covers     map[string][2]s.Color
-	CodeCard   CodeCardStyle
-	Tokens     CodeTokens
-	Callouts   map[string]Callout
-	Whiteboard WhiteboardStyle
+	Covers   map[string][2]s.Color
+	CodeCard CodeCardStyle
+	Tokens   CodeTokens
+	Callouts map[string]Callout
 
 	// Typography, table alignment and custom color tokens from style.json.
 	BoldWeight        int
@@ -92,27 +78,6 @@ type Page struct {
 	HighlightDefault  s.Color
 	InlineTexFill     s.Color
 	TexBlockFill      s.Color
-}
-
-// WhiteboardStyle holds the Excalidraw-inspired light/dark adaptive design
-// tokens for standalone and embedded hand-drawn whiteboards.
-type WhiteboardStyle struct {
-	Canvas       s.Color
-	Grid         s.Color
-	IslandFill   s.Color
-	IslandBorder s.Color
-	IslandShadow s.Color
-	ActiveFill   s.Color
-	ActiveInk    s.Color
-	Selection    s.Color
-	HandleFill   s.Color
-	Guide        s.Color
-	NoteFill     s.Color
-	NoteBorder   s.Color
-	FrameStroke  s.Color
-	FrameLabel   s.Color
-	Strokes      map[string]s.Color
-	Fills        map[string]s.Color
 }
 
 // CodeCardStyle holds the ray.so-inspired window card, header chrome, dot,
@@ -190,13 +155,6 @@ func pageOf(p Page, t *ui.Theme) Page {
 	set(&p.OnMarker, t.Background)
 	set(&p.FindMatch, t.Warning.Alpha(.25))
 	set(&p.FindCurrent, t.Warning.Alpha(.6))
-	set(&p.TagFill, t.Accent.Alpha(.1))
-	if p.Tags == ([TagPaletteSize]TagBadge{}) {
-		fb := TagBadge{Fill: p.TagFill, HoverFill: t.Accent.Alpha(.16), Text: t.Accent, Dot: t.Accent}
-		for i := range p.Tags {
-			p.Tags[i] = fb
-		}
-	}
 	set(&p.Scrim, s.RGBA(0, 0, 0, .45))
 	set(&p.OnScrim, s.RGBA(255, 255, 255, 1))
 	if p.Covers == nil {
@@ -291,43 +249,6 @@ func pageOf(p Page, t *ui.Theme) Page {
 			p.Callouts[tone] = Callout{Fill: hue.Alpha(.08), Border: hue.Alpha(.25), Icon: hue}
 		}
 	}
-	wb := &p.Whiteboard
-	set(&wb.Canvas, t.Background)
-	set(&wb.Grid, t.Text.Alpha(.09))
-	set(&wb.IslandFill, p.Popover)
-	set(&wb.IslandBorder, p.MathBorder)
-	set(&wb.IslandShadow, p.MathShadow)
-	set(&wb.ActiveFill, t.Accent.Alpha(.14))
-	set(&wb.ActiveInk, t.Accent)
-	set(&wb.Selection, t.Accent)
-	set(&wb.HandleFill, t.Background)
-	set(&wb.Guide, t.Danger)
-	set(&wb.NoteFill, p.Callouts["yellow"].Fill)
-	set(&wb.NoteBorder, p.Callouts["yellow"].Border)
-	set(&wb.FrameStroke, t.Border)
-	set(&wb.FrameLabel, p.Caption)
-	if wb.Strokes == nil {
-		wb.Strokes = map[string]s.Color{
-			"ink":    t.Text,
-			"gray":   t.TextMuted,
-			"red":    p.TextColors["red"],
-			"orange": p.TextColors["orange"],
-			"green":  p.TextColors["green"],
-			"blue":   p.TextColors["blue"],
-			"purple": p.TextColors["purple"],
-		}
-	}
-	if wb.Fills == nil {
-		wb.Fills = map[string]s.Color{
-			"ink":    t.Text.Alpha(.14),
-			"gray":   t.TextMuted.Alpha(.22),
-			"red":    p.Highlights["light-red"],
-			"orange": p.Highlights["light-orange"],
-			"green":  p.Highlights["light-green"],
-			"blue":   p.Highlights["light-blue"],
-			"purple": p.Highlights["light-purple"],
-		}
-	}
 	return p
 }
 
@@ -359,8 +280,6 @@ func samePage(a, b Page) bool {
 		a.FindCurrent == b.FindCurrent &&
 		a.OnMarker == b.OnMarker &&
 		a.Popover == b.Popover &&
-		a.TagFill == b.TagFill &&
-		a.Tags == b.Tags &&
 		a.Scrim == b.Scrim &&
 		a.OnScrim == b.OnScrim &&
 		a.ImageShadow == b.ImageShadow &&
@@ -385,45 +304,7 @@ func samePage(a, b Page) bool {
 		maps.Equal(a.Highlights, b.Highlights) &&
 		maps.Equal(a.CellFills, b.CellFills) &&
 		maps.Equal(a.Covers, b.Covers) &&
-		maps.Equal(a.Callouts, b.Callouts) &&
-		sameWhiteboardStyle(a.Whiteboard, b.Whiteboard)
-}
-
-func sameWhiteboardStyle(a, b WhiteboardStyle) bool {
-	return a.Canvas == b.Canvas &&
-		a.Grid == b.Grid &&
-		a.IslandFill == b.IslandFill &&
-		a.IslandBorder == b.IslandBorder &&
-		a.IslandShadow == b.IslandShadow &&
-		a.ActiveFill == b.ActiveFill &&
-		a.ActiveInk == b.ActiveInk &&
-		a.Selection == b.Selection &&
-		a.HandleFill == b.HandleFill &&
-		a.Guide == b.Guide &&
-		a.NoteFill == b.NoteFill &&
-		a.NoteBorder == b.NoteBorder &&
-		a.FrameStroke == b.FrameStroke &&
-		a.FrameLabel == b.FrameLabel &&
-		maps.Equal(a.Strokes, b.Strokes) &&
-		maps.Equal(a.Fills, b.Fills)
-}
-
-// TagBadge returns the badge palette entry for tag name, falling back to the
-// theme accent when Tags was left unset.
-func (p Page) TagBadge(name string, t *ui.Theme) TagBadge {
-	b := p.Tags[wiki.TagSlot(name, TagPaletteSize)]
-	if b != (TagBadge{}) {
-		return b
-	}
-	fill := p.TagFill
-	if fill == (s.Color{}) && t != nil {
-		fill = t.Accent.Alpha(.1)
-	}
-	var acc s.Color
-	if t != nil {
-		acc = t.Accent
-	}
-	return TagBadge{Fill: fill, HoverFill: acc.Alpha(.16), Text: acc, Dot: acc}
+		maps.Equal(a.Callouts, b.Callouts)
 }
 
 func clonePage(p Page) Page {
@@ -433,8 +314,6 @@ func clonePage(p Page) Page {
 	p.CellFills = maps.Clone(p.CellFills)
 	p.Covers = maps.Clone(p.Covers)
 	p.Callouts = maps.Clone(p.Callouts)
-	p.Whiteboard.Strokes = maps.Clone(p.Whiteboard.Strokes)
-	p.Whiteboard.Fills = maps.Clone(p.Whiteboard.Fills)
 	return p
 }
 

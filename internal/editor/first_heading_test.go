@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/pdf"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/pdf"
 	mystyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -364,23 +364,7 @@ func TestOutlineSectionMoveMindMapAndExportWithFirstH2(t *testing.T) {
 		t.Fatalf("MoveSectionAtCaret(+1) from index 0 = %q, want %q", texts, wantOrig)
 	}
 
-	// 3. MindMap keeps sibling H2s at depth 0 under DocTitle instead of promoting Blocks[0] H2 to root!
-	mm := &MindMap{}
-	mm.sync(multi, Options{Theme: ui.LightTheme(), DocTitle: "片单"})
-	if mm.title.Text != "片单" {
-		t.Fatalf("MindMap root title = %q, want 片单", mm.title.Text)
-	}
-	var h2Depths []int
-	for _, it := range mm.items {
-		if it.Text == "美剧" || it.Text == "电影" {
-			h2Depths = append(h2Depths, it.Depth)
-		}
-	}
-	if !slices.Equal(h2Depths, []int{0, 0}) {
-		t.Fatalf("MindMap H2 depths = %v, want [0 0]", h2Depths)
-	}
-
-	// 4. HTML & Vector PDF export preserve H2 tag, level, and 22px metrics.
+	// 3. HTML & Vector PDF export preserve H2 tag, level, and 22px metrics.
 	htmlOut := ExportHTML(single.Doc)
 	if !strings.Contains(htmlOut, "<h2>美剧</h2>") || strings.Contains(htmlOut, "<h1>") {
 		t.Fatalf("ExportHTML should emit <h2>美剧</h2>, got: %s", htmlOut)

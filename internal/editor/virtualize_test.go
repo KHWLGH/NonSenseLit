@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/ui"
 )
 

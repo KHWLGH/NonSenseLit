@@ -4,324 +4,260 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"image/gif"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/vault"
-	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
+	"github.com/KHWLGH/NonSenseLit/internal/prefs"
 )
 
-// parentImagesApp reproduces opening an article whose pictures live beside
-// its folder. The article is registered in the built-in external collection.
-func parentImagesApp(t *testing.T) (*App, *ui.Tester, string, string) {
+func makeTestPNG(t *testing.T, r, g, b uint8) []byte {
 	t.Helper()
-	a, tt := newTestApp(t)
-	dir := t.TempDir()
-	img := image.NewRGBA(image.Rect(0, 0, 480, 160))
-	for y := 0; y < 160; y++ {
-		for x := 0; x < 480; x++ {
-			img.SetRGBA(x, y, color.RGBA{uint8(50 + x/4), uint8(80 + y/2), 170, 255})
-		}
-	}
-	for _, name := range []string{"png/window.png", "gif/demo.gif", "png/中文 截图.png"} {
-		var data bytes.Buffer
-		var err error
-		if strings.HasSuffix(name, ".gif") {
-			err = gif.Encode(&data, img, nil)
-		} else {
-			err = png.Encode(&data, img)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := vault.Write(dir, "images/"+name, data.String()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	text := "# 本地图片\n\n![桌面窗口](../images/png/window.png)\n\n图片后的正文。\n\n![演示](../images/gif/demo.gif)\n\n![中文文件名](../images/png/%E4%B8%AD%E6%96%87%20%E6%88%AA%E5%9B%BE.png)\n"
-	if err := vault.Write(dir, "articles/launch.md", text); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(dir, "articles", "launch.md")
-	if !a.openSystemFile(file) {
-		t.Fatal("open external Markdown")
-	}
-	return a, tt, file, text
-}
-
-func TestSystemOpenLoadsParentImages(t *testing.T) {
-	a, tt, file, original := parentImagesApp(t)
-	check := func() {
-		t.Helper()
-		count := 0
-		for _, leaf := range a.doc.ed.Doc.Leaves() {
-			if leaf.Block.Kind != "image" {
-				continue
-			}
-			count++
-			bitmap := a.doc.loadImage(leaf.Block.URL)
-			if bitmap == nil {
-				t.Fatalf("image did not load: %s", leaf.Block.URL)
-			}
-			if w, h := bitmap.Size(); w != 480 || h != 160 {
-				t.Fatalf("wrong image dimensions: %dx%d", w, h)
-			}
-		}
-		if count != 3 {
-			t.Fatalf("imported %d images", count)
-		}
-	}
-	check()
-	tt.Frame()
-	if _, err := vault.Resolve(a.doc.space.Root, "../images/png/window.png"); err == nil {
-		t.Fatal("vault write boundary was relaxed")
-	}
-	// A real edit updates the Markdown file in place; reopening must retain
-	// the same image base without creating any sidecar .arcmd file.
-	a.doc.ed.SetSelection(a.doc.ed.Len(), a.doc.ed.Len())
-	focusDocument(a, tt)
-	tt.Type("正文")
-	if !a.flush() || !vault.IsMarkdown(a.doc.rel) {
-		t.Fatal("save edited Markdown in place")
-	}
-	if _, err := os.Stat(strings.TrimSuffix(file, ".md") + ".arcmd"); !os.IsNotExist(err) {
-		t.Fatal("editing Markdown created a .arcmd file")
-	}
-	text, err := readFile(a.doc.space, a.doc.rel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.doc = openDocument(a.doc.space, a.doc.rel, text, false)
-	check()
-	if data, err := os.ReadFile(file); err != nil || string(data) == original || !strings.Contains(string(data), "正文") {
-		t.Fatal("editing did not update the Markdown source in place", err)
-	}
-}
-
-func TestPasteMarkdownImageWithoutAlt(t *testing.T) {
-	a, tt := newTestApp(t)
-	dir := t.TempDir()
-	if err := vault.Write(dir, "image.png", string(encodeTestPNG(t, 32, 18))); err != nil {
-		t.Fatal(err)
-	}
-	note := filepath.Join(dir, "Note.md")
-	if err := os.WriteFile(note, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if !a.openSystemFile(note) {
-		t.Fatal("could not open the external note")
-	}
-	focusDocument(a, tt)
-	const source = "![](image.png)"
-	tt.SetClipboardData(transfer.New(transfer.NewItem(
-		transfer.Bytes(transfer.Text, []byte(source)),
-		transfer.Bytes(transfer.Markdown, []byte(source)),
-		transfer.Bytes(transfer.HTML, []byte("<pre><code>"+source+"</code></pre>")),
-	)))
-	tt.Key(ui.Cmd, ui.KeyV)
-	if !a.flush() {
-		t.Fatal("could not save the pasted image")
-	}
-	saved, err := os.ReadFile(note)
-	if err != nil || strings.TrimSuffix(string(saved), "\n") != source {
-		t.Fatalf("saved Markdown = %q, error = %v", saved, err)
-	}
-	reopened := openDocument(a.doc.space, a.doc.rel, string(saved), false)
-	for _, d := range []*document{a.doc, reopened} {
-		b := d.ed.Doc.Blocks[0]
-		if b.Kind != "image" || b.Text() != "" || b.URL != "image.png" {
-			t.Fatalf("expected an uncaptioned image: %+v", b)
-		}
-		img := d.loadImage(b.URL)
-		if img == nil {
-			t.Fatal("could not load the image beside the document")
-		}
-		if w, h := img.Size(); w != 32 || h != 18 {
-			t.Fatalf("image dimensions = %dx%d, want 32x18", w, h)
-		}
-	}
-}
-
-func TestImageLoaderRejectsUnsupportedReferences(t *testing.T) {
-	a, _, _, _ := parentImagesApp(t)
-	for _, url := range []string{"", "https://example.com/image.png", "file:///tmp/image.png", "/tmp/image.png", "//server/image.png", "C:/image.png", "%2Ftmp/image.png", "C%3A/image.png", "..%5Cimages%5Cimage.png", "bad%zz.png", "../images/missing.png"} {
-		if a.doc.loadImage(url) != nil {
-			t.Errorf("unexpected image for %q", url)
-		}
-	}
-}
-
-func TestParentImagesSnapshot(t *testing.T) {
-	dir := snapshotDir(t, "set ARCMD_SNAPSHOT to render imported images")
-	for _, mode := range []string{"light", "dark", "narrow-missing"} {
-		t.Run(mode, func(t *testing.T) {
-			a, tt, _, _ := parentImagesApp(t)
-			tt.SetDark(mode == "dark")
-			tt.Resize(1200, 940)
-			tt.Advance(time.Second)
-			if mode == "narrow-missing" {
-				a.doc = openDocument(a.doc.space, a.doc.rel, "# 图片占位\n\n![一段较长的图片说明，用来检查窄窗口里换行后的间距是否正确](../images/missing/long-picture-name.png)\n\n这段正文应当与图片提示分开显示。\n", false)
-				tt.Resize(640, 650)
-			}
-			savePNG(t, filepath.Join(dir, "import-images-"+mode+".png"), tt)
-		})
-	}
-}
-
-func TestImageComponentSnapshot(t *testing.T) {
-	dir := snapshotDir(t, "set ARCMD_SNAPSHOT to render the image component")
-	for _, mode := range []string{"light", "dark", "narrow", "preview"} {
-		t.Run(mode, func(t *testing.T) {
-			a, tt, file, _ := parentImagesApp(t)
-			a.pasteNow = func() time.Time { return time.Date(2026, 12, 6, 19, 25, 3, 0, time.Local) }
-			root := filepath.Dir(file)
-			if err := vault.Write(root, "assets/app-window.png", "broken picture"); err != nil {
-				t.Fatal(err)
-			}
-			text := "# 图片浏览\n\n![▲ Sylva 桌面端：点开引用，右侧打开原件并高亮引文](assets/app-window.png)\n\nSylva 是一款桌面文档库。图片加载失败时，可以重新选择图片，或在文件夹中定位原文件。\n\n"
-			if err := writeNative(root, "Images.arcmd", text); err != nil {
-				t.Fatal(err)
-			}
-			a.openSystemFile(filepath.Join(root, "Images.arcmd"))
-			a.doc.ed.SetSelection(a.doc.ed.Len(), a.doc.ed.Len())
-			focusDocument(a, tt)
-			data, err := os.ReadFile(filepath.Join(root, "..", "images", "png", "window.png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))))
-			tt.Key(ui.Cmd, ui.KeyV)
-			tt.SetDark(mode == "dark")
-			tt.Resize(1200, 900)
-			if mode == "narrow" {
-				tt.Resize(640, 800)
-			}
-			tt.Advance(time.Second)
-			tt.ClickAt(ui.Point{X: 50, Y: 700})
-			if mode == "preview" {
-				if err := tt.Click("查看图片：20261206-192503.png"); err != nil {
-					t.Fatal(err)
-				}
-				tt.Key(0, ui.KeyEnter)
-			}
-			savePNG(t, filepath.Join(dir, "image-component-"+mode+".png"), tt)
-		})
-	}
-}
-
-func encodeTestPNG(t *testing.T, w, h int) []byte {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			img.SetRGBA(x, y, color.RGBA{uint8(30 + x), uint8(60 + y), 180, 255})
+	img := image.NewRGBA(image.Rect(0, 0, 16, 12))
+	c := color.RGBA{R: r, G: g, B: b, A: 255}
+	for y := 0; y < 12; y++ {
+		for x := 0; x < 16; x++ {
+			img.SetRGBA(x, y, c)
 		}
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
+		t.Fatalf("encode png: %v", err)
 	}
 	return buf.Bytes()
 }
 
-func TestObsidianImageReferencesInSpaceAndExternalIsolation(t *testing.T) {
-	a, tt := newTestApp(t)
-	src := a.state.ActiveSpace()
-	pngData := string(encodeTestPNG(t, 120, 80))
-
-	for _, rel := range []string{
-		"attachments/Pasted image 20261027110938.png",
-		"attachments/Pasted image 20261027111017.png",
-		"notes/2026/local.png",
-	} {
-		if err := vault.Write(src.Root, rel, pngData); err != nil {
-			t.Fatal(err)
+func newTestAppWithProject(t *testing.T, files map[string]string) (*App, string) {
+	t.Helper()
+	cfgDir := t.TempDir()
+	projDir := t.TempDir()
+	for rel, content := range files {
+		full := filepath.Join(projDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
 		}
 	}
+	a, err := New(Config{ConfigDir: cfgDir, OpenPath: projDir})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	a.disableWatch = true
+	a.disableNativeDialog = true
+	return a, projDir
+}
 
-	noteText := "# IELTS\n\n" +
-		"![[Pasted image 20261027110938.png]]\n" +
-		"![[attachments/Pasted image 20261027111017.png]]\n" +
-		"The line chart shows percentages.\n\n" +
-		"![[local.png]]\n\n" +
-		"Tail.\n"
-	if err := vault.Write(src.Root, "notes/2026/ielts.md", noteText); err != nil {
+func assertZeroProjectPollution(t *testing.T, projDir string) {
+	t.Helper()
+	entries, err := os.ReadDir(projDir)
+	if err != nil {
+		t.Fatalf("readdir %s: %v", projDir, err)
+	}
+	for _, ent := range entries {
+		name := ent.Name()
+		if strings.HasPrefix(name, ".") {
+			t.Fatalf("project folder polluted with hidden entry %q", name)
+		}
+	}
+}
+
+func TestImagesInPlacePolicy(t *testing.T) {
+	a, projDir := newTestAppWithProject(t, map[string]string{
+		"chapters/ch1.md": "# Chapter 1\n\nBody text.\n",
+	})
+	a.prefs.ImageInsertMode = prefs.ImageInsertInPlace
+	a.prefs.ImageCopyExternal = true
+	a.prefs.ImageAssetsStyle = prefs.ImageAssetsSubdir
+
+	// 1. Project-internal image: referenced directly by relative path, NO copy created.
+	internalImg := filepath.Join(projDir, "photos", "cover.png")
+	if err := os.MkdirAll(filepath.Dir(internalImg), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a.refreshTree()
-	a.open("notes/2026/ielts.md")
-	tt.Frame()
-
-	loaded := 0
-	for _, leaf := range a.doc.ed.Doc.Leaves() {
-		if leaf.Block.Kind != "image" {
-			continue
-		}
-		bmp := a.doc.loadImage(leaf.Block.URL)
-		if bmp == nil {
-			t.Fatalf("failed to load Obsidian image %q", leaf.Block.URL)
-		}
-		if w, h := bmp.Size(); w != 120 || h != 80 {
-			t.Fatalf("image %q size = %dx%d, want 120x80", leaf.Block.URL, w, h)
-		}
-		loaded++
-	}
-	if loaded != 3 {
-		t.Fatalf("loaded %d images, want 3", loaded)
-	}
-
-	// Edit only the trailing paragraph; the ![[...]] lines must stay untouched on disk.
-	a.doc.ed.SetSelection(a.doc.ed.Len(), a.doc.ed.Len())
-	focusDocument(a, tt)
-	tt.Type(" End.")
-	if !a.flush() {
-		t.Fatal("flush edited Obsidian note failed")
-	}
-	saved, err := readFile(src, "notes/2026/ielts.md")
-	if err != nil {
+	if err := os.WriteFile(internalImg, makeTestPNG(t, 200, 50, 40), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(saved, "![[Pasted image 20261027110938.png]]\n![[attachments/Pasted image 20261027111017.png]]") ||
-		!strings.Contains(saved, "Tail. End.") {
-		t.Fatalf("saved markdown lost Obsidian embeds:\n%s", saved)
+
+	gotURL, err := a.InsertImageFromDisk(a.doc, internalImg)
+	if err != nil {
+		t.Fatalf("InsertImageFromDisk internal: %v", err)
+	}
+	if gotURL != "../photos/cover.png" {
+		t.Fatalf("in-place internal URL = %q, want %q", gotURL, "../photos/cover.png")
+	}
+	if _, err := os.Stat(filepath.Join(projDir, "chapters", "assets")); !os.IsNotExist(err) {
+		t.Fatalf("in-place mode unexpectedly created chapters/assets for project-internal image")
 	}
 
-	// Relocating the note to another Space must bring its Space-resolved Obsidian attachments along.
-	dst := a.state.Add("Archive", t.TempDir())
-	moved, _, err := a.moveWithResources(src, "notes/2026/ielts.md", dst, "")
-	if err != nil {
-		t.Fatalf("moveWithResources failed: %v", err)
-	}
-	movedText, err := readFile(dst, moved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	movedDoc := openDocument(dst, moved, movedText, false)
-	for _, leaf := range movedDoc.ed.Doc.Leaves() {
-		if leaf.Block.Kind == "image" && movedDoc.loadImage(leaf.Block.URL) == nil {
-			t.Fatalf("moved Obsidian image %q failed to load in destination space", leaf.Block.URL)
-		}
-	}
-
-	// External files must NEVER scan parent or sibling folders for bare Obsidian names.
+	// 2. External image with ImageCopyExternal=true: auto-copies into ./assets beside doc.
 	extDir := t.TempDir()
-	if err := vault.Write(extDir, "attachments/secret.png", pngData); err != nil {
+	extImg := filepath.Join(extDir, "diagram.png")
+	if err := os.WriteFile(extImg, makeTestPNG(t, 30, 110, 210), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := vault.Write(extDir, "outside.md", "![[secret.png]]\n"); err != nil {
+	extURL, err := a.InsertImageFromDisk(a.doc, extImg)
+	if err != nil {
+		t.Fatalf("InsertImageFromDisk external (copy=true): %v", err)
+	}
+	if !strings.HasPrefix(extURL, "./assets/") && !strings.HasPrefix(extURL, "assets/") {
+		t.Fatalf("external copied URL = %q, want under assets/", extURL)
+	}
+	copiedPath, ok := a.resolveImageDiskPath(a.doc, extURL)
+	if !ok {
+		t.Fatalf("resolve copied path failed for %q", extURL)
+	}
+	if _, err := os.Stat(copiedPath); err != nil {
+		t.Fatalf("copied external image missing at %s: %v", copiedPath, err)
+	}
+
+	// 3. External image with ImageCopyExternal=false: referenced without copying.
+	a.prefs.ImageCopyExternal = false
+	extImg2 := filepath.Join(extDir, "raw.png")
+	if err := os.WriteFile(extImg2, makeTestPNG(t, 10, 20, 30), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	extFile := filepath.Join(extDir, "outside.md")
-	if !a.openSystemFile(extFile) {
-		t.Fatal("failed to open external markdown")
+	noCopyURL, err := a.InsertImageFromDisk(a.doc, extImg2)
+	if err != nil {
+		t.Fatalf("InsertImageFromDisk external (copy=false): %v", err)
 	}
-	if a.doc.loadImage("secret.png") != nil {
-		t.Fatal("external space scanned sibling folders for bare image filename")
+	if strings.Contains(noCopyURL, "assets/raw.png") {
+		t.Fatalf("expected no copy when ImageCopyExternal=false, got %q", noCopyURL)
 	}
+
+	// 4. Pasted clipboard PNG fallback: "assets" vs "same-dir".
+	a.prefs.ImageClipboardFallback = prefs.ImageClipboardAssets
+	clipAssetsURL, err := a.InsertPastedImage(a.doc, makeTestPNG(t, 90, 90, 90))
+	if err != nil {
+		t.Fatalf("InsertPastedImage assets: %v", err)
+	}
+	if !strings.Contains(clipAssetsURL, "assets/paste-") {
+		t.Fatalf("clipboard assets fallback URL = %q, want under assets/", clipAssetsURL)
+	}
+
+	a.prefs.ImageClipboardFallback = prefs.ImageClipboardSameDir
+	clipSameURL, err := a.InsertPastedImage(a.doc, makeTestPNG(t, 15, 160, 80))
+	if err != nil {
+		t.Fatalf("InsertPastedImage same-dir: %v", err)
+	}
+	if strings.Contains(clipSameURL, "assets/") {
+		t.Fatalf("clipboard same-dir fallback URL = %q, should sit next to doc", clipSameURL)
+	}
+	sameDisk, _ := a.resolveImageDiskPath(a.doc, clipSameURL)
+	if filepath.Dir(sameDisk) != filepath.Join(projDir, "chapters") {
+		t.Fatalf("clipboard same-dir wrote to %s, want %s", filepath.Dir(sameDisk), filepath.Join(projDir, "chapters"))
+	}
+
+	assertZeroProjectPollution(t, projDir)
+}
+
+func TestImagesAssetsModeAndSmartDedup(t *testing.T) {
+	a, projDir := newTestAppWithProject(t, map[string]string{
+		"sub/article.md": "# Article\n",
+	})
+	a.prefs.ImageInsertMode = prefs.ImageInsertAssets
+
+	extDir := t.TempDir()
+	pngBytes := makeTestPNG(t, 220, 120, 40)
+	srcA := filepath.Join(extDir, "shot.png")
+	srcCopy := filepath.Join(extDir, "shot-duplicate.png")
+	if err := os.WriteFile(srcA, pngBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(srcCopy, pngBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Style 1: ./assets + smart SHA-256 & already-in-target dedup.
+	a.prefs.ImageAssetsStyle = prefs.ImageAssetsSubdir
+	url1, err := a.InsertImageFromDisk(a.doc, srcA)
+	if err != nil {
+		t.Fatalf("insert assets #1: %v", err)
+	}
+	// Inserting identical content under a different filename must dedup!
+	url2, err := a.InsertImageFromDisk(a.doc, srcCopy)
+	if err != nil {
+		t.Fatalf("insert assets #2: %v", err)
+	}
+	if url1 != url2 {
+		t.Fatalf("SHA-256 dedup failed: first=%q, second=%q", url1, url2)
+	}
+	// Inserting the file ALREADY inside target dir must also return same URL without copying!
+	disk1, _ := a.resolveImageDiskPath(a.doc, url1)
+	url3, err := a.InsertImageFromDisk(a.doc, disk1)
+	if err != nil {
+		t.Fatalf("insert assets already-in-target: %v", err)
+	}
+	if url3 != url1 {
+		t.Fatalf("already-in-target dedup failed: got %q, want %q", url3, url1)
+	}
+	entries, _ := os.ReadDir(filepath.Join(projDir, "sub", "assets"))
+	if len(entries) != 1 {
+		t.Fatalf("expected exactly 1 deduped file in sub/assets, got %d", len(entries))
+	}
+
+	// Style 2: ${filename}.assets
+	a.prefs.ImageAssetsStyle = prefs.ImageAssetsFilename
+	urlFn, err := a.InsertImageFromDisk(a.doc, srcA)
+	if err != nil {
+		t.Fatalf("insert filename.assets: %v", err)
+	}
+	if !strings.Contains(urlFn, "article.assets/") {
+		t.Fatalf("filename.assets URL = %q, want article.assets/", urlFn)
+	}
+
+	// Style 3: project-root /assets
+	a.prefs.ImageAssetsStyle = prefs.ImageAssetsRoot
+	urlRoot, err := a.InsertImageFromDisk(a.doc, srcA)
+	if err != nil {
+		t.Fatalf("insert root-assets: %v", err)
+	}
+	if !strings.HasPrefix(urlRoot, "../assets/") {
+		t.Fatalf("root-assets URL from sub/article.md = %q, want ../assets/...", urlRoot)
+	}
+	if _, err := os.Stat(filepath.Join(projDir, "assets", "shot.png")); err != nil {
+		t.Fatalf("expected file at project-root assets/shot.png: %v", err)
+	}
+
+	assertZeroProjectPollution(t, projDir)
+}
+
+func TestMoveMarkdownRebasesInPlaceImagesWithoutMovingOriginal(t *testing.T) {
+	a, projDir := newTestAppWithProject(t, map[string]string{
+		"chapters/ch1.md": "# Chapter 1\n\n![Hero](../photos/hero.png)\n",
+		"archive/keep.md": "# Keep\n",
+	})
+	heroPath := filepath.Join(projDir, "photos", "hero.png")
+	if err := os.MkdirAll(filepath.Dir(heroPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(heroPath, makeTestPNG(t, 180, 30, 30), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.openProjectDoc("chapters/ch1.md", false); err != nil {
+		t.Fatal(err)
+	}
+	// Move chapters/ch1.md -> root (ch1.md)
+	a.moveProjectItem("chapters/ch1.md", "", false)
+
+	if a.doc.rel != "ch1.md" {
+		t.Fatalf("active doc rel = %q, want ch1.md", a.doc.rel)
+	}
+	mdBytes, err := os.ReadFile(filepath.Join(projDir, "ch1.md"))
+	if err != nil {
+		t.Fatalf("read moved ch1.md: %v", err)
+	}
+	md := string(mdBytes)
+	if !strings.Contains(md, "photos/hero.png") || strings.Contains(md, "../photos/hero.png") {
+		t.Fatalf("moved ch1.md did not rebase in-place image path properly:\n%s", md)
+	}
+	// Verify original user image stayed untouched in photos/hero.png!
+	if _, err := os.Stat(heroPath); err != nil {
+		t.Fatalf("original image was unexpectedly moved/removed from %s: %v", heroPath, err)
+	}
+	assertZeroProjectPollution(t, projDir)
 }

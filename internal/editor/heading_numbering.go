@@ -3,8 +3,8 @@ package editor
 import (
 	"strconv"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	"github.com/egoist/mygo/ui"
 )
 

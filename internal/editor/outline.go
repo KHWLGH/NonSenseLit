@@ -6,11 +6,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/tex"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/tex"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -162,6 +163,174 @@ type outlineJump struct {
 	start          time.Time
 }
 
+// OutlineItem describes a heading in the current document for host-rendered
+// sidebars (such as a Typora-style left outline pane).
+type OutlineItem struct {
+	ID     string
+	Level  int
+	Text   string
+	Number string
+	Y      float32
+}
+
+// OutlineItems returns the current document's visible headings in document
+// order with their layout Y positions (0 if the document has not been laid out
+// yet).
+func (e *Editor) OutlineItems() []OutlineItem {
+	if e == nil || e.Doc == nil {
+		return nil
+	}
+	if e.ready && e.cacheRevision == e.Revision() {
+		out := make([]OutlineItem, len(e.outline))
+		for i := range e.outline {
+			it := *e.indexedOutline(i)
+			out[i] = OutlineItem{
+				ID:     it.id,
+				Level:  it.level,
+				Text:   it.text,
+				Number: e.layoutInputs.headingNumbers[it.id],
+				Y:      it.y,
+			}
+		}
+		return out
+	}
+	var out []OutlineItem
+	for _, b := range e.Doc.Blocks {
+		if b != nil && b.Kind == "heading" && b.VisibleText() != "" {
+			out = append(out, OutlineItem{
+				ID:     b.ID,
+				Level:  b.Level,
+				Text:   b.VisibleText(),
+				Number: e.layoutInputs.headingNumbers[b.ID],
+			})
+		}
+	}
+	return out
+}
+
+// ActiveOutlineIndex returns the 0-based index into OutlineItems() of the
+// heading currently active at the editor's scroll position, or -1 if there are
+// no headings.
+func (e *Editor) ActiveOutlineIndex() int {
+	if e == nil || len(e.outline) == 0 {
+		return -1
+	}
+	if !e.ready || e.cacheRevision != e.Revision() {
+		items := e.OutlineItems()
+		if len(items) == 0 {
+			return -1
+		}
+		return min(e.activeOutlineHeading(), len(items)-1)
+	}
+	return e.activeOutlineHeading()
+}
+
+// JumpToBlock unfolds any collapsed section hiding block id and scrolls the
+// page smoothly to it. Safe to call before the first layout frame or outside
+// a UI event handler.
+func (e *Editor) JumpToBlock(id string) {
+	if e == nil || id == "" {
+		return
+	}
+	if e.Engine != nil && e.Engine.Reveal(id) {
+		e.sync()
+		e.ready = false
+		e.ScrollToBlock(id)
+		e.invalidate()
+		return
+	}
+	if e.ready && e.cacheRevision == e.Revision() {
+		for i := range e.outline {
+			if e.outline[i].id == id {
+				e.jumpTo(id, e.indexedOutline(i).y)
+				e.invalidate()
+				return
+			}
+		}
+		if hi, ok := e.handleIDs[id]; ok {
+			e.jumpTo(id, e.indexedHandle(hi).top)
+			e.invalidate()
+			return
+		}
+	}
+	e.ScrollToBlock(id)
+	e.invalidate()
+}
+
+// MoveSection moves the heading section starting at srcID before beforeID (or
+// to the end of the document when beforeID is empty) as a single undoable edit.
+func (e *Editor) MoveSection(srcID, beforeID string) {
+	if e == nil || e.ReadOnly || srcID == "" || srcID == beforeID {
+		return
+	}
+	e.Engine.MoveSection(srcID, beforeID)
+	e.sync()
+	e.invalidate()
+}
+
+// HeadingAnchorSlug computes a standard GitHub/Markdown heading anchor slug
+// (lowercased letters/digits/CJK with spaces collapsed to "-").
+func HeadingAnchorSlug(heading string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(heading)) {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+			prevDash = false
+		case r == '-' || unicode.IsSpace(r):
+			if b.Len() > 0 && !prevDash {
+				b.WriteByte('-')
+				prevDash = true
+			}
+		}
+	}
+	return strings.TrimRight(b.String(), "-")
+}
+
+// JumpToAnchor jumps to the heading whose Markdown anchor slug (or exact text)
+// matches anchor (with or without a leading "#"). Duplicate headings support
+// GitHub's "-1", "-2" suffix convention.
+func (e *Editor) JumpToAnchor(anchor string) bool {
+	if e == nil || e.Doc == nil {
+		return false
+	}
+	raw := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(anchor), "#"))
+	if raw == "" {
+		return false
+	}
+	wantSlug := HeadingAnchorSlug(raw)
+	counts := make(map[string]int)
+	exactFallback := ""
+	for _, b := range e.Doc.Blocks {
+		if b == nil || b.Kind != "heading" {
+			continue
+		}
+		txt := strings.TrimSpace(b.VisibleText())
+		if txt == "" {
+			continue
+		}
+		base := HeadingAnchorSlug(txt)
+		cand := base
+		if n := counts[base]; n > 0 {
+			cand = base + "-" + strconv.Itoa(n)
+		}
+		counts[base]++
+		if (cand != "" && (cand == strings.ToLower(raw) || cand == wantSlug)) || strings.EqualFold(txt, raw) {
+			e.JumpToBlock(b.ID)
+			return true
+		}
+		if exactFallback == "" && base != "" && base == wantSlug {
+			exactFallback = b.ID
+		}
+	}
+	if exactFallback != "" {
+		e.JumpToBlock(exactFallback)
+		return true
+	}
+	return false
+}
+
 // hasHeadings reports whether the outline has more than the page title to
 // list.
 func (e *Editor) hasHeadings() bool {
@@ -215,7 +384,7 @@ func (e *Editor) outlineReserve(o Options) float32 {
 	}
 	was := s.mode
 	s.mode = outlineOff
-	if s.set != nil && (e.hasHeadings() || e.hasBookmarks() || e.hasRelatedCards()) {
+	if s.set != nil && (e.hasHeadings() || e.hasBookmarks()) {
 		s.mode = outlineFloating
 		minPage := float32(outlineMinPage)
 		unfolding := was == outlineFloating && s.open
@@ -317,10 +486,10 @@ func (e *Editor) ToggleOutline() {
 
 // jumpTo scrolls the page to y, easing out.
 func (e *Editor) jumpTo(id string, y float32) {
-	c := ui.Current()
+	c := e.services
 	e.scrollGlide.active = false
-	to := min(max(0, y-24), e.outlineState.scrollMax)
-	if c.Preferences().ReduceMotion {
+	to := min(max(0, y-24), max(0, e.outlineState.scrollMax))
+	if c == nil || c.Preferences().ReduceMotion {
 		e.Scroll.SetY(to)
 		return
 	}
@@ -719,7 +888,6 @@ func (e *Editor) outlineRows() {
 			}
 		})
 		e.bookmarkSection()
-		e.relatedCardsSection()
 	})
 }
 

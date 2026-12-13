@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

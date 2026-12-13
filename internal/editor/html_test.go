@@ -69,7 +69,7 @@ func TestImportHTMLDocumentReaderFeatures(t *testing.T) {
 		EmbedImages: true,
 		ResolveSrc: func(s string) string {
 			if s == "../Images/photo.png" {
-				return "epub:Images/photo.png"
+				return "assets/photo.png"
 			}
 			return s
 		},
@@ -92,7 +92,7 @@ func TestImportHTMLDocumentReaderFeatures(t *testing.T) {
 	if strings.Contains(joined, "Hidden paragraph") || strings.Contains(joined, "Also hidden") {
 		t.Fatalf("hidden element leaked into blocks: %s", joined)
 	}
-	if len(imgURLs) != 2 || imgURLs[0] != "epub:Images/photo.png" || imgURLs[1] != "cover.jpg" {
+	if len(imgURLs) != 2 || imgURLs[0] != "assets/photo.png" || imgURLs[1] != "cover.jpg" {
 		t.Fatalf("unexpected embedded image URLs: %+v (blocks=%s)", imgURLs, joined)
 	}
 	if !strings.Contains(joined, "Figure 1 caption") || !strings.Contains(joined, "Perf Table") || !strings.Contains(joined, "Expanded body") {

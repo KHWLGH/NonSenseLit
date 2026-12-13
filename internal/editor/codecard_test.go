@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/pdf"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/pdf"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

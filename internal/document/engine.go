@@ -434,7 +434,7 @@ func (e *Engine) replace(a, z int, text string) {
 			return
 		}
 	} else {
-		if first.Block != last.Block && a == first.Start && (isRule(first.Block) || isMedia(first.Block) || isWhiteboardBlockLang(first.Block)) {
+		if first.Block != last.Block && a == first.Start && (isRule(first.Block) || isMedia(first.Block)) {
 			// A rule or attachment selected whole goes with the selection
 			// rather than taking the text after it.
 			first.Block.Kind, first.Block.URL, first.Block.Language, first.Block.ImageWidth, first.Block.ImageHeight = "paragraph", "", "", 0, 0
@@ -769,7 +769,7 @@ func (e *Engine) Enter(soft bool) {
 			return
 		}
 	}
-	if (leaf.Block.Kind == "image" || isWhiteboardBlockLang(leaf.Block)) && leaf.Parent != nil {
+	if leaf.Block.Kind == "image" && leaf.Parent != nil {
 		e.Edit(func() {
 			next := NewBlock("paragraph", "")
 			next.Indent = leaf.Block.Indent
@@ -818,7 +818,7 @@ func (e *Engine) Enter(soft bool) {
 	}
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	first := e.LeafAt(a)
-	if first.Block.Kind == "code" && e.LeafAt(z).Block.ID == first.Block.ID && !isWhiteboardBlockLang(first.Block) {
+	if first.Block.Kind == "code" && e.LeafAt(z).Block.ID == first.Block.ID {
 		text := first.Block.Text()
 		ba := ByteOffset(text, a-first.Start)
 		bz := ByteOffset(text, z-first.Start)
@@ -905,7 +905,7 @@ func clearRawSpacers(blocks []*Block) {
 	}
 }
 
-// Fragment captures selected structure for ArcMD's clipboard representation.
+// Fragment captures selected structure for NonSenseLit's clipboard representation.
 func (e *Engine) Fragment() *Document {
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	if a == 0 && z == Len(e.Doc.PlainText()) {
@@ -954,7 +954,7 @@ func (e *Engine) Fragment() *Document {
 			b.Kind = "paragraph"
 			b.Level, b.NoteLabel, b.ImageWidth, b.ImageHeight, b.URL = 0, "", 0, 0, ""
 			b.Background, b.ColSpan, b.RowSpan = "", 0, 0
-			b.Align, b.Indent, b.Checked, b.Language, b.MapList = "", 0, false, "", nil
+			b.Align, b.Indent, b.Checked, b.Language = "", 0, false, ""
 		}
 		out.Blocks = append(out.Blocks, b)
 	}
@@ -1498,14 +1498,6 @@ func (e *Engine) Align(align string) {
 	e.Edit(func() { e.LeafAt(e.Caret).Block.Align = align })
 }
 
-func isWhiteboardBlockLang(b *Block) bool {
-	if b.Kind != "code" {
-		return false
-	}
-	lang := strings.TrimSpace(b.Language)
-	return strings.EqualFold(lang, "excalidraw") || strings.EqualFold(lang, "whiteboard")
-}
-
 func (e *Engine) Indent(delta int) {
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	e.Edit(func() {
@@ -1543,7 +1535,7 @@ func (e *Engine) IndentCode(remove bool) bool {
 	}
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	leaf := e.LeafAt(a)
-	if (leaf.Block.Kind != "code" && leaf.Block.Kind != "raw") || e.LeafAt(z).Block.ID != leaf.Block.ID || isWhiteboardBlockLang(leaf.Block) {
+	if (leaf.Block.Kind != "code" && leaf.Block.Kind != "raw") || e.LeafAt(z).Block.ID != leaf.Block.ID {
 		return false
 	}
 	text := leaf.Block.Text()

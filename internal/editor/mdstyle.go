@@ -8,14 +8,14 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
 
 // Palette hex values mirror internal/app/theme.go's light document theme so
 // Markdown files opened in Typora, Obsidian, VS Code or browsers show the
-// same colors ArcMD draws natively.
+// same colors NonSenseLit draws natively.
 var (
 	textColorHex = map[string]string{
 		"gray":   "#8F959E",
@@ -75,7 +75,7 @@ func validStyleName(name string, allowed []string) bool {
 
 // spanTagAndAttrs formats a Style's color, highlight and hand-drawn annotation
 // as either a standard <mark> element or a <span> with both inline CSS (for
-// external Markdown viewers) and lossless data-* attributes (for ArcMD).
+// external Markdown viewers) and lossless data-* attributes (for NonSenseLit).
 func spanTagAndAttrs(s document.Style) (tag, attrs string) {
 	if s.Color == "" && s.Highlight == "light-yellow" && s.Annotation == "" {
 		return "mark", ""
@@ -541,7 +541,7 @@ func clearHTMLMark(r document.Run, kind string) document.Run {
 }
 
 // parseInlineHTMLNodesExact converts children of an exact-whitespace HTML cell
-// (such as an ArcMD-exported <td>) into document.Runs and preserved inline
+// (such as a NonSenseLit-exported <td>) into document.Runs and preserved inline
 // comments without collapsing or trimming spaces, keeping <br> as '\n'.
 func parseInlineHTMLNodesExact(parent *xhtml.Node, base document.Style) ([]document.Run, []document.InlineComment) {
 	var children []*xhtml.Node

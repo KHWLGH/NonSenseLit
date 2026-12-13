@@ -35,14 +35,14 @@ func TestFilesExplicitBoundary(t *testing.T) {
 func TestFilesMissingDetection(t *testing.T) {
 	root := t.TempDir()
 	keptMD := filepath.Join(root, "kept.md")
-	keptPDF := filepath.Join(root, "kept.pdf")
+	keptMDX := filepath.Join(root, "kept.mdx")
 	goneMD := filepath.Join(root, "gone.md")
-	gonePDF := filepath.Join(root, "gone.pdf")
+	goneMDX := filepath.Join(root, "gone.mdx")
 	goneDir := filepath.Join(root, "vanished")
 	goneNested := filepath.Join(goneDir, "nested.md")
 	turnedDir := filepath.Join(root, "replaced.md")
 
-	for _, p := range []string{keptMD, keptPDF} {
+	for _, p := range []string{keptMD, keptMDX} {
 		if err := os.WriteFile(p, []byte("ok"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -53,18 +53,19 @@ func TestFilesMissingDetection(t *testing.T) {
 
 	f := Files{
 		"kept.md":     keptMD,
-		"kept.pdf":    keptPDF,
+		"kept.mdx":    keptMDX,
 		"gone.md":     goneMD,
-		"gone.pdf":    gonePDF,
+		"gone.mdx":    goneMDX,
 		"nested.md":   goneNested,
 		"replaced.md": turnedDir,
+		"ignored.pdf": filepath.Join(root, "ignored.pdf"),
 	}
 
 	wantMissing := map[string]bool{
 		"kept.md":     false,
-		"kept.pdf":    false,
+		"kept.mdx":    false,
 		"gone.md":     true,
-		"gone.pdf":    true,
+		"gone.mdx":    true,
 		"nested.md":   true,
 		"replaced.md": true,
 	}

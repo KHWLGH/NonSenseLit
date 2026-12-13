@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -303,58 +303,83 @@ func TestIssue94InlineAndHTMLImageImportExport(t *testing.T) {
 }
 
 func TestRepositoryReadmeImportsWithoutRawHTMLBadges(t *testing.T) {
-	for _, name := range []string{"README.md", "README.en.md"} {
-		path := filepath.Join("..", "..", name)
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Skipf("%s not readable: %v", name, err)
-		}
+	// 1. Repository README.md must import without raw blocks and round-trip verbatim.
+	readmePath := filepath.Join("..", "..", "README.md")
+	if data, err := os.ReadFile(readmePath); err == nil {
 		src := string(data)
 		doc := ImportMarkdown(src)
 		if err := doc.Validate(); err != nil {
-			t.Fatalf("%s Validate failed: %v", name, err)
+			t.Fatalf("README.md Validate failed: %v", err)
 		}
 		for i, b := range doc.Blocks {
 			if b.Kind == "raw" {
-				t.Errorf("%s block %d stayed raw: %q", name, i, b.Text())
+				t.Errorf("README.md block %d stayed raw: %q", i, b.Text())
 			}
-		}
-		if len(doc.Blocks) == 0 || doc.Blocks[0].Kind != "image" || doc.Blocks[0].Align != "center" || doc.Blocks[0].ImageWidth != 400 {
-			t.Fatalf("%s first block should be centered logo image, got %+v", name, doc.Blocks[0])
-		}
-		inlineImages := 0
-		linkedInlineImages := 0
-		for _, b := range doc.Blocks {
-			for _, r := range b.Runs {
-				if r.IsImage() {
-					inlineImages++
-					if r.Style.Link != "" {
-						linkedInlineImages++
-					}
-				}
-			}
-		}
-		if inlineImages < 10 || linkedInlineImages < 9 {
-			t.Fatalf("%s expected >=10 inline images (>=9 linked), got %d (%d linked)", name, inlineImages, linkedInlineImages)
 		}
 		if got := ExportMarkdown(doc); got != src {
-			t.Fatalf("%s unedited round-trip differed (len got=%d want=%d)", name, len(got), len(src))
+			t.Fatalf("README.md unedited round-trip differed (len got=%d want=%d)", len(got), len(src))
 		}
-		// Editing the last block must preserve unrelated table rows' trailing pipes verbatim.
-		edited := doc.Clone()
-		last := edited.Blocks[len(edited.Blocks)-1]
-		last.Runs = append(last.Runs, document.Run{Text: " X"})
-		partial := ExportMarkdown(edited)
-		if name == "README.md" && !strings.Contains(partial, "| Linux | ARM64 | `.deb`、`.tar.gz` |") {
-			t.Fatalf("%s partial edit truncated trailing pipe on unchanged table row", name)
-		}
-		// Appending a new paragraph at the end must preserve exact inter-chunk blank lines
-		// everywhere else (e.g. the two blank lines between Star History </a> and ## 致谢).
 		appended := doc.Clone()
 		appended.Blocks = append(appended.Blocks, document.NewBlock("paragraph", "Appended verification line."))
 		wantAppended := strings.TrimRight(src, "\n") + "\n\nAppended verification line.\n"
 		if got := ExportMarkdown(appended); got != wantAppended {
-			t.Fatalf("%s appending paragraph altered unrelated lines (got len=%d want len=%d)", name, len(got), len(wantAppended))
+			t.Fatalf("README.md appending paragraph altered unrelated lines (got len=%d want len=%d)", len(got), len(wantAppended))
 		}
+	}
+
+	// 2. Centered HTML logo + linked inline badge strip + GFM table trailing-pipe preservation.
+	const badgeReadme = "<p align=\"center\"><img src=\"logo.png\" alt=\"Logo\" width=\"400\"></p>\n\n" +
+		"<p align=\"center\">\n" +
+		"<a href=\"https://example.com/1\"><img src=\"b1.svg\" alt=\"B1\"></a>\n" +
+		"<a href=\"https://example.com/2\"><img src=\"b2.svg\" alt=\"B2\"></a>\n" +
+		"<a href=\"https://example.com/3\"><img src=\"b3.svg\" alt=\"B3\"></a>\n" +
+		"</p>\n\n" +
+		"| OS | Arch | Package |\n" +
+		"| --- | --- | --- |\n" +
+		"| Linux | ARM64 | `.deb`、`.tar.gz` |\n\n\n" +
+		"## Credits\n\n" +
+		"Thank you.\n"
+
+	doc := ImportMarkdown(badgeReadme)
+	if err := doc.Validate(); err != nil {
+		t.Fatalf("badgeReadme Validate failed: %v", err)
+	}
+	for i, b := range doc.Blocks {
+		if b.Kind == "raw" {
+			t.Errorf("badgeReadme block %d stayed raw: %q", i, b.Text())
+		}
+	}
+	if len(doc.Blocks) == 0 || doc.Blocks[0].Kind != "image" || doc.Blocks[0].Align != "center" || doc.Blocks[0].ImageWidth != 400 {
+		t.Fatalf("badgeReadme first block should be centered logo image, got %+v", doc.Blocks[0])
+	}
+	inlineImages, linkedInlineImages := 0, 0
+	for _, b := range doc.Blocks {
+		for _, r := range b.Runs {
+			if r.IsImage() {
+				inlineImages++
+				if r.Style.Link != "" {
+					linkedInlineImages++
+				}
+			}
+		}
+	}
+	if inlineImages != 3 || linkedInlineImages != 3 {
+		t.Fatalf("badgeReadme expected 3 linked inline images, got %d (%d linked)", inlineImages, linkedInlineImages)
+	}
+	if got := ExportMarkdown(doc); got != badgeReadme {
+		t.Fatalf("badgeReadme unedited round-trip differed:\ngot:\n%q\nwant:\n%q", got, badgeReadme)
+	}
+	edited := doc.Clone()
+	last := edited.Blocks[len(edited.Blocks)-1]
+	last.Runs = append(last.Runs, document.Run{Text: " X"})
+	partial := ExportMarkdown(edited)
+	if !strings.Contains(partial, "| Linux | ARM64 | `.deb`、`.tar.gz` |") {
+		t.Fatalf("badgeReadme partial edit truncated trailing pipe on unchanged table row")
+	}
+	appended := doc.Clone()
+	appended.Blocks = append(appended.Blocks, document.NewBlock("paragraph", "Appended verification line."))
+	wantAppended := strings.TrimRight(badgeReadme, "\n") + "\n\nAppended verification line.\n"
+	if got := ExportMarkdown(appended); got != wantAppended {
+		t.Fatalf("badgeReadme appending paragraph altered unrelated lines:\ngot:\n%q\nwant:\n%q", got, wantAppended)
 	}
 }

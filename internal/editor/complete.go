@@ -1,11 +1,9 @@
 package editor
 
-// Inline completion beyond [[links]]: ":name" offers emoji by name, as
-// GitHub's :shortcodes:, and "@" offers today's, tomorrow's and
-// yesterday's dates and documents to link to. A list opens under the
-// caret; the arrows step, Enter and Tab pick, Escape closes. Typing the
-// closing colon of a shortcode that names one emoji puts the emoji in at
-// once.
+// Inline completion: ":name" offers emoji by name, as GitHub's :shortcodes:,
+// and "@" offers today's, tomorrow's and yesterday's dates. A list opens under
+// the caret; the arrows step, Enter and Tab pick, Escape closes. Typing the
+// closing colon of a shortcode that names one emoji puts the emoji in at once.
 
 import (
 	"strings"
@@ -13,9 +11,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -79,11 +77,11 @@ func triggerBefore(before string) (trigger rune, at int, typed string, ok bool) 
 
 // watchComplete opens, fills or closes the list for what is typed before
 // a collapsed caret.
-func (e *Editor) watchComplete(now time.Time, emoji func(string) []EmojiItem, docs func(string) []WikiItem) {
+func (e *Editor) watchComplete(now time.Time, emoji func(string) []EmojiItem) {
 	m := &e.complete
 	wasOpen := m.open
 	m.open = false
-	if !e.focused || e.Anchor != e.Caret || e.mark != nil || e.slashOpen || e.wiki.open || e.ReadOnly {
+	if !e.focused || e.Anchor != e.Caret || e.mark != nil || e.slashOpen || e.linkComp.open || e.ReadOnly {
 		return
 	}
 	leaf := e.Engine.LeafAt(e.Caret)
@@ -127,14 +125,6 @@ func (e *Editor) watchComplete(now time.Time, emoji func(string) []EmojiItem, do
 			}
 		case '@':
 			m.items = mentionDates(now, typed)
-			if docs != nil && typed != "" {
-				for _, d := range docs(typed) {
-					m.items = append(m.items, completeItem{label: d.Name, hint: d.Hint, insert: "[[" + d.Name + "]]"})
-					if len(m.items) >= 8 {
-						break
-					}
-				}
-			}
 		}
 		m.index = 0
 		m.reveal = true
@@ -227,7 +217,7 @@ func (e *Editor) completeMenu(surface ui.Element) {
 	x, y, maxH := placeMenu(anchor, width, height, 4, windowW, windowH)
 	title := i18n.T("表情")
 	if m.trigger == '@' {
-		title = i18n.T("提及日期或文档")
+		title = i18n.T("提及日期")
 	}
 	themedOverlay(func() {
 		menu := ui.Column().Key("complete-menu").Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(width))

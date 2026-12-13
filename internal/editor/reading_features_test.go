@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -475,33 +475,6 @@ func TestLinkPopoverEditsWholeStyledLink(t *testing.T) {
 	}
 }
 
-func TestWikiHoverDelayAndDismissal(t *testing.T) {
-	e := New("Read [[Target]] here.")
-	calls := 0
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		View(e, Options{Width: 800, Theme: c.Theme(), PreviewWiki: func(name string) WikiPreview { calls++; return WikiPreview{Title: name, Text: "Preview content"} }})
-	}, 800, 600)
-	tt.Frame()
-	r, _, _ := e.BoundsForRange(ui.TextInputRange{Start: 9, End: 9})
-	b, _ := tt.Find("文档")
-	tt.MoveTo(ui.Point{X: b.X + r.X, Y: b.Y + r.Y + 8})
-	tt.Frame()
-	if calls != 0 {
-		t.Fatal("loaded before hover delay")
-	}
-	tt.Advance(500 * time.Millisecond)
-	tt.Frame()
-	if calls != 1 || !tt.HasText("Preview content") {
-		t.Fatal("no preview", calls)
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if e.wikiHover.open {
-		t.Fatal("preview not dismissed")
-	}
-}
-
 func TestImageResizeAndContinuousZoom(t *testing.T) {
 	bitmap := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 800, 400)))
 	e, tt := imageTester("![picture](photo.png)\n\nAfter", 900, ImageResource{Bitmap: bitmap}, nil, nil)
@@ -571,7 +544,7 @@ func TestScriptsHaveDistinctBaselinesAndPrintableText(t *testing.T) {
 }
 
 func TestClickingAfterLinkPlacesCaretWithoutOpeningPopover(t *testing.T) {
-	url := "https://github.com/Ciao1019/ArcMD/issues/20"
+	url := "https://github.com/KHWLGH/NonSenseLit/issues/20"
 	e := New("- [" + url + "](" + url + ")")
 	var opened string
 	tt := ui.NewTester(func() {
@@ -645,7 +618,7 @@ func TestClickingAfterLinkPlacesCaretWithoutOpeningPopover(t *testing.T) {
 // "Open link" in the link popover closes it: where the link leads must not
 // stay covered by the popover.
 func TestLinkPopoverOpenLinkClosesPopover(t *testing.T) {
-	url := "https://github.com/Ciao1019/ArcMD/issues/20"
+	url := "https://github.com/KHWLGH/NonSenseLit/issues/20"
 	e := New("- [" + url + "](" + url + ")")
 	var opened string
 	tt := ui.NewTester(func() {

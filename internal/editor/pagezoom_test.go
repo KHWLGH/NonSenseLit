@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -362,24 +362,9 @@ func TestPageZoomWheelPinchAndModalIsolation(t *testing.T) {
 	}
 	e.mermaidViewer.open = false
 
-	e.boardEditing = "b1"
-	if !e.HasZoomModal() || e.HasFullscreenModal() {
-		t.Fatal("HasZoomModal must isolate inline whiteboard editing without marking fullscreen modal")
-	}
-	e.boardEditing = ""
-
-	e.pdfBrowsing = "p1"
-	if !e.HasZoomModal() || e.HasFullscreenModal() {
-		t.Fatal("HasZoomModal must isolate inline PDF browsing without marking fullscreen modal")
-	}
-	e.pdfBrowsing = ""
-
 	for name, set := range map[string]func(bool){
 		"imageViewer":   func(on bool) { e.imageViewer.open = on },
 		"mermaidViewer": func(on bool) { e.mermaidViewer.open = on },
-		"boardModal":    func(on bool) { e.boardModalID = map[bool]string{true: "b1"}[on] },
-		"pdfModal":      func(on bool) { e.pdfModalID = map[bool]string{true: "p1"}[on] },
-		"bookModal":     func(on bool) { e.bookModalID = map[bool]string{true: "k1"}[on] },
 	} {
 		set(true)
 		if !e.HasFullscreenModal() {

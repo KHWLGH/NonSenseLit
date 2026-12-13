@@ -230,3 +230,74 @@ func TestInlineImageReplaceSizeDeleteAndReadOnly(t *testing.T) {
 		t.Fatal("readOnly inline image mutations should fail")
 	}
 }
+
+func TestMapLinksAndRelocateLinksKeepsUndo(t *testing.T) {
+	p := NewBlock("paragraph", "")
+	p.Runs = []Run{
+		{Text: "See "},
+		{Text: "Spec", Style: Style{Link: "./old/spec.md#intro"}},
+		{Text: " and "},
+		{Text: "External", Style: Style{Link: "https://example.com"}},
+	}
+	nested := &Block{ID: NewID(), Kind: "blockquote"}
+	child := NewBlock("paragraph", "")
+	child.Runs = []Run{{Text: "Ref", Style: Style{Link: "./old/spec.md"}}}
+	nested.Children = []*Block{child}
+
+	doc := &Document{Format: "arcmd", Version: CurrentVersion, Blocks: []*Block{p, nested}}
+	e := NewEngine(doc)
+
+	// Make a couple of edits so undo & redo stacks hold snapshots containing old links.
+	e.SetSelection(0, 0)
+	e.Replace(0, 0, "Note: ")
+	e.Replace(0, 0, "Prefix ")
+	e.Undo()
+	if !e.CanUndo() || !e.CanRedo() {
+		t.Fatal("expected both undo and redo history")
+	}
+
+	undoCountBefore := len(e.undo)
+	e.RelocateLinks(func(url string) string {
+		if url == "./old/spec.md" {
+			return "./new/spec.md"
+		}
+		if url == "./old/spec.md#intro" {
+			return "./new/spec.md#intro"
+		}
+		return url
+	})
+	if len(e.undo) != undoCountBefore {
+		t.Fatalf("RelocateLinks must not add an undo step: got %d want %d", len(e.undo), undoCountBefore)
+	}
+
+	check := func() {
+		t.Helper()
+		if err := e.Doc.Validate(); err != nil {
+			t.Fatalf("Validate failed: %v", err)
+		}
+		e.Doc.MapLinks(func(url string) string {
+			if url == "./old/spec.md" || url == "./old/spec.md#intro" {
+				t.Fatalf("stale link restored: %q", url)
+			}
+			return url
+		})
+	}
+	check()
+	if got := e.Doc.Blocks[0].Runs[1].Style.Link; got != "./new/spec.md#intro" {
+		t.Fatalf("top-level link = %q, want ./new/spec.md#intro", got)
+	}
+	if got := e.Doc.Blocks[1].Children[0].Runs[0].Style.Link; got != "./new/spec.md" {
+		t.Fatalf("nested link = %q, want ./new/spec.md", got)
+	}
+	if got := e.Doc.Blocks[0].Runs[3].Style.Link; got != "https://example.com" {
+		t.Fatalf("external link altered: %q", got)
+	}
+	for e.CanUndo() {
+		e.Undo()
+		check()
+	}
+	for e.CanRedo() {
+		e.Redo()
+		check()
+	}
+}

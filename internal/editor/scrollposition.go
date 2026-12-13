@@ -1,7 +1,7 @@
 package editor
 
 import (
-	"github.com/Ciao1019/ArcMD/internal/uistate"
+	"github.com/KHWLGH/NonSenseLit/internal/uistate"
 	"github.com/egoist/mygo/ui"
 )
 

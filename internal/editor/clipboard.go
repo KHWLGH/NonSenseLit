@@ -5,13 +5,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-const fragmentFormat transfer.Format = "application/vnd.arcmd.document+json"
+const fragmentFormat transfer.Format = "application/vnd.nonsenselit.document+json"
 
 func (e *Editor) copySelection(write func(string)) {
 	r := e.Selection().Range
@@ -251,7 +251,7 @@ func trimNewline(s string) string { return strings.TrimSuffix(s, "\n") }
 // writeClipboard offers a fragment, encoded as data, with its text,
 // Markdown and HTML. When CopyPlainText is enabled, Markdown and HTML are
 // omitted so external apps (including rich editors) paste plain text while
-// ArcMD itself still restores formatting via fragmentFormat.
+// NonSenseLit itself still restores formatting via fragmentFormat.
 func (e *Editor) writeClipboard(fragment *document.Document, data, text string) {
 	if e.copyPlainText {
 		e.services.Clipboard().SetData(transfer.New(transfer.NewItem(

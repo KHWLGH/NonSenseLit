@@ -1,18 +1,10 @@
 package editor
 
 import (
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 )
 
 // Commands the host offers in its command bar.
-
-// StartWikiLink types "[[" at the caret, which opens the list of documents
-// to link to.
-func (e *Editor) StartWikiLink() {
-	e.ReplaceText(nil, "[[")
-	e.wiki.dismissed = -1
-	e.Focus()
-}
 
 // InsertMath inserts a math block after the caret's block and puts the
 // caret in it.

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 )
 
 // extractMarkdownPlainWithSpans extracts searchable plain text, the frontmatter
@@ -610,21 +610,6 @@ func cleanInlineMarkdown(b *strings.Builder, s string, lineSpans *[][2]int) {
 			b.WriteByte(s[i+1])
 			i += 2
 			continue
-		}
-		// Keep [[wikilinks]] and ![[embeds]] intact so backlinks/embeds work identically.
-		if ch == '!' && i+2 < n && s[i+1] == '[' && s[i+2] == '[' {
-			if end := strings.Index(s[i+3:], "]]"); end >= 0 {
-				b.WriteString(s[i : i+3+end+2])
-				i += 3 + end + 2
-				continue
-			}
-		}
-		if ch == '[' && i+1 < n && s[i+1] == '[' {
-			if end := strings.Index(s[i+2:], "]]"); end >= 0 {
-				b.WriteString(s[i : i+2+end+2])
-				i += 2 + end + 2
-				continue
-			}
 		}
 		// Markdown image ![alt](url) or link [label](url): keep alt/label, drop URL.
 		if (ch == '!' && i+1 < n && s[i+1] == '[') || ch == '[' {

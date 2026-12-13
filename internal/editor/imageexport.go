@@ -135,7 +135,6 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 		ed.pointerInside = false
 		ed.pointer = ui.Point{X: -1e6, Y: -1e6}
 		ed.hoverID = ""
-		ed.boardHoverID = ""
 		ed.dragID = ""
 		ed.dragActive = false
 		ed.dragging = false
@@ -153,12 +152,6 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 		ed.mathEditing = ""
 		ed.mermaidEditing = ""
 		ed.inlineEditing = ""
-		ed.boardEditing = ""
-		ed.pdfBrowsing = ""
-		ed.bookBrowsing = ""
-		ed.boardModalID = ""
-		ed.pdfModalID = ""
-		ed.bookModalID = ""
 		ed.codeNoWrap = eo.CodeNoWrap
 		ed.codeMaxHeight = eo.CodeMaxHeight
 		ed.imageMaxHeight = eo.ImageMaxHeight
@@ -166,13 +159,6 @@ func PlanLongImage(ed *Editor, opts LongImageOptions) *LongImagePlan {
 		ed.loadImage = eo.LoadImage
 		ed.probeImage = eo.ProbeImage
 		ed.loadRawImage = eo.LoadRawImage
-		ed.loadWhiteboard = eo.LoadWhiteboard
-		ed.loadPDF = eo.LoadPDF
-		ed.loadNoteSection = eo.LoadNoteSection
-		ed.loadBook = eo.LoadBook
-		ed.loadDatabase = eo.LoadDatabase
-		ed.databaseSnapshot = eo.DatabaseSnapshot
-		ed.loadBookExternalImg = eo.LoadBookExternalImg
 		ed.page = pageOf(eo.Page, theme)
 		ed.layout(eo)
 	}, 1, 1, scale)
@@ -294,13 +280,8 @@ func collectLongImageCuts(ed *Editor, scale float32) []float32 {
 			raw = append(raw, snapCutToPixel(offset+handle.top-4, scale))
 		}
 		for _, r := range current.rows {
-			if r.noteSection != nil && r.noteSection.editor != nil {
-				walk(r.noteSection.editor, offset+r.rect.Y+36, false)
-				continue
-			}
-			if r.layout == nil || r.noteSection != nil || r.leaf.Block.ID != r.leaf.Owner ||
-				r.picture != nil || r.math != nil || (r.mermaid != nil && r.mermaidHidden) ||
-				isWhiteboardBlock(r.leaf.Block) || r.boardEmbed || r.pdfEmbed || r.bookEmbed || r.dbEmbed {
+			if r.layout == nil || r.leaf.Block.ID != r.leaf.Owner ||
+				r.picture != nil || r.math != nil || (r.mermaid != nil && r.mermaidHidden) {
 				continue
 			}
 			lines := r.layout.Lines()

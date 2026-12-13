@@ -3,7 +3,7 @@ package editor
 import (
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -90,14 +90,14 @@ func (e *Editor) typedImageRuns(l document.Leaf, end int) (start int, runs []doc
 	return start, append(runs, document.SliceRuns(l.Block.Runs, z, l.End-l.Start)...)
 }
 
-func (e *Editor) compileTypedImage(end int) {
+func (e *Editor) compileTypedImage(end int) bool {
 	if e.ReadOnly {
-		return
+		return false
 	}
 	l := e.LeafAt(end)
 	start, runs := e.typedImageRuns(l, end)
 	if runs == nil {
-		return
+		return false
 	}
 	// A pointer or arrow may already have moved the selection past the pair.
 	remap := func(at int) int {
@@ -111,6 +111,7 @@ func (e *Editor) compileTypedImage(end int) {
 	e.sync()
 	e.pairRevision = e.Revision()
 	e.smartBack = smartRollback{}
+	return true
 }
 
 type imagePairSnapshot struct {

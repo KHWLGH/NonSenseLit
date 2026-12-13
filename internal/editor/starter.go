@@ -6,14 +6,14 @@ package editor
 // can hold without a menu. Typing anything puts it away.
 
 import (
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // starterKinds are the starter's blocks, by kind, in order.
-var starterKinds = []string{"task", "bullet", "table", "callout", "code", "image", "columns", "whiteboard"}
+var starterKinds = []string{"task", "bullet", "table", "callout", "code", "image", "columns"}
 
 // Blank reports whether nothing is written but the title: the document is
 // an optional level 1 heading and at most one empty paragraph.

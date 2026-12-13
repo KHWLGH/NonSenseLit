@@ -8,9 +8,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -28,7 +28,7 @@ func codeDecZoom(d decoration) float32 {
 }
 
 func isNormalCodeBlock(b *document.Block) bool {
-	return b != nil && b.Kind == "code" && !isMermaidBlock(b) && !isWhiteboardBlock(b)
+	return b != nil && b.Kind == "code" && !isMermaidBlock(b)
 }
 
 func (e *Editor) isCodeFolded(b *document.Block) bool {

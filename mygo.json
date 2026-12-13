@@ -1,12 +1,12 @@
 {
-  "name": "ArcMD",
-  "slug": "arcmd",
-  "identifier": "com.cizai.arcmd",
-  "version": "0.8.4",
+  "name": "NonSenseLit",
+  "slug": "nonsenselit",
+  "identifier": "io.github.khwlgh.nonsenselit",
+  "version": "0.1.0",
   "license": "MIT",
-  "copyright": "Copyright (c) 2026 ArcMD contributors",
+  "copyright": "Copyright (c) 2026 NonSenseLit contributors; portions Copyright (c) 2026 ArcMD contributors",
   "icon": "resources/icon.png",
-  "main": "./cmd/arcmd",
+  "main": "./cmd/nonsenselit",
   "out": "dist",
   "resources": ["LICENSE", "third_party"],
   "resourcesExclude": ["icon.icns", "icon.png"],
@@ -16,42 +16,6 @@
       "name": "Markdown Document",
       "mimeType": "text/markdown",
       "role": "Editor"
-    },
-    {
-      "ext": ["arcmd"],
-      "name": "ArcMD Document",
-      "mimeType": "application/x-arcmd",
-      "role": "Editor"
-    },
-    {
-      "ext": ["excalidraw"],
-      "name": "Excalidraw Whiteboard",
-      "mimeType": "application/vnd.excalidraw+json",
-      "role": "Editor"
-    },
-    {
-      "ext": ["pdf"],
-      "name": "PDF Document",
-      "mimeType": "application/pdf",
-      "role": "Viewer"
-    },
-    {
-      "ext": ["epub"],
-      "name": "EPUB Book",
-      "mimeType": "application/epub+zip",
-      "role": "Viewer"
-    },
-    {
-      "ext": ["html", "htm"],
-      "name": "HTML Document",
-      "mimeType": "text/html",
-      "role": "Viewer"
-    },
-    {
-      "ext": ["mdz"],
-      "name": "MDZip Document",
-      "mimeType": "application/vnd.mdzip",
-      "role": "Viewer"
     }
   ],
   "macos": {
@@ -59,15 +23,11 @@
   },
   "linux": {
     "webview": false,
-    "comment": "Native Markdown and rich-text editor",
+    "comment": "Native Typora-style Markdown editor",
     "categories": ["Office"],
-    "command": "arcmd",
+    "command": "nonsenselit",
     "depends": {
-      "arch": ["hicolor-icon-theme", "poppler-glib"]
+      "arch": ["hicolor-icon-theme"]
     }
-  },
-  "updates": {
-    "publicKey": "5WSm8Z4W2nF//KbuHmHZjP1uR8RC7vvS/xApNVO5nWc=",
-    "github": "Ciao1019/ArcMD"
   }
 }

@@ -2,16 +2,12 @@ package docx
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"math"
-	"net/url"
-	"path"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/wiki"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 )
 
 func (e *exporter) renderPageHeader(bw *blockWriter) error {
@@ -501,11 +497,6 @@ func (e *exporter) renderToggleSummary(b *document.Block, availWidthDxa, baseInd
 	return p.String()
 }
 
-func isWhiteboardCodeLang(lang string) bool {
-	l := strings.ToLower(strings.TrimSpace(lang))
-	return l == "arcmd-whiteboard" || l == "excalidraw" || l == "whiteboard"
-}
-
 func isMermaidCodeLang(lang string) bool {
 	return strings.EqualFold(strings.TrimSpace(lang), "mermaid")
 }
@@ -672,17 +663,6 @@ func (e *exporter) renderCenteredDiagramParagraph(rm *RenderedMedia, availWidthD
 func (e *exporter) renderCodeBlock(bw *blockWriter, b *document.Block, availWidthDxa, baseIndentDxa int, rels *relsTable) {
 	src := b.Text()
 	indDxa := baseIndentDxa + b.Indent*360
-
-	if isWhiteboardCodeLang(b.Language) {
-		if e.opts.RenderWhiteboardPNG != nil {
-			if rm, err := e.opts.RenderWhiteboardPNG(src, false); err == nil && rm != nil && len(rm.Data) > 0 {
-				if pXML, ok := e.renderCenteredDiagramParagraph(rm, availWidthDxa, indDxa, rels, i18n.T("白板")); ok {
-					bw.writeParagraph(pXML)
-					return
-				}
-			}
-		}
-	}
 
 	if isMermaidCodeLang(b.Language) {
 		if e.opts.RenderMermaidPNG != nil {
@@ -1233,44 +1213,6 @@ func (e *exporter) renderLayoutTable(b *document.Block, availWidthDxa, baseInden
 	return buf.String(), nil
 }
 
-func isWhiteboardFileURL(raw string) bool {
-	clean, _, _ := strings.Cut(strings.TrimSpace(raw), "#")
-	clean, _, _ = strings.Cut(clean, "?")
-	if dec, err := url.PathUnescape(clean); err == nil {
-		clean = dec
-	}
-	low := strings.ToLower(path.Base(strings.ReplaceAll(clean, `\`, "/")))
-	return (len(low) > len(".excalidraw.svg") && strings.HasSuffix(low, ".excalidraw.svg")) ||
-		(len(low) > len(".excalidraw") && strings.HasSuffix(low, ".excalidraw"))
-}
-
-func isPDFFileURL(raw string) bool {
-	clean, _, _ := strings.Cut(strings.TrimSpace(raw), "#")
-	clean, _, _ = strings.Cut(clean, "?")
-	if dec, err := url.PathUnescape(clean); err == nil {
-		clean = dec
-	}
-	low := strings.ToLower(path.Base(strings.ReplaceAll(clean, `\`, "/")))
-	return len(low) > len(".pdf") && strings.HasSuffix(low, ".pdf")
-}
-
-func isBookOrHTMLURL(raw string) (isEPUB bool, ok bool) {
-	clean, _, _ := strings.Cut(strings.TrimSpace(raw), "#")
-	clean, _, _ = strings.Cut(clean, "?")
-	if dec, err := url.PathUnescape(clean); err == nil {
-		clean = dec
-	}
-	low := strings.ToLower(path.Base(strings.ReplaceAll(clean, `\`, "/")))
-	if len(low) > len(".epub") && strings.HasSuffix(low, ".epub") {
-		return true, true
-	}
-	if (len(low) > len(".html") && strings.HasSuffix(low, ".html")) ||
-		(len(low) > len(".htm") && strings.HasSuffix(low, ".htm")) {
-		return false, true
-	}
-	return false, false
-}
-
 func (e *exporter) renderImageBlock(bw *blockWriter, b *document.Block, availWidthDxa, baseIndentDxa int, rels *relsTable, inFootnote bool) error {
 	indDxa := baseIndentDxa + b.Indent*360
 	align := b.Align
@@ -1279,69 +1221,6 @@ func (e *exporter) renderImageBlock(bw *blockWriter, b *document.Block, availWid
 	}
 	maxWidthDIP := float32(max(720, availWidthDxa-indDxa)) / dxaPerDIP
 
-	// 1. Note Section Embed: ![[note#sec]]
-	if _, _, isSec := wiki.ParseSectionRef(b.URL); isSec {
-		return e.renderNoteSectionEmbed(bw, b, availWidthDxa, indDxa, rels, inFootnote)
-	}
-
-	// 2. Whiteboard File Embed: .excalidraw.svg / .excalidraw
-	if isWhiteboardFileURL(b.URL) {
-		if e.opts.RenderWhiteboardPNG != nil {
-			if rm, err := e.opts.RenderWhiteboardPNG(b.URL, true); err == nil && rm != nil && len(rm.Data) > 0 {
-				if e.emitBlockPictureAndCaption(bw, rm, b, align, indDxa, maxWidthDIP, rels, inFootnote, cleanResourceName(b.URL)) {
-					return nil
-				}
-			}
-		}
-		bw.writeTable(e.renderInfoCard("🎨", cleanResourceName(b.URL), b.URL, availWidthDxa, indDxa, rels))
-		return nil
-	}
-
-	// 3. PDF Embed: .pdf
-	if isPDFFileURL(b.URL) {
-		if e.opts.RenderPDFPreviewPNG != nil {
-			if rm, label, err := e.opts.RenderPDFPreviewPNG(b.URL); err == nil && rm != nil && len(rm.Data) > 0 {
-				alt := strings.TrimSpace(label)
-				if alt == "" {
-					alt = cleanResourceName(b.URL)
-				}
-				if e.emitBlockPicture(bw, rm, b.ImageWidth, b.ImageHeight, align, indDxa, maxWidthDIP, rels, alt) {
-					capText := strings.TrimSpace(b.VisibleText())
-					if capText != "" {
-						bw.writeParagraph(e.renderCaptionRuns(b.Runs, align, indDxa, maxWidthDIP, rels, inFootnote))
-					} else if strings.TrimSpace(label) != "" {
-						bw.writeParagraph(e.renderCaptionRuns([]document.Run{{Text: label}}, align, indDxa, maxWidthDIP, rels, inFootnote))
-					}
-					return nil
-				}
-			} else if strings.TrimSpace(label) != "" {
-				bw.writeTable(e.renderInfoCard("📄", label, b.URL, availWidthDxa, indDxa, rels))
-				return nil
-			}
-		}
-		title := strings.TrimSpace(b.VisibleText())
-		if title == "" {
-			title = cleanResourceName(b.URL)
-		}
-		bw.writeTable(e.renderInfoCard("📄", title, b.URL, availWidthDxa, indDxa, rels))
-		return nil
-	}
-
-	// 4. Book / HTML Embed: .epub / .html / .htm
-	if isEPUB, isBook := isBookOrHTMLURL(b.URL); isBook {
-		icon := "🌐"
-		if isEPUB {
-			icon = "📖"
-		}
-		title := strings.TrimSpace(b.VisibleText())
-		if title == "" {
-			title = cleanResourceName(b.URL)
-		}
-		bw.writeTable(e.renderInfoCard(icon, title, b.URL, availWidthDxa, indDxa, rels))
-		return nil
-	}
-
-	// 5. Standard Image
 	if e.opts.LoadImage != nil {
 		if rm, err := e.opts.LoadImage(b.URL); err == nil && rm != nil && len(rm.Data) > 0 {
 			if e.emitBlockPictureAndCaption(bw, rm, b, align, indDxa, maxWidthDIP, rels, inFootnote, b.VisibleText()) {
@@ -1477,258 +1356,6 @@ func (e *exporter) renderInfoCard(icon, title, rawURL string, availWidthDxa, ind
 	return buf.String()
 }
 
-func (e *exporter) renderNoteSectionEmbed(bw *blockWriter, b *document.Block, availWidthDxa, indDxa int, rels *relsTable, inFootnote bool) error {
-	ref := strings.TrimSpace(b.URL)
-	if e.noteDepth >= 8 || e.visitedNotes[ref] {
-		bw.writeTable(e.renderInfoCard("📌", ref, i18n.T("章节引用循环或层数过深"), availWidthDxa, indDxa, rels))
-		return nil
-	}
-	if e.opts.LoadNoteSection == nil {
-		bw.writeTable(e.renderInfoCard("📌", ref, "", availWidthDxa, indDxa, rels))
-		return nil
-	}
-
-	secDoc, secTitle, err := e.opts.LoadNoteSection(ref)
-	if err != nil || secDoc == nil {
-		msg := i18n.T("无法读取引用章节")
-		if err != nil {
-			msg = err.Error()
-		}
-		bw.writeTable(e.renderInfoCard("📌", ref, msg, availWidthDxa, indDxa, rels))
-		return nil
-	}
-
-	headerLabel := strings.TrimSpace(secTitle)
-	if headerLabel == "" {
-		headerLabel = ref
-	}
-
-	tblW := max(1440, availWidthDxa-indDxa)
-	bdrHex := hexRGB(e.pal.CodeBorder)
-	hdrFillHex := hexRGB(e.pal.CodeHeader)
-
-	var buf bytes.Buffer
-	buf.WriteString(`<w:tbl><w:tblPr>`)
-	fmt.Fprintf(&buf, `<w:tblW w:w="%d" w:type="dxa"/>`, tblW)
-	if indDxa > 0 {
-		fmt.Fprintf(&buf, `<w:tblInd w:w="%d" w:type="dxa"/>`, indDxa)
-	}
-	buf.WriteString(`<w:tblBorders>`)
-	for _, edge := range []string{"top", "left", "bottom", "right", "insideH"} {
-		writeBorderEdge(&buf, edge, borderSpec{val: "single", sz: 6, space: 0, color: bdrHex})
-	}
-	writeBorderEdge(&buf, "insideV", borderSpec{val: "none", sz: 0, space: 0, color: "auto"})
-	buf.WriteString(`</w:tblBorders>`)
-	buf.WriteString(`<w:tblLayout w:type="fixed"/>`)
-	buf.WriteString(`</w:tblPr>`)
-	fmt.Fprintf(&buf, `<w:tblGrid><w:gridCol w:w="%d"/></w:tblGrid>`, tblW)
-
-	// Header row
-	buf.WriteString(`<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr>`)
-	fmt.Fprintf(&buf, `<w:tcW w:w="%d" w:type="dxa"/>`, tblW)
-	fmt.Fprintf(&buf, `<w:shd w:val="clear" w:color="auto" w:fill="%s"/>`, hdrFillHex)
-	buf.WriteString(`<w:tcMar><w:top w:w="80" w:type="dxa"/><w:left w:w="180" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="180" w:type="dxa"/></w:tcMar>`)
-	buf.WriteString(`</w:tcPr><w:p>`)
-	writePPr(&buf, paraProps{keepNext: true, hasBefore: true, beforeDxa: 0, hasAfter: true, afterDxa: 0, lineDxa: 240})
-	writeStyledTextRun(&buf, "📌 "+headerLabel, runProps{
-		bold:     true,
-		colorHex: hexRGB(e.pal.TextMuted),
-		szHalfPt: 19,
-	})
-	buf.WriteString(`</w:p></w:tc></w:tr>`)
-
-	// Body row
-	buf.WriteString(`<w:tr><w:tc><w:tcPr>`)
-	fmt.Fprintf(&buf, `<w:tcW w:w="%d" w:type="dxa"/>`, tblW)
-	buf.WriteString(`<w:tcMar><w:top w:w="120" w:type="dxa"/><w:left w:w="180" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:right w:w="180" w:type="dxa"/></w:tcMar>`)
-	buf.WriteString(`</w:tcPr>`)
-
-	e.visitedNotes[ref] = true
-	e.noteDepth++
-	e.collectFootnotes(secDoc.Blocks)
-	cellBW := &blockWriter{}
-	renderErr := e.renderBlocks(cellBW, secDoc.Blocks, max(720, tblW-360), 0, rels, inFootnote)
-	e.noteDepth--
-	delete(e.visitedNotes, ref)
-	if renderErr != nil {
-		return renderErr
-	}
-
-	cellBW.ensureEndsWithParagraph()
-	buf.Write(cellBW.buf.Bytes())
-	buf.WriteString(`</w:tc></w:tr></w:tbl>`)
-	bw.writeTable(buf.String())
-	return nil
-}
-
-type databaseEmbedHeader struct {
-	Target string `json:"target"`
-	Title  string `json:"title"`
-	Name   string `json:"name"`
-	View   string `json:"view"`
-}
-
-// parseDatabaseRawBlock parses both ArcMD's production <!-- arcmd-db:view ... -->
-// and <!-- arcmd-database ... --> amphibious Markdown pipe-table snapshots.
-func parseDatabaseRawBlock(raw string) (title string, rows [][][]document.Run, ok bool) {
-	norm := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\r", "\n"))
-	var prefix string
-	switch {
-	case strings.HasPrefix(norm, "<!-- arcmd-db:view"):
-		prefix = "<!-- arcmd-db:view"
-	case strings.HasPrefix(norm, "<!-- arcmd-database"):
-		prefix = "<!-- arcmd-database"
-	default:
-		return "", nil, false
-	}
-	endOpenRel := strings.Index(norm[len(prefix):], "-->")
-	if endOpenRel < 0 {
-		return "", nil, false
-	}
-	openEnd := len(prefix) + endOpenRel + 3
-	payload := strings.TrimSpace(norm[len(prefix) : openEnd-3])
-
-	var hdr databaseEmbedHeader
-	if payload != "" {
-		if strings.HasPrefix(payload, "{") {
-			_ = json.Unmarshal([]byte(payload), &hdr)
-		} else {
-			// Also accept simple key="value" attributes inside <!-- arcmd-database title="..." -->
-			for _, field := range strings.Fields(payload) {
-				k, v, hasEq := strings.Cut(field, "=")
-				if !hasEq {
-					continue
-				}
-				v = strings.Trim(v, `"'`)
-				switch strings.ToLower(k) {
-				case "title", "name":
-					hdr.Title = v
-				case "target":
-					hdr.Target = v
-				}
-			}
-		}
-	}
-
-	body := strings.TrimSpace(norm[openEnd:])
-	for _, closeTag := range []string{"<!-- /arcmd-db:view -->", "<!-- /arcmd-database -->"} {
-		if strings.HasSuffix(body, closeTag) {
-			body = strings.TrimSpace(body[:len(body)-len(closeTag)])
-		}
-	}
-
-	switch {
-	case strings.TrimSpace(hdr.Title) != "":
-		title = strings.TrimSpace(hdr.Title)
-	case strings.TrimSpace(hdr.Name) != "":
-		title = strings.TrimSpace(hdr.Name)
-	case strings.TrimSpace(hdr.Target) != "":
-		base := path.Base(strings.ReplaceAll(strings.TrimSpace(hdr.Target), `\`, "/"))
-		base = strings.TrimSuffix(base, ".db.md")
-		base = strings.TrimSuffix(base, ".md")
-		if base != "" && base != "." {
-			title = base
-		}
-	}
-
-	for _, line := range strings.Split(body, "\n") {
-		tr := strings.TrimSpace(line)
-		if !strings.HasPrefix(tr, "|") {
-			continue
-		}
-		trimmed := strings.TrimSuffix(strings.TrimPrefix(tr, "|"), "|")
-		cells := splitEscapedPipes(trimmed)
-		if len(cells) == 0 || isPipeSeparatorRow(cells) {
-			continue
-		}
-		rowRuns := make([][]document.Run, len(cells))
-		for ci, rawCell := range cells {
-			rowRuns[ci] = parsePipeCellRuns(rawCell)
-		}
-		rows = append(rows, rowRuns)
-	}
-	return title, rows, true
-}
-
-func splitEscapedPipes(s string) []string {
-	var out []string
-	var cur strings.Builder
-	escaped := false
-	for _, r := range s {
-		if escaped {
-			cur.WriteRune(r)
-			escaped = false
-			continue
-		}
-		if r == '\\' {
-			escaped = true
-			continue
-		}
-		if r == '|' {
-			out = append(out, cur.String())
-			cur.Reset()
-			continue
-		}
-		cur.WriteRune(r)
-	}
-	out = append(out, cur.String())
-	return out
-}
-
-func isPipeSeparatorRow(cells []string) bool {
-	if len(cells) == 0 {
-		return false
-	}
-	for _, c := range cells {
-		t := strings.TrimSpace(c)
-		if t == "" || strings.Trim(t, "-:") != "" || !strings.Contains(t, "-") {
-			return false
-		}
-	}
-	return true
-}
-
-func parsePipeCellRuns(raw string) []document.Run {
-	s := strings.TrimSpace(strings.ReplaceAll(raw, "<br>", "\n"))
-	s = strings.ReplaceAll(s, "<br/>", "\n")
-	s = strings.ReplaceAll(s, "<br />", "\n")
-	if s == "" {
-		return nil
-	}
-	// Parse Markdown inline [label](url) links inside database snapshot cells
-	var runs []document.Run
-	cursor := 0
-	for cursor < len(s) {
-		openIdx := strings.IndexByte(s[cursor:], '[')
-		if openIdx < 0 {
-			runs = append(runs, document.Run{Text: s[cursor:]})
-			break
-		}
-		openAbs := cursor + openIdx
-		midRel := strings.Index(s[openAbs:], "](")
-		if midRel <= 1 {
-			runs = append(runs, document.Run{Text: s[cursor : openAbs+1]})
-			cursor = openAbs + 1
-			continue
-		}
-		midAbs := openAbs + midRel
-		closeRel := strings.IndexByte(s[midAbs+2:], ')')
-		if closeRel < 0 {
-			runs = append(runs, document.Run{Text: s[cursor:]})
-			break
-		}
-		closeAbs := midAbs + 2 + closeRel
-		if openAbs > cursor {
-			runs = append(runs, document.Run{Text: s[cursor:openAbs]})
-		}
-		label := s[openAbs+1 : midAbs]
-		href := strings.TrimSpace(s[midAbs+2 : closeAbs])
-		runs = append(runs, document.Run{Text: label, Style: document.Style{Link: href}})
-		cursor = closeAbs + 1
-	}
-	return runs
-}
-
 func isStandaloneHTMLComment(s string) bool {
 	rest := strings.TrimSpace(s)
 	if rest == "" {
@@ -1752,31 +1379,6 @@ func isStandaloneHTMLComment(s string) bool {
 func (e *exporter) renderRawBlock(bw *blockWriter, b *document.Block, availWidthDxa, baseIndentDxa int, rels *relsTable, inFootnote bool) {
 	raw := b.Text()
 	indDxa := baseIndentDxa + b.Indent*360
-
-	if title, rows, ok := parseDatabaseRawBlock(raw); ok {
-		if title != "" {
-			var p bytes.Buffer
-			p.WriteString(`<w:p>`)
-			writePPr(&p, paraProps{
-				keepNext:   true,
-				hasBefore:  true,
-				beforeDxa:  120,
-				hasAfter:   true,
-				afterDxa:   60,
-				hasIndLeft: indDxa > 0,
-				indLeftDxa: indDxa,
-			})
-			writeStyledTextRun(&p, "🗃️ "+title, runProps{
-				bold:     true,
-				colorHex: hexRGB(e.pal.Text),
-				szHalfPt: 22,
-			})
-			p.WriteString(`</w:p>`)
-			bw.writeParagraph(p.String())
-		}
-		bw.writeTable(e.renderDatabaseTable(rows, availWidthDxa, indDxa, rels, inFootnote))
-		return
-	}
 
 	if isStandaloneHTMLComment(raw) {
 		return
@@ -1805,84 +1407,6 @@ func (e *exporter) renderRawBlock(bw *blockWriter, b *document.Block, availWidth
 	})
 	p.WriteString(`</w:p>`)
 	bw.writeParagraph(p.String())
-}
-
-func (e *exporter) renderDatabaseTable(rows [][][]document.Run, availWidthDxa, indDxa int, rels *relsTable, inFootnote bool) string {
-	numCols := 0
-	for _, r := range rows {
-		if len(r) > numCols {
-			numCols = len(r)
-		}
-	}
-	if numCols == 0 {
-		numCols = 1
-	}
-	tblW := max(numCols*180, availWidthDxa-indDxa)
-	colWidths := distributeWidthsDxa(nil, numCols, tblW)
-	bdrHex := hexRGB(e.pal.Border)
-	hdrHex := hexRGB(e.pal.TableHeader)
-
-	var buf bytes.Buffer
-	buf.WriteString(`<w:tbl><w:tblPr>`)
-	fmt.Fprintf(&buf, `<w:tblW w:w="%d" w:type="dxa"/>`, tblW)
-	if indDxa > 0 {
-		fmt.Fprintf(&buf, `<w:tblInd w:w="%d" w:type="dxa"/>`, indDxa)
-	}
-	buf.WriteString(`<w:tblBorders>`)
-	for _, edge := range []string{"top", "left", "bottom", "right", "insideH", "insideV"} {
-		writeBorderEdge(&buf, edge, borderSpec{val: "single", sz: 4, space: 0, color: bdrHex})
-	}
-	buf.WriteString(`</w:tblBorders>`)
-	buf.WriteString(`<w:tblLayout w:type="fixed"/>`)
-	buf.WriteString(`<w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar>`)
-	buf.WriteString(`</w:tblPr>`)
-
-	buf.WriteString(`<w:tblGrid>`)
-	for _, cw := range colWidths {
-		fmt.Fprintf(&buf, `<w:gridCol w:w="%d"/>`, cw)
-	}
-	buf.WriteString(`</w:tblGrid>`)
-
-	if len(rows) == 0 {
-		buf.WriteString(`<w:tr><w:tc><w:tcPr>`)
-		fmt.Fprintf(&buf, `<w:tcW w:w="%d" w:type="dxa"/>`, colWidths[0])
-		buf.WriteString(`</w:tcPr><w:p>`)
-		writeStyledTextRun(&buf, i18n.T("暂无记录"), runProps{colorHex: hexRGB(e.pal.TextMuted), szHalfPt: 19})
-		buf.WriteString(`</w:p></w:tc></w:tr></w:tbl>`)
-		return buf.String()
-	}
-
-	for rIdx, row := range rows {
-		buf.WriteString(`<w:tr>`)
-		if rIdx == 0 {
-			buf.WriteString(`<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>`)
-		} else {
-			buf.WriteString(`<w:trPr><w:cantSplit/></w:trPr>`)
-		}
-		for cIdx := 0; cIdx < numCols; cIdx++ {
-			cw := colWidths[cIdx]
-			buf.WriteString(`<w:tc><w:tcPr>`)
-			fmt.Fprintf(&buf, `<w:tcW w:w="%d" w:type="dxa"/>`, cw)
-			if rIdx == 0 {
-				fmt.Fprintf(&buf, `<w:shd w:val="clear" w:color="auto" w:fill="%s"/>`, hdrHex)
-			}
-			buf.WriteString(`<w:vAlign w:val="center"/>`)
-			buf.WriteString(`</w:tcPr><w:p>`)
-			writePPr(&buf, paraProps{hasBefore: true, beforeDxa: 0, hasAfter: true, afterDxa: 0, lineDxa: 240})
-			if cIdx < len(row) && len(row[cIdx]) > 0 {
-				e.renderInlineRuns(&buf, row[cIdx], inlineContext{
-					rels:        rels,
-					inFootnote:  inFootnote,
-					maxWidthDIP: float32(max(240, cw-240)) / dxaPerDIP,
-					defaultBold: rIdx == 0,
-				})
-			}
-			buf.WriteString(`</w:p></w:tc>`)
-		}
-		buf.WriteString(`</w:tr>`)
-	}
-	buf.WriteString(`</w:tbl>`)
-	return buf.String()
 }
 
 func (e *exporter) renderRule(baseIndentDxa int) string {

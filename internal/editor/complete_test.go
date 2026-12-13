@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/uitest"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/uitest"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,12 +21,14 @@ func emojiTester(markdown string, auto bool) (*Editor, *ui.Tester) {
 		}
 		return out
 	}
-	docs := func(typed string) []WikiItem { return []WikiItem{{Name: "周报", Hint: "工作"}} }
+	links := func(typed string) []LinkItem {
+		return []LinkItem{{Label: "周报", Path: "./weekly.md", Hint: "工作"}}
+	}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 
 		w := c.Size().Get().Width
-		View(e, Options{Width: w, Theme: c.Theme(), EmojiSuggest: emoji, WikiSuggest: docs, AutoSpace: auto})
+		View(e, Options{Width: w, Theme: c.Theme(), EmojiSuggest: emoji, LinkSuggest: links, AutoSpace: auto})
 	}, 900, 650)
 	tt.Frame()
 	return e, tt
@@ -69,15 +71,6 @@ func TestMentions(t *testing.T) {
 	want := e.services.Now().AddDate(0, 0, 1).Format("2006-01-02")
 	if e.Text() != "截止 "+want {
 		t.Fatal("date", e.Text())
-	}
-	tt.Type(" @周")
-	tt.Frame()
-	if !tt.HasText("周报") {
-		t.Fatal("documents")
-	}
-	tt.Key(0, ui.KeyEnter)
-	if !strings.HasSuffix(e.Text(), "[[周报]]") {
-		t.Fatal("mention links the document", e.Text())
 	}
 	tt.Type(" a@b")
 	tt.Frame()
@@ -166,15 +159,15 @@ func TestSlashMenuInEnglish(t *testing.T) {
 	focus(e, tt)
 	tt.Type("/")
 	tt.Frame()
-	if !tt.HasText("Table") || !tt.HasText("Toggle") || !tt.HasText("Columns") || !tt.HasText("Formula") || !tt.HasText("Diagrams & Board") {
+	if !tt.HasText("Table") || !tt.HasText("Toggle") || !tt.HasText("Columns") || !tt.HasText("Formula") || !tt.HasText("Chart") {
 		t.Fatal(tt.Texts())
 	}
-	// Opening the Diagrams & Board submenu exposes Flowchart & Whiteboard in English.
-	if err := tt.Click("Diagrams & Board"); err != nil {
+	// Opening the Chart submenu exposes Flowchart & Sequence Diagram in English.
+	if err := tt.Click("Chart"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Flowchart") || !tt.HasText("Whiteboard") {
+	if !tt.HasText("Flowchart") || !tt.HasText("Sequence Diagram") {
 		t.Fatal(tt.Texts())
 	}
 	tt.Type("tab")

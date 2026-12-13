@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/imagecodec"
+	"github.com/KHWLGH/NonSenseLit/internal/imagecodec"
 	"github.com/egoist/mygo/ui"
 )
 

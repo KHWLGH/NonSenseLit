@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -1352,10 +1352,10 @@ func TestSlashAndCompletionMenusFollowArrowKeys(t *testing.T) {
 			Width:  w,
 			Theme:  c.Theme(),
 			Attach: func() {},
-			WikiSuggest: func(string) []WikiItem {
-				var out []WikiItem
-				for i := 1; i <= 8; i++ {
-					out = append(out, WikiItem{Name: fmt.Sprintf("Doc %d", i), Hint: "Space"})
+			LinkSuggest: func(string) []LinkItem {
+				var out []LinkItem
+				for i := 1; i <= 9; i++ {
+					out = append(out, LinkItem{Label: fmt.Sprintf("Doc %d", i), Path: fmt.Sprintf("./doc-%d.md", i), Hint: "notes"})
 				}
 				return out
 			},
@@ -1395,8 +1395,7 @@ func TestSlashAndCompletionMenusFollowArrowKeys(t *testing.T) {
 	assertRowVisible("折叠块", 30, 900, 650)
 	assertRowVisible("分栏", 30, 900, 650)
 	assertRowVisible("公式", 30, 900, 650)
-	assertRowVisible("链接到文档", 30, 900, 650)
-	assertRowVisible("图表与白板", 30, 900, 650)
+	assertRowVisible("图表", 30, 900, 650)
 	if e.slashScroll.Y() != 0 {
 		t.Fatalf("expected compact slash menu without scroll on 900x650, got scroll.Y=%v", e.slashScroll.Y())
 	}
@@ -1412,7 +1411,7 @@ func TestSlashAndCompletionMenusFollowArrowKeys(t *testing.T) {
 	if e.slashScroll.Y() <= 0 {
 		t.Fatalf("expected constrained slash menu to scroll down, got scroll.Y=%v", e.slashScroll.Y())
 	}
-	assertRowVisible("图表与白板", 30, 900, 210)
+	assertRowVisible("图表", 30, 900, 210)
 
 	for i := 0; i < len(entries)-1; i++ {
 		tt.Key(0, ui.KeyUp)
@@ -1437,19 +1436,19 @@ func TestSlashAndCompletionMenusFollowArrowKeys(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Key(0, ui.KeyBackspace)
 
-	// 2. Wiki completion menu: 9 items (8 suggestions + 新建文档) inside an 8-row scroll area.
-	tt.Type("[[new")
+	// 2. Link completion menu: 9 items inside an 8-row scroll area.
+	tt.Type("[Ref](")
 	tt.Advance(150 * time.Millisecond)
-	if !e.wiki.open || len(e.wiki.items) != 9 {
-		t.Fatalf("expected 9 wiki items, open=%v len=%d", e.wiki.open, len(e.wiki.items))
+	if !e.linkComp.open || len(e.linkComp.items) != 9 {
+		t.Fatalf("expected 9 link items, open=%v len=%d", e.linkComp.open, len(e.linkComp.items))
 	}
 	for range 8 {
 		tt.Key(0, ui.KeyDown)
 	}
-	if e.wiki.scroll.Y() <= 0 {
-		t.Fatalf("expected wiki menu to scroll down, got %v", e.wiki.scroll.Y())
+	if e.linkComp.scroll.Y() <= 0 {
+		t.Fatalf("expected link completion menu to scroll down, got %v", e.linkComp.scroll.Y())
 	}
-	assertRowVisible("链接到 new", 36, 900, 650)
+	assertRowVisible("Doc 9", 36, 900, 650)
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Key(ui.Cmd, ui.KeyA)
@@ -1921,25 +1920,25 @@ func TestSlashMenuPasteAndEmptyResultsDoNotBlockArrows(t *testing.T) {
 		}
 	})
 
-	t.Run("paste-dismisses-wiki-complete-and-paste-as-table", func(t *testing.T) {
+	t.Run("paste-dismisses-link-complete-and-paste-as-table", func(t *testing.T) {
 		e, tt := emojiTester("top line", false)
 		focus(e, tt)
 		e.SetSelection(e.Len(), e.Len())
 		tt.Key(0, ui.KeyEnter)
-		tt.Type("[[")
+		tt.Type("[Ref](")
 		tt.Frame()
-		if !e.wiki.open {
-			t.Fatal("expected wiki menu open after [[")
+		if !e.linkComp.open {
+			t.Fatal("expected link completion menu open after ](")
 		}
-		tt.SetClipboard("周")
+		tt.SetClipboard("./notes")
 		tt.Key(ui.Cmd, ui.KeyV)
 		tt.Frame()
-		if e.wiki.open {
-			t.Fatal("expected paste to dismiss wiki menu")
+		if e.linkComp.open {
+			t.Fatal("expected paste to dismiss link completion menu")
 		}
 		tt.Key(0, ui.KeyUp)
 		if e.Engine.LeafAt(e.Caret).Block.ID != e.Doc.Blocks[0].ID {
-			t.Fatalf("KeyUp blocked after wiki paste: caret=%d", e.Caret)
+			t.Fatalf("KeyUp blocked after link paste: caret=%d", e.Caret)
 		}
 		tt.Key(0, ui.KeyDown)
 		tt.Key(0, ui.KeyEnter)

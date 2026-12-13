@@ -1,4 +1,4 @@
-// Command dev launches ArcMD in MyGo's hot-reload development runner with
+// Command dev launches NonSenseLit in MyGo's hot-reload development runner with
 // isolated data storage and CGO disabled.
 package main
 
@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/tools/internal/toolutil"
+	"github.com/KHWLGH/NonSenseLit/tools/internal/toolutil"
 )
 
 const mygo = "github.com/egoist/mygo"
@@ -20,7 +20,7 @@ const mygo = "github.com/egoist/mygo"
 func devEnv(root string, base []string) (string, []string) {
 	var home string
 	for _, item := range base {
-		if k, v, ok := strings.Cut(item, "="); ok && k == "ARCMD_HOME" {
+		if k, v, ok := strings.Cut(item, "="); ok && k == "NONSENSELIT_HOME" {
 			home = v
 		}
 	}
@@ -28,8 +28,8 @@ func devEnv(root string, base []string) (string, []string) {
 		home = filepath.Join(root, ".mygo", "data")
 	}
 	return home, toolutil.Env(base, map[string]string{
-		"ARCMD_HOME":  home,
-		"CGO_ENABLED": "0",
+		"NONSENSELIT_HOME": home,
+		"CGO_ENABLED":      "0",
 	})
 }
 

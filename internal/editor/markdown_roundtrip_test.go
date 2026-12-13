@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 )
 
 func TestLegacyChapterMarkerRoundTrip(t *testing.T) {
@@ -234,26 +234,39 @@ func TestPartialEditPreservesUneditedAuthorMarkdown(t *testing.T) {
 	}
 }
 
-func TestWikilinksTagsAndBracketsRoundTripCleanly(t *testing.T) {
+func TestLinksTagsAndBracketsRoundTripCleanly(t *testing.T) {
 	doc := document.New()
-	text := "See [[Ideas]], [[Ideas|my notes]], [[Journal/2026_11_14#Plan|note_1]], [[Ideas]](ref), #work/2026, and [TODO] array[0]."
-	doc.Blocks = []*document.Block{document.NewBlock("paragraph", text)}
+	text := "See [[Ideas]], #work/2026, and [TODO] array[0]."
+	doc.Blocks = []*document.Block{
+		document.NewBlock("paragraph", text),
+		{Kind: "paragraph", Runs: []document.Run{
+			{Text: "Open "},
+			{Text: "Design Spec", Style: document.Style{Link: "./notes/spec.md"}},
+			{Text: " and "},
+			{Text: "Plan", Style: document.Style{Link: "./journal.md#plan"}},
+			{Text: "."},
+		}},
+	}
 
 	md := ExportMarkdown(doc)
-	for _, plain := range []string{
-		"[[Ideas]]",
-		"[[Ideas|my notes]]",
-		"[[Journal/2026_11_14#Plan|note_1]]",
+	for _, want := range []string{
 		"#work/2026",
+		"[Design Spec](./notes/spec.md)",
+		"[Plan](./journal.md#plan)",
 	} {
-		if !strings.Contains(md, plain) {
-			t.Fatalf("expected unescaped %q in exported Markdown:\n%s", plain, md)
+		if !strings.Contains(md, want) {
+			t.Fatalf("expected %q in exported Markdown:\n%s", want, md)
 		}
 	}
 
 	round := ImportMarkdown(md)
 	if got := round.Blocks[0].Text(); got != text {
 		t.Fatalf("round-trip text mismatch:\n got: %q\nwant: %q\n  md: %q", got, text, md)
+	}
+	if len(round.Blocks) != 2 || len(round.Blocks[1].Runs) != 5 ||
+		round.Blocks[1].Runs[1].Style.Link != "./notes/spec.md" ||
+		round.Blocks[1].Runs[3].Style.Link != "./journal.md#plan" {
+		t.Fatalf("round-trip relative links mismatch: %+v", round.Blocks[1].Runs)
 	}
 }
 

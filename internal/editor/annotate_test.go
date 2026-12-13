@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/style"
 	mystyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"

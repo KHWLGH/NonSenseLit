@@ -57,9 +57,9 @@ func TestScoreTokenPinyinCases(t *testing.T) {
 		{"cangku", "仓库"},
 		{"xizang", "西藏"},
 		{"v2fb", "v2 发布"},
-		{"arcmd", "ArcMD"},
+		{"nonsense", "NonSenseLit"},
 		{"gozb", "Go 周报"},
-		{"arc设置", "ArcMD 设置"},
+		{"nsl设置", "NonSenseLit 设置"},
 		{"en", "嗯哼"},
 	}
 	for _, tc := range mustMatch {

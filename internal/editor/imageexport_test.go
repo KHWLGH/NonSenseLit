@@ -8,8 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/whiteboard"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -131,20 +130,6 @@ func buildRichExportDocument(t *testing.T, withCover bool) (*Editor, Options) {
 	mmd.Language = "mermaid"
 	doc.Blocks = append(doc.Blocks, mmd)
 
-	// Inline Excalidraw whiteboard block + embedded whiteboard block.
-	scene := whiteboard.StarterScene()
-	encodedBoard, err := scene.Encode()
-	if err != nil {
-		t.Fatalf("encode starter whiteboard: %v", err)
-	}
-	wbBlk := document.NewBlock("code", encodedBoard)
-	wbBlk.Language = "excalidraw"
-	doc.Blocks = append(doc.Blocks, wbBlk)
-
-	wbEmbed := document.NewBlock("image", "Architecture Board")
-	wbEmbed.URL = "assets/arch.excalidraw.svg"
-	doc.Blocks = append(doc.Blocks, wbEmbed)
-
 	// Raster image block with shadow and rounded clip.
 	imgBlk := document.NewBlock("image", "Synthetic test figure")
 	imgBlk.URL = "assets/figure.png"
@@ -168,12 +153,6 @@ func buildRichExportDocument(t *testing.T, withCover bool) (*Editor, Options) {
 				return rawPic
 			}
 			return nil
-		},
-		LoadWhiteboard: func(url string) (*whiteboard.Scene, uint64, error) {
-			if url == "assets/arch.excalidraw.svg" {
-				return scene.Clone(), 1, nil
-			}
-			return nil, 0, fmt.Errorf("not found: %s", url)
 		},
 	}
 

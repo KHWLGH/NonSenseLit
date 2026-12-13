@@ -26,3 +26,27 @@ func (e *Editor) RelocateImages(urls map[string]string) {
 	e.ready = false
 	e.sync()
 }
+
+// RelocateLinks updates Markdown link URLs across the document, undo/redo
+// history, and active IME compositions after a file rename or move without
+// introducing a user editing step.
+func (e *Editor) RelocateLinks(change func(string) string) {
+	if e == nil || change == nil {
+		return
+	}
+	e.Engine.RelocateLinks(change)
+	if e.composition != nil {
+		e.composition.Doc.MapLinks(change)
+	}
+	if e.leafComp != nil {
+		for i := range e.leafComp.state.Runs {
+			if link := e.leafComp.state.Runs[i].Style.Link; link != "" {
+				e.leafComp.state.Runs[i].Style.Link = change(link)
+			}
+		}
+		e.leafComp.committedDoc = nil
+	}
+	clear(e.cache)
+	e.ready = false
+	e.sync()
+}

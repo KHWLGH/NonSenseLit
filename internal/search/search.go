@@ -1,8 +1,10 @@
-// Package search finds text in the documents of every space, for the
-// command bar. An Index is an immutable snapshot of the documents' plain
-// text; Refresh makes the next one, reading again only the files whose
-// size or modification time changed, so it can run on a goroutine while
-// the window keeps using the last snapshot.
+// Package search indexes Markdown documents in a project folder (or explicit
+// file set) for fast full-text search and project-wide find & replace.
+//
+// An Index is an immutable snapshot of documents' searchable text; Refresh and
+// RefreshToCache build the next snapshot incrementally, re-reading only files
+// whose size or modification time changed, so indexing can run in the
+// background while the UI queries the previous snapshot.
 package search
 
 import (
@@ -14,54 +16,43 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/vault"
-	"github.com/Ciao1019/ArcMD/internal/wiki"
+	"github.com/KHWLGH/NonSenseLit/internal/vault"
 )
 
-// Root is a space's folder to index.
+// Root is a project folder (or explicit file collection) to index.
+// Space is an optional namespace key and may be "" for single-project indexing.
 type Root struct {
-	Space string // the space's ID
-	Path  string // its folder
+	Space string // optional namespace identifier ("" for single-project mode)
+	Path  string // project folder path
 	// Files, when non-nil, limits indexing to an explicit collection.
 	Files vault.Files
 }
 
-// Extract turns a document file's content into the plain text searched,
-// blocks separated by newlines, and the page's icon. name is the file's
-// name, telling .arcmd from Markdown. The app supplies it, as the document
-// model and the Markdown importer live above this package.
+// Extract turns a Markdown file's raw content into the plain text searched,
+// blocks separated by newlines. When nil is passed to Refresh*, raw file
+// content is indexed directly.
 type Extract func(name, content string) (Extracted, error)
 
 // ExtractFile optionally extracts searchable text directly from an on-disk file
-// path (such as streaming ZIP-backed EPUB/MDZ archives or PDF files without
-// reading the entire binary into a Go string first). Returning handled=false
-// falls back to reading content via vault.Read and calling Extract.
+// path without reading the entire file into a Go string first. Returning
+// handled=false falls back to reading content via vault.Read and calling Extract.
 type ExtractFile func(name, fullPath string, size int64) (ex Extracted, handled bool, err error)
 
-// Extracted is what the index keeps of a document: its plain text, its
-// page icon (an emoji or ""), and optional [start, end) byte intervals for
-// code/math spans excluded from #tag and [[link]] matching.
+// Extracted is what the index retains for a document.
 type Extracted struct {
-	Text, Icon string
-	CodeSpans  [][2]int
+	Text string
 }
 
 type key struct{ space, path string }
 
 type liveEntry struct {
-	text      string
-	codeSpans [][2]int
+	text string
 }
 
 type entry struct {
 	file       string
 	text       string
-	icon       string
-	links      []string // deduplicated [[link]] targets for O(1) backlink pre-filtering
-	tags       []string // deduplicated #tag names (first-seen casing) for RAM tag aggregation
-	codeSpans  [][2]int // non-prose byte intervals excluded from tag/link matching
-	diskBacked bool     // when true, text lives at (textOff, textLen) in Index.cachePath
-	metaReady  bool     // when true, links and tags were pre-extracted from text
+	diskBacked bool // when true, text lives at (textOff, textLen) in Index.cachePath
 	textOff    int64
 	textLen    uint32
 	size       int64
@@ -70,69 +61,15 @@ type entry struct {
 	path       string
 }
 
-// Index is a snapshot of the documents' text. The zero value is empty.
+// Index is an immutable snapshot of indexed document text. The zero value is empty.
 type Index struct {
 	entries   map[key]*entry
-	order     []key             // spaces in the order given, then by path
+	order     []key             // roots in the order given, then by path
 	overlay   map[key]liveEntry // optional live text overrides sharing immutable entries
 	extra     []key             // live keys not present in entries
 	cachePath string            // disk cache file backing entries with diskBacked==true
 	cacheGen  uint64            // header generation matching cachePath
 	totalText int64             // total plain-text bytes across entries
-}
-
-func relevantCodeSpans(text string, spans [][2]int) [][2]int {
-	if len(spans) == 0 || (!strings.Contains(text, "#") && !strings.Contains(text, "[[")) {
-		return nil
-	}
-	return slices.Clone(spans)
-}
-
-func extractEntryMeta(text string, codeSpans [][2]int) (links, tags []string) {
-	if strings.Contains(text, "[[") {
-		raw := wiki.LinksExcluding(text, codeSpans)
-		if len(raw) > 0 {
-			seen := make(map[string]struct{}, len(raw))
-			for _, l := range raw {
-				target := strings.TrimSpace(l.Target)
-				if target == "" {
-					continue
-				}
-				low := strings.ToLower(target)
-				if _, dup := seen[low]; dup {
-					continue
-				}
-				seen[low] = struct{}{}
-				links = append(links, strings.Clone(target))
-			}
-		}
-	}
-	if strings.Contains(text, "#") {
-		tags = wiki.TagNamesExcluding(text, codeSpans)
-		for i, tag := range tags {
-			tags[i] = strings.Clone(tag)
-		}
-	}
-	return links, tags
-}
-
-func entryHasLink(links []string, name string) bool {
-	for _, target := range links {
-		if wiki.Same(target, name) {
-			return true
-		}
-	}
-	return false
-}
-
-func entryHasTag(tags []string, tagLower string) bool {
-	for _, t := range tags {
-		name := strings.ToLower(t)
-		if name == tagLower || strings.HasPrefix(name, tagLower+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 type rootDoc struct {
@@ -144,23 +81,14 @@ type rootDoc struct {
 	mod      time.Time
 }
 
-// entryMetadata owns its small strings: an icon sliced from Markdown
-// frontmatter must not keep the entire source file alive after indexing.
 func (d rootDoc) entryMetadata(ex Extracted) *entry {
-	spans := relevantCodeSpans(ex.Text, ex.CodeSpans)
-	links, tags := extractEntryMeta(ex.Text, spans)
 	return &entry{
-		file:      d.fullFile,
-		icon:      strings.Clone(ex.Icon),
-		links:     links,
-		tags:      tags,
-		codeSpans: spans,
-		metaReady: true,
-		textLen:   uint32(len(ex.Text)),
-		size:      d.size,
-		mod:       d.mod,
-		space:     d.k.space,
-		path:      d.k.path,
+		file:    d.fullFile,
+		textLen: uint32(len(ex.Text)),
+		size:    d.size,
+		mod:     d.mod,
+		space:   d.k.space,
+		path:    d.k.path,
 	}
 }
 
@@ -205,16 +133,10 @@ func collectRootDocs(roots []Root) []rootDoc {
 	return out
 }
 
-func isHugeDocument(rel string, size int64) bool {
-	return (vault.IsPDF(rel) && size > 32<<20) ||
-		(vault.IsEPUB(rel) && size > 32<<20) ||
-		(vault.IsMDZ(rel) && size > 32<<20) ||
-		(vault.IsHTML(rel) && size > 16<<20) ||
-		size > 32<<20
-}
+const maxIndexedDocBytes = 32 << 20
 
 func extractDoc(d rootDoc, extract Extract, extractFile ExtractFile) (ex Extracted, ok bool) {
-	if isHugeDocument(d.k.path, d.size) {
+	if d.size > maxIndexedDocBytes {
 		return Extracted{}, true
 	}
 	if extractFile != nil {
@@ -229,6 +151,9 @@ func extractDoc(d rootDoc, extract Extract, extractFile ExtractFile) (ex Extract
 	content, err := vault.Read(d.root, d.rel)
 	if err != nil {
 		return Extracted{}, false
+	}
+	if extract == nil {
+		return Extracted{Text: content}, true
 	}
 	ex, err = extract(d.k.path, content)
 	if err != nil {
@@ -254,10 +179,8 @@ func docsMatchPrev(prev *Index, docs []rootDoc) bool {
 }
 
 // Refresh reads the roots' documents into a new Index, reusing what prev
-// holds for files whose size and modification time are unchanged. A root
-// that cannot be read leaves its documents out; files that cannot be read
-// or extracted are left out too: search is a convenience, never the only
-// way to a document.
+// holds for files whose size and modification time are unchanged. Unreadable
+// roots or files are skipped gracefully.
 func Refresh(prev *Index, roots []Root, extract Extract) *Index {
 	ix, _ := RefreshChanged(prev, roots, extract)
 	return ix
@@ -271,8 +194,8 @@ func RefreshChanged(prev *Index, roots []Root, extract Extract) (*Index, bool) {
 }
 
 // RefreshChangedWithFile behaves like RefreshChanged, consulting extractFile
-// first when non-nil so binary formats (PDF, EPUB, MDZ) and large files can be
-// indexed directly from disk without allocating intermediate whole-file strings.
+// first when non-nil so large files can be indexed directly from disk without
+// allocating intermediate whole-file strings.
 func RefreshChangedWithFile(prev *Index, roots []Root, extract Extract, extractFile ExtractFile) (*Index, bool) {
 	docs := collectRootDocs(roots)
 	if docsMatchPrev(prev, docs) {
@@ -326,7 +249,7 @@ func RefreshChangedWithFile(prev *Index, roots []Root, extract Extract, extractF
 // RefreshToCache refreshes roots incrementally while streaming extracted text
 // directly to cachePath. When total extracted text exceeds inlineTextBudget,
 // entry texts are spilled to cachePath during indexing so neither cold nor warm
-// starts retain tens or hundreds of megabytes of document text in RAM.
+// starts retain large document corpora in RAM.
 func RefreshToCache(prev *Index, roots []Root, cachePath string, extract Extract, extractFile ExtractFile) (*Index, bool) {
 	if cachePath == "" {
 		return RefreshChangedWithFile(prev, roots, extract, extractFile)
@@ -382,10 +305,6 @@ func RefreshToCache(prev *Index, roots []Root, cachePath string, extract Extract
 	for _, d := range docs {
 		if prev != nil {
 			if old, ok := prev.entries[d.k]; ok && old != nil && old.file == d.fullFile && old.size == d.size && old.mod.Equal(d.mod) && (!old.diskBacked || prevReader != nil) {
-				links, tags, codeSpans := old.links, old.tags, old.codeSpans
-				if !old.metaReady && !old.diskBacked {
-					links, tags = extractEntryMeta(old.text, codeSpans)
-				}
 				off, n, wErr := cw.writeEntry(old, old.text, prevReader)
 				if wErr != nil {
 					prevReader.close()
@@ -393,18 +312,13 @@ func RefreshToCache(prev *Index, roots []Root, cachePath string, extract Extract
 					return RefreshChangedWithFile(prev, roots, extract, extractFile)
 				}
 				e := &entry{
-					file:      old.file,
-					icon:      old.icon,
-					links:     links,
-					tags:      tags,
-					codeSpans: codeSpans,
-					metaReady: true,
-					textOff:   off,
-					textLen:   n,
-					size:      old.size,
-					mod:       old.mod,
-					space:     old.space,
-					path:      old.path,
+					file:    old.file,
+					textOff: off,
+					textLen: n,
+					size:    old.size,
+					mod:     old.mod,
+					space:   old.space,
+					path:    old.path,
 				}
 				next.totalText += int64(n)
 				if !spilled && next.totalText > inlineTextBudget {
@@ -449,8 +363,7 @@ func RefreshToCache(prev *Index, roots []Root, cachePath string, extract Extract
 		if spilled {
 			e.diskBacked = true
 		} else {
-			// The budget counts string lengths. A short excerpt can share a
-			// much larger source or builder allocation.
+			// Clone so a short excerpt never pins a much larger source buffer.
 			e.text = strings.Clone(ex.Text)
 		}
 		next.entries[d.k] = e
@@ -513,16 +426,24 @@ type Hit struct {
 	Term string
 }
 
-// Live replaces the indexed text of one document, the one open with
-// unsaved edits, for a search.
+// LineHit is a single matching line inside an indexed document, for
+// project-wide search & replace views.
+type LineHit struct {
+	Space, Path string
+	Line        int    // 1-based line number
+	Text        string // line text with trailing \r/\n removed
+	Match       [2]int // byte range [start, end) of first match in Text
+	Count       int    // number of non-overlapping matches on this line
+}
+
+// Live replaces the indexed text of one document, such as the currently open
+// buffer with unsaved edits, during a search.
 type Live struct {
 	Space, Path, Text string
-	CodeSpans         [][2]int
 }
 
 // Worth reports whether a query is long enough to search text for: two
-// runes, or one that is not ASCII, as a single Chinese character is a
-// word.
+// runes, or one non-ASCII rune (such as a single CJK character).
 func Worth(query string) bool {
 	q := strings.TrimSpace(query)
 	n := utf8.RuneCountInString(q)
@@ -540,9 +461,9 @@ func WorthMulti(query string) bool {
 	return false
 }
 
-// Search finds the query literally, case-insensitively, as the editor's find box
-// does, in every document. Hits come in the index's order, documents with
-// more matches first, at most limit of them.
+// Search finds the query literally, case-insensitively, in every indexed
+// document. Hits are ranked with more matches first, preserving index order on
+// ties, capped at limit.
 func (ix *Index) Search(query string, live *Live, limit int) []Hit {
 	trimmed := strings.TrimSpace(query)
 	q := []rune(strings.Map(unicode.ToLower, trimmed))
@@ -570,8 +491,7 @@ func (ix *Index) Search(query string, live *Live, limit int) []Hit {
 	)
 	slices.SortStableFunc(hits, func(a, b Hit) int { return b.Count - a.Count })
 	if len(hits) > limit {
-		// The command bar keeps these results between queries. A subslice
-		// would also retain every discarded document's snippet.
+		// Clone the bounded slice so callers do not retain discarded snippets.
 		return slices.Clone(hits[:limit])
 	}
 	return hits
@@ -649,6 +569,117 @@ func (ix *Index) SearchMulti(query string, live *Live, limit int) []Hit {
 		hits[i] = results[i].hit
 	}
 	return hits
+}
+
+// SearchLines finds every matching line across indexed documents (in index
+// order), up to limit lines. Unlike Search, single-character queries are
+// allowed so project-wide find & replace works for any non-empty pattern.
+func (ix *Index) SearchLines(query string, caseSensitive bool, live *Live, limit int) []LineHit {
+	if query == "" || limit <= 0 {
+		return nil
+	}
+	var q []rune
+	if caseSensitive {
+		q = []rune(query)
+	} else {
+		q = []rune(strings.Map(unicode.ToLower, query))
+	}
+	if len(q) == 0 {
+		return nil
+	}
+
+	var hits []LineHit
+	scanDoc := func(space, path, text string) {
+		if len(hits) >= limit {
+			return
+		}
+		lineNo := 1
+		pos := 0
+		for pos <= len(text) && len(hits) < limit {
+			nl := strings.IndexByte(text[pos:], '\n')
+			var line string
+			if nl < 0 {
+				line = text[pos:]
+				pos = len(text) + 1
+			} else {
+				line = text[pos : pos+nl]
+				pos += nl + 1
+			}
+			line = strings.TrimSuffix(line, "\r")
+			if count, match := findLine(line, q, caseSensitive); count > 0 {
+				hits = append(hits, LineHit{
+					Space: space,
+					Path:  path,
+					Line:  lineNo,
+					Text:  strings.Clone(line),
+					Match: match,
+					Count: count,
+				})
+			}
+			lineNo++
+		}
+	}
+
+	ix.eachScan(live,
+		scanDoc,
+		func(space, path string, text []byte) {
+			if len(hits) >= limit {
+				return
+			}
+			if !caseSensitive {
+				if c, _ := findBytes(text, q); c == 0 {
+					return
+				}
+			}
+			scanDoc(space, path, string(text))
+		},
+	)
+	return hits
+}
+
+func findLine(line string, q []rune, caseSensitive bool) (count int, firstRange [2]int) {
+	qLen := len(q)
+	if qLen == 0 || len(line) < qLen {
+		return 0, [2]int{}
+	}
+	q0 := q[0]
+	bytePos := 0
+	for bytePos < len(line) {
+		r, w := decodeRuneAt(line, bytePos)
+		match0 := r == q0
+		if !caseSensitive {
+			match0 = lowerRune(r) == q0
+		}
+		if match0 {
+			curByte := bytePos + w
+			ok := true
+			for j := 1; j < qLen; j++ {
+				if curByte >= len(line) {
+					return count, firstRange
+				}
+				rj, wj := decodeRuneAt(line, curByte)
+				eq := rj == q[j]
+				if !caseSensitive {
+					eq = lowerRune(rj) == q[j]
+				}
+				if !eq {
+					ok = false
+					break
+				}
+				curByte += wj
+			}
+			if ok {
+				if count == 0 {
+					firstRange = [2]int{bytePos, curByte}
+				}
+				count++
+				bytePos = curByte
+				continue
+			}
+		}
+		bytePos += w
+	}
+	return count, firstRange
 }
 
 func bestMultiSnippetAnchor(text string, runes [][]rune, terms []string, firstHits []int) (termIdx, runePos, bestDistinct int) {
@@ -960,18 +991,6 @@ func (ix *Index) eachScan(live *Live, fnStr func(space, path, text string), fnBy
 	}
 }
 
-// Icon is the page icon of the document at path of the space, as last
-// indexed, or "".
-func (ix *Index) Icon(space, path string) string {
-	if ix == nil {
-		return ""
-	}
-	if e, ok := ix.entries[key{space, path}]; ok && e != nil {
-		return e.icon
-	}
-	return ""
-}
-
 // Paths visits indexed documents, including documents present only in the live overlay.
 func (ix *Index) Paths(yield func(spaceID, rel string) bool) {
 	if ix == nil {
@@ -1013,281 +1032,8 @@ func (ix *Index) TextOf(space, path string) (string, bool) {
 	return cr.readString(e.textOff, e.textLen)
 }
 
-// TagsOf returns the distinct #tags of the document at path in space, excluding
-// code/math spans, if the document is present in the index or live overlay.
-func (ix *Index) TagsOf(space, path string) ([]string, bool) {
-	if ix == nil {
-		return nil, false
-	}
-	k := key{space, path}
-	if over, ok := ix.overlay[k]; ok {
-		return wiki.TagNamesExcluding(over.text, over.codeSpans), true
-	}
-	e, ok := ix.entries[k]
-	if !ok || e == nil {
-		return nil, false
-	}
-	if e.metaReady {
-		return slices.Clone(e.tags), true
-	}
-	return wiki.TagNamesExcluding(e.text, e.codeSpans), true
-}
-
-// CodeSpansOf returns the non-prose byte intervals for the document at path in
-// space, if tracked.
-func (ix *Index) CodeSpansOf(space, path string) [][2]int {
-	if ix == nil {
-		return nil
-	}
-	k := key{space, path}
-	if over, ok := ix.overlay[k]; ok {
-		return over.codeSpans
-	}
-	if e, ok := ix.entries[k]; ok && e != nil {
-		return e.codeSpans
-	}
-	return nil
-}
-
-// Backlinks are the documents linking to the document named name with a
-// [[name]], but for the one at self (its own space and path). Each hit's
-// snippet is the line of the first link, Match the link in it.
-func (ix *Index) Backlinks(name string, self Live, live *Live) []Hit {
-	var hits []Hit
-	scanText := func(space, path, text string, codeSpans [][2]int) {
-		if space == self.Space && path == self.Path || !strings.Contains(text, "[[") {
-			return
-		}
-		count, first, n := 0, -1, 0
-		for _, l := range wiki.LinksExcluding(text, codeSpans) {
-			if wiki.Same(l.Target, name) {
-				if first < 0 {
-					first, n = utf8.RuneCountInString(text[:l.Start]), utf8.RuneCountInString(text[l.Start:l.End])
-				}
-				count++
-			}
-		}
-		if count == 0 {
-			return
-		}
-		snippet, match := snip(text, first, n)
-		hits = append(hits, Hit{Space: space, Path: path, Count: count, Snippet: snippet, Match: match})
-	}
-
-	seenLive := false
-	if ix != nil {
-		var cr *cacheReader
-		defer func() { cr.close() }()
-		for _, k := range ix.order {
-			e := ix.entries[k]
-			if e == nil {
-				continue
-			}
-			if live != nil && live.Space == e.space && live.Path == e.path {
-				seenLive = true
-				scanText(e.space, e.path, live.Text, live.CodeSpans)
-				continue
-			}
-			if over, ok := ix.overlay[k]; ok {
-				scanText(e.space, e.path, over.text, over.codeSpans)
-				continue
-			}
-			if e.space == self.Space && e.path == self.Path {
-				continue
-			}
-			if e.metaReady {
-				if !entryHasLink(e.links, name) {
-					continue
-				}
-			}
-			if e.diskBacked {
-				if cr == nil {
-					cr = openCacheReader(ix.cachePath, ix.cacheGen)
-				}
-				if txt, ok := cr.readString(e.textOff, e.textLen); ok {
-					scanText(e.space, e.path, txt, e.codeSpans)
-				}
-				continue
-			}
-			scanText(e.space, e.path, e.text, e.codeSpans)
-		}
-		for _, k := range ix.extra {
-			if live != nil && live.Space == k.space && live.Path == k.path {
-				seenLive = true
-				scanText(k.space, k.path, live.Text, live.CodeSpans)
-				continue
-			}
-			over := ix.overlay[k]
-			scanText(k.space, k.path, over.text, over.codeSpans)
-		}
-	}
-	if live != nil && !seenLive {
-		scanText(live.Space, live.Path, live.Text, live.CodeSpans)
-	}
-	return hits
-}
-
-// Tagged are the documents holding the tag (case-insensitively; a tag
-// holds its sub-tags, "#work" those with "#work/2026"), the snippet the
-// line of the first.
-func (ix *Index) Tagged(tag string, live *Live) []Hit {
-	tag = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(tag), "#"))
-	if tag == "" {
-		return nil
-	}
-	var hits []Hit
-	scanText := func(space, path, text string, codeSpans [][2]int) {
-		if !strings.Contains(text, "#") {
-			return
-		}
-		count, first, n := 0, -1, 0
-		for _, t := range wiki.TagsExcluding(text, codeSpans) {
-			name := strings.ToLower(t.Name)
-			if name != tag && !strings.HasPrefix(name, tag+"/") {
-				continue
-			}
-			if first < 0 {
-				first, n = utf8.RuneCountInString(text[:t.Start]), utf8.RuneCountInString(text[t.Start:t.End])
-			}
-			count++
-		}
-		if count == 0 {
-			return
-		}
-		snippet, match := snip(text, first, n)
-		hits = append(hits, Hit{Space: space, Path: path, Count: count, Snippet: snippet, Match: match})
-	}
-
-	seenLive := false
-	if ix != nil {
-		var cr *cacheReader
-		defer func() { cr.close() }()
-		for _, k := range ix.order {
-			e := ix.entries[k]
-			if e == nil {
-				continue
-			}
-			if live != nil && live.Space == e.space && live.Path == e.path {
-				seenLive = true
-				scanText(e.space, e.path, live.Text, live.CodeSpans)
-				continue
-			}
-			if over, ok := ix.overlay[k]; ok {
-				scanText(e.space, e.path, over.text, over.codeSpans)
-				continue
-			}
-			if e.metaReady {
-				if !entryHasTag(e.tags, tag) {
-					continue
-				}
-			}
-			if e.diskBacked {
-				if cr == nil {
-					cr = openCacheReader(ix.cachePath, ix.cacheGen)
-				}
-				if txt, ok := cr.readString(e.textOff, e.textLen); ok {
-					scanText(e.space, e.path, txt, e.codeSpans)
-				}
-				continue
-			}
-			scanText(e.space, e.path, e.text, e.codeSpans)
-		}
-		for _, k := range ix.extra {
-			if live != nil && live.Space == k.space && live.Path == k.path {
-				seenLive = true
-				scanText(k.space, k.path, live.Text, live.CodeSpans)
-				continue
-			}
-			over := ix.overlay[k]
-			scanText(k.space, k.path, over.text, over.codeSpans)
-		}
-	}
-	if live != nil && !seenLive {
-		scanText(live.Space, live.Path, live.Text, live.CodeSpans)
-	}
-	return hits
-}
-
-// TagCount is a tag and how many documents hold it.
-type TagCount struct {
-	Name  string
-	Count int
-}
-
-// Tags are every tag of the documents, most used first, then by name,
-// each spelled as first seen.
-func (ix *Index) Tags(live *Live) []TagCount {
-	counts := map[string]*TagCount{}
-	var order []string
-	addNames := func(names []string) {
-		for _, name := range names {
-			k := strings.ToLower(name)
-			if counts[k] == nil {
-				counts[k] = &TagCount{Name: name}
-				order = append(order, k)
-			}
-			counts[k].Count++
-		}
-	}
-	addText := func(text string, codeSpans [][2]int) {
-		if !strings.Contains(text, "#") {
-			return
-		}
-		addNames(wiki.TagNamesExcluding(text, codeSpans))
-	}
-
-	seenLive := false
-	if ix != nil {
-		for _, k := range ix.order {
-			e := ix.entries[k]
-			if e == nil {
-				continue
-			}
-			if live != nil && live.Space == e.space && live.Path == e.path {
-				seenLive = true
-				addText(live.Text, live.CodeSpans)
-				continue
-			}
-			if over, ok := ix.overlay[k]; ok {
-				addText(over.text, over.codeSpans)
-				continue
-			}
-			if e.metaReady {
-				addNames(e.tags)
-				continue
-			}
-			addText(e.text, e.codeSpans)
-		}
-		for _, k := range ix.extra {
-			if live != nil && live.Space == k.space && live.Path == k.path {
-				seenLive = true
-				addText(live.Text, live.CodeSpans)
-				continue
-			}
-			over := ix.overlay[k]
-			addText(over.text, over.codeSpans)
-		}
-	}
-	if live != nil && !seenLive {
-		addText(live.Text, live.CodeSpans)
-	}
-
-	out := make([]TagCount, 0, len(order))
-	for _, k := range order {
-		out = append(out, *counts[k])
-	}
-	slices.SortStableFunc(out, func(a, b TagCount) int {
-		if a.Count != b.Count {
-			return b.Count - a.Count
-		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
-	return out
-}
-
-// WithLive overlays several open documents without changing or copying the
-// underlying indexed snapshot. Search, tags and backlinks all see the same
-// unsaved text in O(len(live)) memory rather than cloning the workspace map.
+// WithLive overlays open unsaved documents without mutating or copying the
+// underlying indexed snapshot.
 func (ix *Index) WithLive(live []Live) *Index {
 	if len(live) == 0 {
 		return ix
@@ -1315,10 +1061,7 @@ func (ix *Index) WithLive(live []Live) *Index {
 		if !inBase && !inOver {
 			next.extra = append(next.extra, k)
 		}
-		next.overlay[k] = liveEntry{
-			text:      d.Text,
-			codeSpans: relevantCodeSpans(d.Text, d.CodeSpans),
-		}
+		next.overlay[k] = liveEntry{text: d.Text}
 	}
 	return next
 }

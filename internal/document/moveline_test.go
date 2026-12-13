@@ -252,21 +252,6 @@ func TestMoveLinesInsideVerbatimBlocks(t *testing.T) {
 	if e2.Doc.Blocks[0].ID != mathBlk.ID {
 		t.Fatalf("single-line math block did not move up: %q", texts(e2))
 	}
-
-	// Whiteboard code block moves as a whole block rather than swapping internal lines.
-	d3 := New()
-	wb := NewBlock("code", "lineA\nlineB")
-	wb.Language = "excalidraw"
-	d3.Blocks = []*Block{NewBlock("paragraph", "top"), wb}
-	e3 := NewEngine(d3)
-	wl := e3.LeafAtIndex(1)
-	e3.SetSelection(wl.Start, wl.Start)
-	if !e3.MoveLines(-1) {
-		t.Fatal("whiteboard block move up failed")
-	}
-	if e3.Doc.Blocks[0].ID != wb.ID || wb.Text() != "lineA\nlineB" {
-		t.Fatalf("whiteboard block should move intact: blocks=%q text=%q", texts(e3), wb.Text())
-	}
 }
 
 func TestMoveLinesTableRowsHeaderProtectionAndMergedCells(t *testing.T) {

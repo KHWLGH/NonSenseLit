@@ -2,11 +2,10 @@ package editor
 
 import (
 	"strings"
-	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/uimenu"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/uimenu"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -323,101 +322,6 @@ func (e *Editor) linkPopover(surface ui.Element) {
 				})
 				ui.PrimaryButton(i18n.T("应用链接")).Disabled(func() bool { return !safeHTMLURL(url.Get()) }).OnClick(apply)
 			})
-		})
-	})
-}
-
-// WikiPreview is a local note excerpt supplied by the host after the hover
-// delay. Missing notes have a visible empty state and never cause a write.
-type WikiPreview struct {
-	Title, Location, Text string
-	Missing               bool
-}
-type wikiHoverState struct {
-	left       time.Time
-	name       string
-	since      time.Time
-	open, over bool
-	scroll     float32
-	at         ui.Rect
-	preview    WikiPreview
-}
-
-func (e *Editor) wikiPreview(surface ui.Element, load func(string) WikiPreview) {
-	c := ui.Current()
-	hover := &e.wikiHover
-	scrollY := ui.Untrack(func() float32 { return e.Scroll.Y() })
-	if load == nil || e.dragging || e.dragID != "" || e.linkOpen || e.printing || hover.scroll != scrollY {
-		*hover = wikiHoverState{scroll: scrollY}
-		return
-	}
-
-	name := ""
-	at := 0
-	if e.pointerInside {
-		at, _ = e.IndexForPoint(e.pointer)
-		name = e.wikiAtPoint(e.pointer.X, e.pointer.Y)
-	}
-	if name == "" && hover.open {
-		if hover.over {
-			hover.left = time.Time{}
-			name = hover.name
-		} else {
-			if hover.left.IsZero() {
-				hover.left = c.Now()
-			}
-			if c.Now().Sub(hover.left) < 140*time.Millisecond {
-				name = hover.name
-				e.updateAfter(140*time.Millisecond - c.Now().Sub(hover.left))
-			}
-		}
-	} else {
-		hover.left = time.Time{}
-	}
-	if name != hover.name {
-		*hover = wikiHoverState{name: name, since: c.Now(), scroll: scrollY}
-	}
-	if name == "" {
-		return
-	}
-	if !hover.open {
-		if c.Now().Sub(hover.since) < 450*time.Millisecond {
-			e.updateAfter(450*time.Millisecond - c.Now().Sub(hover.since))
-			return
-		}
-		hover.preview = load(name)
-		hover.at, _, _ = e.BoundsForRange(ui.TextInputRange{Start: at, End: at})
-		hover.open = true
-	}
-	ui.Shortcut(0, ui.KeyEscape, func() { *hover = wikiHoverState{scroll: e.Scroll.Y()}; e.invalidate() })
-
-	w, h := c.Size().Get().Width, c.Size().Get().Height
-	pw := min(float32(320), w-24)
-	b := surface.Bounds()
-	x := max(float32(12), min(w-pw-12, b.X+hover.at.X))
-	y := max(float32(12), min(h-240, b.Y+hover.at.Y+hover.at.H+4))
-	themedOverlay(func() {
-		panel := ui.Column().Key("wiki-preview").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(pw), style.MaxHeight(230), style.Padding(14), style.Gap(8), style.Radius(10), style.Background(e.page.Popover), style.BorderWidth(1), style.BorderColor(e.page.MathBorder), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: e.page.MathShadow})).Style(popoverTransition).KeepFocus()
-		panel.OnHover(func(in bool) { hover.over = in; e.updateAfter(0) })
-		panel.Children(func() {
-			p := hover.preview
-			ui.Text(p.Title).Style(style.FontSize(15), style.FontWeight(600), style.MaxLines(1))
-			ui.Text(p.Location).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(1))
-			text := p.Text
-			if p.Missing {
-				text = i18n.T("尚未创建这篇笔记")
-			}
-			if text == "" {
-				text = i18n.T("这篇笔记还是空的")
-			}
-			ui.Text(text).Style(style.FontSize(13), style.MaxLines(6))
-			if !p.Missing && e.openWiki != nil {
-				ui.Button(i18n.T("打开笔记")).OnClick(func() {
-					e.openWiki(name)
-					*hover = wikiHoverState{scroll: e.Scroll.Y()}
-					e.invalidate()
-				})
-			}
 		})
 	})
 }

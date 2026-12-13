@@ -8,10 +8,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/mermaid"
-	"github.com/Ciao1019/ArcMD/internal/tex"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
-	"github.com/Ciao1019/ArcMD/internal/whiteboard"
+	"github.com/KHWLGH/NonSenseLit/internal/mermaid"
+	"github.com/KHWLGH/NonSenseLit/internal/tex"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -30,7 +28,7 @@ type DOCXCodeToken struct {
 	Italic bool
 }
 
-// LexCodeForDOCX tokenizes each line of code using ArcMD's built-in syntax
+// LexCodeForDOCX tokenizes each line of code using NonSenseLit's built-in syntax
 // highlighter (page.Tokens) and returns per-line token slices preserving all
 // spaces and tabs.
 func LexCodeForDOCX(code, lang string, page Page) [][]DOCXCodeToken {
@@ -209,84 +207,6 @@ func RenderMermaidPNG(src string, width float32, theme *ui.Theme, page Page, sca
 			} else {
 				ed.paintMermaidDiagram(p, diag, fx, fy, t)
 			}
-		})
-	}, canvasW, canvasH, effScale)
-
-	data, err := encodePNGImage(img)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	return data, float32(canvasW), float32(canvasH), nil
-}
-
-// RenderWhiteboardPNG renders an Excalidraw-style whiteboard scene offscreen as PNG,
-// returning the encoded PNG bytes and its logical DIP width and height.
-func RenderWhiteboardPNG(scene *whiteboard.Scene, width float32, theme *ui.Theme, page Page, scale float32) ([]byte, float32, float32, error) {
-	if scene == nil {
-		return nil, 0, 0, errors.New("whiteboard: nil scene")
-	}
-	t, pg := resolveBridgeThemeAndPage(theme, page)
-	wb := pg.Whiteboard
-	scale = sanitizeScale(scale, defaultBridgeScale)
-
-	const pad = float32(20)
-	sb := whiteboard.SceneBounds(scene)
-
-	var wantW, wantH float32
-	if sb.Empty() {
-		wantW = 640
-		if width > 0 && !math.IsNaN(float64(width)) && !math.IsInf(float64(width), 0) {
-			wantW = max(120, width)
-		}
-		wantH = 180
-	} else {
-		fitScale := float32(1)
-		if width > 0 && !math.IsNaN(float64(width)) && !math.IsInf(float64(width), 0) {
-			availW := max(40, width-2*pad)
-			if sb.W > availW {
-				fitScale = availW / sb.W
-			}
-		}
-		wantW = max(48, sb.W*fitScale+2*pad)
-		wantH = max(48, sb.H*fitScale+2*pad)
-	}
-
-	canvasW, canvasH, effScale, fitRatio := clampBridgeCanvas(wantW, wantH, scale)
-	effPad := pad * fitRatio
-
-	bg := wb.Canvas
-	if bg == (style.Color{}) {
-		bg = t.Background
-	}
-	if bg.A < 255 {
-		bg = bg.Alpha(1)
-	}
-
-	img := ui.Render(func() {
-		c := ui.Current()
-		c.SetTheme(t)
-		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(bg)).Draw(func(p *ui.Painter, r ui.Rect) {
-			if sb.Empty() {
-				return
-			}
-			availW := max(8, r.W-2*effPad)
-			availH := max(8, r.H-2*effPad)
-			zoom := min(float32(1), min(availW/sb.W, availH/sb.H))
-			zoom = max(1e-4, zoom)
-			ox := (r.W-sb.W*zoom)/2 - sb.X*zoom
-			oy := (r.H-sb.H*zoom)/2 - sb.Y*zoom
-
-			tmp := Board{
-				Scene:     scene,
-				Zoom:      zoom,
-				PanX:      ox,
-				PanY:      oy,
-				pathCache: map[string]cachedBoardElem{},
-				textCache: map[string]*textlayout.TextLayout{},
-			}
-			p.Clip(r, 0, func() {
-				tmp.paintSceneContent(p, r, wb, t, false)
-			})
 		})
 	}, canvasW, canvasH, effScale)
 

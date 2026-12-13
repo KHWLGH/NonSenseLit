@@ -4,10 +4,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
-	"github.com/Ciao1019/ArcMD/internal/uimenu"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/uimenu"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -25,11 +25,7 @@ func parseListStartInput(raw string) (int, bool) {
 }
 
 func (e *Editor) numberedMarkerLabel(r row) string {
-	indent := r.leaf.Block.Indent
-	if e.mapListNumber > 0 {
-		indent = e.mapListIndent
-	}
-	return listNumber(max(1, r.number), indent) + "."
+	return listNumber(max(1, r.number), r.leaf.Block.Indent) + "."
 }
 
 // The marker's right edge and line height are independent of text width.

@@ -1,7 +1,7 @@
 package editor
 
 import (
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 )
 
 // Quick toolbar actions invoked by the host's customizable document toolbar.

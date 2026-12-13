@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/uimenu"
+	"github.com/KHWLGH/NonSenseLit/internal/uimenu"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

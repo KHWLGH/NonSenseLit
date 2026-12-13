@@ -10,9 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/wiki"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 )
 
 var defaultAnnotationColorName = map[string]string{
@@ -190,60 +189,10 @@ const (
 )
 
 type inlineSeg struct {
-	kind       segKind
-	text       string
-	style      document.Style
-	image      document.InlineImage
-	isWikiLink bool
-}
-
-func cleanWikiDisplayLabel(rawInner string, link wiki.Link) string {
-	_, alias, hasAlias := strings.Cut(rawInner, "|")
-	if hasAlias && strings.TrimSpace(alias) != "" {
-		return strings.TrimSpace(alias)
-	}
-	target := strings.TrimSpace(link.Target)
-	if strings.Contains(target, "/") || strings.Contains(target, `\`) {
-		target = path.Base(strings.ReplaceAll(target, `\`, "/"))
-	}
-	lower := strings.ToLower(target)
-	if strings.HasSuffix(lower, ".md") && len(target) > 3 {
-		target = target[:len(target)-3]
-	}
-	if target != "" {
-		return target
-	}
-	return link.Label
-}
-
-func expandWikiLinksInSegment(text string, st document.Style) []inlineSeg {
-	if st.Code || st.Kbd || st.Link != "" || !strings.Contains(text, "[[") {
-		return []inlineSeg{{kind: segText, text: text, style: st}}
-	}
-	links := wiki.Links(text)
-	if len(links) == 0 {
-		return []inlineSeg{{kind: segText, text: text, style: st}}
-	}
-	var out []inlineSeg
-	last := 0
-	for _, l := range links {
-		if l.Start > last {
-			out = append(out, inlineSeg{kind: segText, text: text[last:l.Start], style: st})
-		}
-		inner := ""
-		if l.End-l.Start >= 4 {
-			inner = text[l.Start+2 : l.End-2]
-		}
-		label := cleanWikiDisplayLabel(inner, l)
-		if label != "" {
-			out = append(out, inlineSeg{kind: segText, text: label, style: st, isWikiLink: true})
-		}
-		last = l.End
-	}
-	if last < len(text) {
-		out = append(out, inlineSeg{kind: segText, text: text[last:], style: st})
-	}
-	return out
+	kind  segKind
+	text  string
+	style document.Style
+	image document.InlineImage
 }
 
 func (e *exporter) buildInlineSegments(runs []document.Run, inFootnote bool) []inlineSeg {
@@ -302,7 +251,7 @@ func (e *exporter) buildInlineSegments(runs []document.Run, inFootnote bool) []i
 			if piece == "" {
 				continue
 			}
-			dst = append(dst, expandWikiLinksInSegment(piece, sp.run.Style)...)
+			dst = append(dst, inlineSeg{kind: segText, text: piece, style: sp.run.Style})
 		}
 		return dst
 	}
@@ -356,7 +305,7 @@ func (e *exporter) annotationHighlightHex(colorName string) string {
 	return hexRGB(blendRGB(ink, paper, 0.36))
 }
 
-func (e *exporter) styleToRunProps(st document.Style, isWikiLink, inHyperlink bool, ctx inlineContext) runProps {
+func (e *exporter) styleToRunProps(st document.Style, inHyperlink bool, ctx inlineContext) runProps {
 	rp := runProps{
 		bold:     st.Bold || ctx.defaultBold,
 		italic:   st.Italic,
@@ -375,7 +324,7 @@ func (e *exporter) styleToRunProps(st document.Style, isWikiLink, inHyperlink bo
 		rp.uVal = "single"
 	}
 
-	if inHyperlink || isWikiLink {
+	if inHyperlink {
 		rp.colorHex = hexRGB(e.pal.Accent)
 		if rp.uVal == "" {
 			rp.uVal = "single"
@@ -682,7 +631,7 @@ func (e *exporter) renderInlineRuns(buf *bytes.Buffer, runs []document.Run, ctx 
 				})
 			}
 
-			rp := e.styleToRunProps(seg.style, seg.isWikiLink, linked, ctx)
+			rp := e.styleToRunProps(seg.style, linked, ctx)
 			writeStyledTextRun(out, seg.text, rp)
 
 			// Closing 】 wrapper run at end of contiguous "bracket" annotation stretch
@@ -727,7 +676,7 @@ func (e *exporter) emitInlineMath(buf *bytes.Buffer, expr string, st document.St
 		}
 	}
 	// Monospace fallback: $expr$
-	rp := e.styleToRunProps(st, false, false, ctx)
+	rp := e.styleToRunProps(st, false, ctx)
 	rp.monospace = true
 	rp.noProof = true
 	if rp.shdFill == "" {

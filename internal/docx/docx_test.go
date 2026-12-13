@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"golang.org/x/image/bmp"
 )
 
@@ -637,7 +637,6 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 
 	// 2. Rich inline paragraph: Bold, Italic, Underline, Strike, sup, sub, Code, Kbd,
 	//    inline math across runs ($a + b$), NoMath ($100), inline image (\ufffc),
-	//    wikilinks ([[folder/Target.md]] and [[Target|Custom Wiki Alias]]),
 	//    external link, internal #anchor link, footnote [^fn1], inline comment,
 	//    leading/trailing/multiple spaces, and illegal XML control chars!
 	richPara := &document.Block{
@@ -670,7 +669,9 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 			{Text: "mc^2$", Style: document.Style{Italic: true}},
 			{Text: " pngMath $fallback_math$ textMath $raw_math$ "},
 			document.InlineImageRun(document.InlineImage{URL: "inline-badge.png", Alt: "Badge", Width: 900, Height: 300}, document.Style{}),
-			{Text: " see [[notes/Design Spec.md]] or [[Roadmap|Q4 Plan]] and "},
+			{Text: " see "},
+			{Text: "Design Spec", Style: document.Style{Link: "./notes/Design Spec.md"}},
+			{Text: " and "},
 			{Text: "ArcMD Website", Style: document.Style{Link: "https://arcmd.dev/docs?a=1&b=2"}},
 			{Text: " jump to "},
 			{Text: "Architecture Top", Style: document.Style{Link: "#arcmd-docx-master-architecture"}},
@@ -775,11 +776,7 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 	add(togChild1)
 	add(togChild2)
 
-	// 7. Code blocks: Whiteboard, Mermaid (ok), Mermaid (fallback to code card), Normal Go Code
-	wbCode := document.NewBlock("code", `{"type":"excalidraw","elements":[]}`)
-	wbCode.Language = "arcmd-whiteboard"
-	add(wbCode)
-
+	// 7. Code blocks: Mermaid (ok), Mermaid (fallback to code card), Normal Go Code
 	mmOK := document.NewBlock("code", "graph TD\nA-->B")
 	mmOK.Language = "mermaid"
 	add(mmOK)
@@ -863,27 +860,7 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 	}
 	add(colsBlock)
 
-	// 11. All 5 Image block variants: ![[note#sec]], .excalidraw.svg, .pdf, .epub/.html, standard JPEG/GIF/BMP
-	imgSec := document.NewBlock("image", "")
-	imgSec.URL = "Architecture#Overview"
-	add(imgSec)
-
-	imgWB := document.NewBlock("image", "System Sketch Caption")
-	imgWB.URL = "assets/sketch.excalidraw.svg"
-	add(imgWB)
-
-	imgPDF := document.NewBlock("image", "")
-	imgPDF.URL = "papers/whitepaper.pdf#page=2"
-	add(imgPDF)
-
-	imgEPUB := document.NewBlock("image", "Designing Data-Intensive Applications")
-	imgEPUB.URL = "books/ddia.epub"
-	add(imgEPUB)
-
-	imgHTML := document.NewBlock("image", "")
-	imgHTML.URL = "https://example.com/saved-page.html"
-	add(imgHTML)
-
+	// 11. Image block variants: JPEG, GIF, BMP
 	imgJPG := document.NewBlock("image", "JPEG Photo Caption")
 	imgJPG.URL = "photos/sunset.jpg"
 	imgJPG.ImageWidth = 320
@@ -898,13 +875,7 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 	imgBMP.URL = "legacy/diagram.bmp"
 	add(imgBMP)
 
-	// 12. Raw blocks: <!-- arcmd-database -->, <!-- arcmd-db:view -->, and skipped HTML comment
-	rawDB1 := document.NewBlock("raw", "<!-- arcmd-database {\"title\":\"Sprint Backlog\"} -->\n\n| Task | Owner | Link |\n| --- | --- | --- |\n| DOCX Core | Alice \\| Bob | [Spec](https://arcmd.dev/spec) |\n| QA Audit | Charlie | Done |\n\n<!-- /arcmd-database -->")
-	add(rawDB1)
-
-	rawDB2 := document.NewBlock("raw", "<!-- arcmd-db:view {\"target\":\"projects/Milestones.db.md\",\"view\":\"v1\"} -->\n\n| Milestone | Status |\n| :--- | :---: |\n| v1.0 | Shipped |\n\n<!-- /arcmd-db:view -->")
-	add(rawDB2)
-
+	// 12. Raw blocks: skipped HTML comment
 	rawComment := document.NewBlock("raw", "<!-- SECRET_STANDALONE_COMMENT_MUST_BE_SKIPPED -->")
 	add(rawComment)
 
@@ -969,12 +940,6 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 			}
 			return &RenderedMedia{Data: pngBytes, WidthDIP: 360, HeightDIP: 180, Alt: "Mermaid Diagram"}, nil
 		},
-		RenderWhiteboardPNG: func(raw string, isURL bool) (*RenderedMedia, error) {
-			return &RenderedMedia{Data: pngBytes, WidthDIP: 420, HeightDIP: 210, Alt: "Whiteboard"}, nil
-		},
-		RenderPDFPreviewPNG: func(url string) (*RenderedMedia, string, error) {
-			return &RenderedMedia{Data: pngBytes, WidthDIP: 400, HeightDIP: 520}, "whitepaper.pdf · Page 2", nil
-		},
 		LoadImage: func(u string) (*RenderedMedia, error) {
 			switch {
 			case strings.HasSuffix(u, ".jpg"):
@@ -989,20 +954,6 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 		},
 		LoadCoverPNG: func(cover string, coverY float64) (*RenderedMedia, error) {
 			return &RenderedMedia{Data: pngBytes, WidthDIP: 800, HeightDIP: 180}, nil
-		},
-		LoadNoteSection: func(ref string) (*document.Document, string, error) {
-			sec := document.New()
-			secTbl := document.Table(2, 2)
-			secTbl.Children[0].Children[0].Runs = []document.Run{{Text: "SecCol1"}}
-			secTbl.Children[0].Children[1].Runs = []document.Run{{Text: "SecCol2"}}
-			secTbl.Children[1].Children[0].Runs = []document.Run{{Text: "Val1"}}
-			secTbl.Children[1].Children[1].Runs = []document.Run{{Text: "Val2"}}
-			// End note section with a table to verify <w:tc> ends-with-<w:p> inside noteSection card!
-			sec.Blocks = []*document.Block{
-				document.NewBlock("paragraph", "Embedded section prose from Architecture."),
-				secTbl,
-			}
-			return sec, "Architecture › Overview", nil
 		},
 		LexCode: func(code, lang string) [][]CodeToken {
 			lines := strings.Split(code, "\n")
@@ -1041,7 +992,6 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 		`bm_arcmd-docx-master-architecture`,
 		`w:anchor="bm_arcmd-docx-master-architecture"`,
 		`Design Spec`,
-		`Q4 Plan`,
 		`<!-- hidden-inline-comment -->`, // Wait: must NOT be present! Checked below.
 		`☑ `,
 		`☐ `,
@@ -1052,12 +1002,6 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 		`<w:vMerge/>`,
 		`<w:gridSpan w:val="2"/>`,
 		`<w:tblHeader/>`,
-		`Sprint Backlog`,
-		`Alice | Bob`,
-		`Milestones`,
-		`Embedded section prose from Architecture.`,
-		`whitepaper.pdf · Page 2`,
-		`Designing Data-Intensive Applications`,
 		`[orphan-note] `,
 		`Unreferenced footnote preserved at document end.`,
 		`【`,
@@ -1083,8 +1027,6 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 	mustNotContain := []string{
 		"hidden-inline-comment",
 		"SECRET_STANDALONE_COMMENT_MUST_BE_SKIPPED",
-		"[[notes/Design Spec.md]]",
-		"[[Roadmap|Q4 Plan]]",
 		"\ufffc",
 	}
 	for _, forbidden := range mustNotContain {
@@ -1111,7 +1053,6 @@ func TestComprehensiveKitchenSinkDOCX(t *testing.T) {
 		"Completed Task Item",
 		"Hidden Toggle Child Paragraph 1",
 		"2x2 Combined Block",
-		"Sprint Backlog",
 		"Unreferenced footnote preserved at document end.",
 	} {
 		if !strings.Contains(convertedHTML, textCheck) {
@@ -1142,33 +1083,23 @@ func TestDarkPaletteAndNoOptionalParts(t *testing.T) {
 	if _, hasFtr := files["word/footer1.xml"]; hasFtr {
 		t.Fatalf("unexpected word/footer1.xml when ShowPageNumbers=false")
 	}
+	if !strings.Contains(string(files["docProps/app.xml"]), "<Application>NonSenseLit</Application>") {
+		t.Fatalf("docProps/app.xml missing NonSenseLit Application: %s", string(files["docProps/app.xml"]))
+	}
+	if !strings.Contains(string(files["docProps/core.xml"]), "<dc:creator>NonSenseLit</dc:creator>") {
+		t.Fatalf("docProps/core.xml missing default NonSenseLit creator: %s", string(files["docProps/core.xml"]))
+	}
 	_ = runMacOSTextutil(t, data)
 }
 
-func TestNoteSectionCycleGuardAndNilDocument(t *testing.T) {
-	// 1. Nil document should export cleanly without panicking
+func TestExportNilDocument(t *testing.T) {
+	// Nil document should export cleanly without panicking.
 	nilBytes, err := Export(nil, Options{})
 	if err != nil {
 		t.Fatalf("Export(nil) failed: %v", err)
 	}
 	validateDOCXArchive(t, nilBytes)
 	_ = runMacOSTextutil(t, nilBytes)
-
-	// 2. Recursive cycle in ![[Self#Sec]] must terminate cleanly
-	cycDoc := document.New()
-	cycEmbed := document.NewBlock("image", "")
-	cycEmbed.URL = "Self#Loop"
-	cycDoc.Blocks = []*document.Block{cycEmbed}
-
-	cycBytes, err := Export(cycDoc, Options{
-		LoadNoteSection: func(ref string) (*document.Document, string, error) {
-			return cycDoc, "Self › Loop", nil
-		},
-	})
-	if err != nil {
-		t.Fatalf("Export with cyclic note section failed: %v", err)
-	}
-	validateDOCXArchive(t, cycBytes)
 }
 
 func TestCancellation(t *testing.T) {

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ciao1019/ArcMD/internal/whiteboard"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -153,44 +152,6 @@ func TestDOCXBridgeRenderMermaidPNG(t *testing.T) {
 	img, nonBg := countNonBackgroundPixels(t, data)
 	if img.Bounds().Dx() > 4096 || img.Bounds().Dy() > 4096 || nonBg == 0 {
 		t.Fatalf("expected clamped <= 4096px non-blank image, got bounds=%v nonBg=%d", img.Bounds(), nonBg)
-	}
-}
-
-func TestDOCXBridgeRenderWhiteboardPNG(t *testing.T) {
-	if _, _, _, err := RenderWhiteboardPNG(nil, 600, nil, Page{}, 2); err == nil {
-		t.Fatal("expected error on nil whiteboard scene")
-	}
-
-	scene := whiteboard.StarterScene()
-	for _, theme := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
-		pg := pageOf(Page{}, theme)
-		data, wDIP, hDIP, err := RenderWhiteboardPNG(scene, 640, theme, pg, 2)
-		if err != nil {
-			t.Fatalf("RenderWhiteboardPNG failed: %v", err)
-		}
-		if wDIP <= 0 || hDIP <= 0 {
-			t.Fatalf("invalid whiteboard DIP size: %vx%v", wDIP, hDIP)
-		}
-		img, nonBg := countNonBackgroundPixels(t, data)
-		if nonBg < 300 {
-			t.Fatalf("whiteboard PNG looks blank: nonBg=%d", nonBg)
-		}
-		if img.Bounds().Dx() > 4096 || img.Bounds().Dy() > 4096 {
-			t.Fatalf("whiteboard PNG exceeded 4096px: %v", img.Bounds())
-		}
-	}
-
-	// Extreme scale clamping check.
-	data, _, _, err := RenderWhiteboardPNG(scene, 5000, nil, Page{}, 8)
-	if err != nil {
-		t.Fatalf("clamped whiteboard failed: %v", err)
-	}
-	decoded, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decoded.Bounds().Dx() > 4096 || decoded.Bounds().Dy() > 4096 {
-		t.Fatalf("whiteboard clamp violated: %v", decoded.Bounds())
 	}
 }
 

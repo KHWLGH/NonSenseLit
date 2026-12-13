@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

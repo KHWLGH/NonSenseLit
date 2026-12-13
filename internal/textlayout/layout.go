@@ -1,4 +1,4 @@
-// Package textlayout retains shaped MyGo text in ArcMD's UTF-16 coordinate
+// Package textlayout retains shaped MyGo text in NonSenseLit's UTF-16 coordinate
 // system. Document offsets and native input ranges use these same coordinates.
 package textlayout
 

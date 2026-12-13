@@ -1,4 +1,4 @@
-// Package canvasinput dispatches native input to ArcMD's document, board and
+// Package canvasinput dispatches native input to NonSenseLit's document and
 // embedded canvases in the local coordinates used by their hit testing.
 package canvasinput
 

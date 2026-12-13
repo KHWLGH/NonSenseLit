@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -426,24 +426,5 @@ func TestListNumMarkdownHTMLAndMindMapRoundTrip(t *testing.T) {
 	htmlOut := ExportHTML(htmlDoc)
 	if !strings.Contains(htmlOut, `<ol start="5">`) || !strings.Contains(htmlOut, `<ol start="8">`) || !strings.Contains(htmlOut, `</ol><ol>`) {
 		t.Fatalf("unexpected ExportHTML output:\n%s", htmlOut)
-	}
-
-	// MindMap reflects Start updates via AdvanceListCounters.
-	ed := New("# Root\n\n1. One\n2. Two\n3. Three")
-	ed.Engine.SetListStart(ed.Doc.Blocks[1].ID, 7)
-	ed.Engine.SetListStart(ed.Doc.Blocks[2].ID, 1)
-	m := &MindMap{}
-	opts := Options{Theme: ui.LightTheme()}
-	m.sync(ed, opts)
-	for _, it := range m.items {
-		if body := m.bodies[it.ID]; body != nil {
-			body.measure(opts)
-		}
-	}
-	if m.bodies[ed.Doc.Blocks[1].ID].editor.rows[0].number != 7 {
-		t.Fatalf("mindmap item 1 number = %d, want 7", m.bodies[ed.Doc.Blocks[1].ID].editor.rows[0].number)
-	}
-	if m.bodies[ed.Doc.Blocks[2].ID].editor.rows[0].number != 1 {
-		t.Fatalf("mindmap item 2 number = %d, want 1", m.bodies[ed.Doc.Blocks[2].ID].editor.rows[0].number)
 	}
 }

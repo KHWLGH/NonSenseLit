@@ -2,7 +2,6 @@ package editor
 
 import (
 	"bytes"
-	"encoding/base64"
 	"image"
 	"image/color"
 	"image/gif"
@@ -12,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/bookdoc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -415,28 +413,6 @@ func TestAnimatedGIFPlaybackInBlockInlineLightboxAndCover(t *testing.T) {
 		tt.Advance(100 * time.Millisecond)
 		assertMostlyBlue(t, "cover frame 1", tt.Image().RGBAAt(cx, cy))
 	})
-}
-
-func TestBookViewerDecodesAnimatedGIF(t *testing.T) {
-	gifData := encodeTestAnimatedGIF(t, 40, 30, 2, 10)
-	dataURI := "data:image/gif;base64," + base64.StdEncoding.EncodeToString(gifData)
-	htmlSrc := []byte(`<!doctype html><html><head><meta charset="utf-8"><title>GIF Book</title></head><body><p><img src="` + dataURI + `" alt="anim"/></p></body></html>`)
-	doc, err := bookdoc.OpenBytes("gif.html", htmlSrc)
-	if err != nil {
-		t.Fatalf("bookdoc.OpenBytes: %v", err)
-	}
-	t.Cleanup(func() { doc.Close() })
-
-	v := NewBookViewer(doc, nil)
-	res := v.loadBookImage(0, dataURI, nil)
-	if len(res.Frames) != 2 || len(res.Delays) != 2 || res.Width != 40 || res.Height != 30 {
-		t.Fatalf("loadBookImage = frames:%d delays:%d %dx%d; want 2 frames 40x30", len(res.Frames), len(res.Delays), res.Width, res.Height)
-	}
-	// Cached hit must keep Frames/Delays intact.
-	cached := v.loadBookImage(0, dataURI, nil)
-	if len(cached.Frames) != 2 || len(cached.Delays) != 2 {
-		t.Fatalf("cached loadBookImage lost animation frames: %d", len(cached.Frames))
-	}
 }
 
 func TestPasteClipboardGIFPreservesAnimation(t *testing.T) {

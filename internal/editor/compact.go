@@ -5,15 +5,15 @@ import (
 	"math"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func (e *Editor) isCodeCompactEligible(b *document.Block) bool {
-	return e.codeMaxHeight > 0 && !e.printing && b != nil && b.Kind == "code" && !isMermaidBlock(b) && !isWhiteboardBlock(b)
+	return e.codeMaxHeight > 0 && !e.printing && b != nil && b.Kind == "code" && !isMermaidBlock(b)
 }
 
 func (e *Editor) applyCodeCompact(r *row, top, bottom, gap, contentH float32) float32 {
@@ -51,7 +51,7 @@ func (e *Editor) applyCodeCompact(r *row, top, bottom, gap, contentH float32) fl
 // for the code block with id in the current editing session.
 func (e *Editor) ToggleCodeExpand(id string) {
 	b := e.blockByID(id)
-	if b == nil || b.Kind != "code" || isMermaidBlock(b) || isWhiteboardBlock(b) {
+	if b == nil || b.Kind != "code" || isMermaidBlock(b) {
 		return
 	}
 	if e.codeExpanded == nil {

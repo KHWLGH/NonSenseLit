@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 )
 
 const maxAutoFormatCodeBytes = 512 << 10
@@ -32,7 +32,7 @@ const (
 
 func codeFormatKindOf(language string) codeFormatKind {
 	switch strings.ToLower(strings.TrimSpace(language)) {
-	case "", "plain", "plaintext", "text", "txt", "mermaid", "excalidraw", "whiteboard":
+	case "", "plain", "plaintext", "text", "txt", "mermaid":
 		return fmtNone
 	case "go", "golang":
 		return fmtGo

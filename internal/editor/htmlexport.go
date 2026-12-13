@@ -7,11 +7,10 @@ import (
 	"path"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/mermaid"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
-	"github.com/Ciao1019/ArcMD/internal/whiteboard"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/mermaid"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -306,12 +305,6 @@ func exportHTML(doc *document.Document, theme *HTMLTheme) string {
 				i--
 				continue
 			case "code":
-				if isWhiteboardBlock(b) {
-					if scene, err := whiteboard.Decode(b.Text()); err == nil {
-						out.WriteString(`<figure class="arcmd-whiteboard">` + whiteboard.ExportSVG(scene, whiteboard.DefaultLightPalette()) + `</figure>`)
-						continue
-					}
-				}
 				if theme != nil && normalizeLexLang(b.Language) == langMermaid {
 					if svg, ok := mermaidSVG(b.Text(), *theme); ok {
 						out.WriteString(`<figure class="arcmd-mermaid">` + svg + `</figure>`)
@@ -343,10 +336,6 @@ func exportHTML(doc *document.Document, theme *HTMLTheme) string {
 				out.WriteString("<details" + open + "><summary" + blockBgAttrString(b.Background, theme) + ">" + body + "</summary>" + blocks(inner) + "</details>")
 				continue
 			case "raw":
-				if spec, snapMD, ok := ParseDatabaseEmbed(b.Text()); ok {
-					out.WriteString(exportDatabaseHTML(spec, snapMD))
-					continue
-				}
 				if isHTMLCommentBlock(b.Text()) {
 					continue
 				}
@@ -360,15 +349,6 @@ func exportHTML(doc *document.Document, theme *HTMLTheme) string {
 				continue
 			case "image":
 				if safeImageURL(b.URL) {
-					if IsPDFURL(b.URL) {
-						h := float32(480)
-						out.WriteString(`<figure class="arcmd-pdf"><object data="` + html.EscapeString(b.URL) + `" type="application/pdf" width="100%" height="` + fmt.Sprintf("%.0f", h) + `"><a href="` + html.EscapeString(b.URL) + `">` + html.EscapeString(imageName(b.URL)) + `</a></object></figure>`)
-						continue
-					}
-					if IsBookURL(b.URL) {
-						out.WriteString(`<figure class="arcmd-book"><a href="` + html.EscapeString(b.URL) + `">` + html.EscapeString(imageName(b.URL)) + `</a></figure>`)
-						continue
-					}
 					out.WriteString("<img src=\"" + html.EscapeString(b.URL) + "\" alt=\"" + html.EscapeString(b.Text()) + "\"")
 					if b.ImageWidth > 0 {
 						fmt.Fprintf(&out, " width=\"%.0f\"", b.ImageWidth)
@@ -594,7 +574,7 @@ func CodeTokenCSS(tokens CodeTokens) string {
 // mermaidSVG lays out a mermaid block with the system font's real metrics and
 // draws it as inline SVG, the way the editor and the vector PDF export draw
 // it. Both system appearances are written; the page's CSS shows one. A block
-// that is not a diagram ArcMD understands keeps its source.
+// that is not a diagram NonSenseLit understands keeps its source.
 func mermaidSVG(src string, theme HTMLTheme) (string, bool) {
 	diagram, err := mermaid.ParseAndLayout(src, exportMermaidMeasure)
 	if err != nil || diagram.W <= 0 || diagram.H <= 0 {

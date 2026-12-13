@@ -6,9 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/database"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/whiteboard"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -262,90 +260,6 @@ func TestGlassContextMenuQARegressions(t *testing.T) {
 	}
 }
 
-func TestWhiteboardInlineTextRightClickStaysOpen(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		name := "light"
-		if dark {
-			name = "dark"
-		}
-		t.Run(name, func(t *testing.T) {
-			scene := whiteboard.NewScene()
-			box := whiteboard.NewElement(whiteboard.KindRectangle, 220, 180, 220, 100)
-			box.Text = "Hello board"
-			scene.Elements = append(scene.Elements, box)
-
-			board := NewBoard(scene)
-			tt := ui.NewTester(func() {
-				c := ui.Current()
-				BoardView(board, BoardOptions{Theme: c.Theme()})
-			}, 960, 640)
-			if dark {
-				tt.SetDark(true)
-			}
-			board.Focus()
-			tt.Frame()
-			tt.Frame()
-
-			board.startTextEdit(box)
-			tt.Frame()
-			tt.Frame()
-			if board.editingID != box.ID {
-				t.Fatalf("expected inline text edit to be active for %q, got %q", box.ID, board.editingID)
-			}
-
-			// Right-click inside the inline TextArea: must keep editing open and show the glass edit menu.
-			cx, cy := whiteboard.ElementBounds(box).Center()
-			sx, sy := board.sceneToScreen(board.lastRect, cx, cy)
-			tt.RightClickAt(ui.Point{X: sx, Y: sy})
-			tt.Advance(250 * time.Millisecond)
-			tt.Frame()
-			if board.editingID != box.ID {
-				t.Fatalf("right-clicking whiteboard inline TextArea prematurely exited editing (dark=%v)", dark)
-			}
-			selectAllR, ok := tt.Find("全选")
-			if !ok {
-				selectAllR, ok = tt.Find("Select All")
-			}
-			if !ok {
-				t.Fatalf("expected Liquid Glass edit menu on whiteboard inline TextArea; texts=%q", tt.Texts())
-			}
-
-			// Clicking 全选 closes the menu, returns focus to the TextArea, and keeps editing active.
-			tt.ClickAt(ui.Point{X: selectAllR.X + selectAllR.W/2, Y: selectAllR.Y + selectAllR.H/2})
-			tt.Advance(250 * time.Millisecond)
-			tt.Frame()
-			if board.editingID != box.ID {
-				t.Fatalf("clicking 全选 inside whiteboard TextArea menu exited editing")
-			}
-
-			// Re-open edit menu and press Escape once: must close ONLY the menu, keeping editing active.
-			tt.RightClickAt(ui.Point{X: sx, Y: sy})
-			tt.Advance(250 * time.Millisecond)
-			tt.Frame()
-			if !tt.HasText("全选") && !tt.HasText("Select All") {
-				t.Fatalf("whiteboard edit menu did not reopen; texts=%q", tt.Texts())
-			}
-			tt.Key(0, ui.KeyEscape)
-			tt.Advance(250 * time.Millisecond)
-			tt.Frame()
-			if board.editingID != box.ID {
-				t.Fatalf("first Escape closed whiteboard inline text edit instead of only closing the edit menu")
-			}
-			if tt.HasText("全选") || tt.HasText("Select All") {
-				t.Fatal("Escape did not close the whiteboard TextArea edit menu")
-			}
-
-			// Clicking outside commits and exits inline text editing cleanly.
-			tt.ClickAt(ui.Point{X: 40, Y: 40})
-			tt.Advance(250 * time.Millisecond)
-			tt.Frame()
-			if board.editingID != "" {
-				t.Fatalf("clicking outside did not commit whiteboard inline text edit (editingID=%q)", board.editingID)
-			}
-		})
-	}
-}
-
 func TestGlassContextMenuRightClickDuringIMEComposition(t *testing.T) {
 	e, tt := newTester("Hello")
 	focus(e, tt)
@@ -426,11 +340,10 @@ func TestPastePlainFromRichCopyHandlesInlineImagesTablesAndAtomicBlocks(t *testi
 		t.Fatalf("paste plain table into code = %q; want %q", gotTable, wantTable)
 	}
 
-	// 3. Atomic blocks (rule + embedded DB view + Excalidraw board) strip raw markup/JSON.
-	dbEmbed := FormatDatabaseEmbed(DatabaseEmbedSpec{Target: "tasks.db.md"}, "")
-	ae, att := newTester("---\n\n" + dbEmbed + "\n\n```excalidraw\n{\"type\":\"excalidraw\"}\n```\n\nKeep")
+	// 3. Rule block strips raw markup when pasted as plain text.
+	ae, att := newTester("---\n\nKeep")
 	focus(ae, att)
-	ae.SelectBlocks(ae.Doc.Blocks[0].ID, ae.Doc.Blocks[2].ID)
+	ae.SelectBlocks(ae.Doc.Blocks[0].ID, ae.Doc.Blocks[0].ID)
 	ae.command("copy", att.Clipboard, att.SetClipboard)
 	keepLeaf, ok := ae.Engine.LeafByID(ae.Doc.Blocks[len(ae.Doc.Blocks)-1].ID)
 	if !ok {
@@ -440,7 +353,7 @@ func TestPastePlainFromRichCopyHandlesInlineImagesTablesAndAtomicBlocks(t *testi
 	ae.SetSelection(keepLeaf.End, keepLeaf.End)
 	ae.command("pasteAndMatchStyle", att.Clipboard, att.SetClipboard)
 	if gotKeep := ae.Doc.Blocks[len(ae.Doc.Blocks)-1].Text(); gotKeep != "Keep" {
-		t.Fatalf("paste plain atomic blocks = %q; want %q", gotKeep, "Keep")
+		t.Fatalf("paste plain rule block = %q; want %q", gotKeep, "Keep")
 	}
 }
 
@@ -977,10 +890,10 @@ func TestGlassOverlayMenusPixelLegibilityAndInteractions(t *testing.T) {
 					Width:  w,
 					Theme:  c.Theme(),
 					Attach: func() {},
-					WikiSuggest: func(string) []WikiItem {
-						return []WikiItem{
-							{Name: "Project Plan", Hint: "Work"},
-							{Name: "Roadmap", Hint: "Work"},
+					LinkSuggest: func(string) []LinkItem {
+						return []LinkItem{
+							{Label: "Project Plan", Path: "./project-plan.md", Hint: "Work"},
+							{Label: "Roadmap", Path: "./roadmap.md", Hint: "Work"},
 						}
 					},
 					EmojiSuggest: func(string) []EmojiItem {
@@ -1017,17 +930,17 @@ func TestGlassOverlayMenusPixelLegibilityAndInteractions(t *testing.T) {
 				t.Fatalf("slash Enter did not insert table: open=%v kind=%q", e.slashOpen, e.Doc.Blocks[len(e.Doc.Blocks)-1].Kind)
 			}
 
-			// 2. Wiki completion menu: selected row shows accent capsule + legible white text.
+			// 2. Markdown link completion menu: selected row shows accent capsule + legible white text.
 			e.SetSelection(0, 0)
 			tt.Key(0, ui.KeyEnter)
 			tt.Key(0, ui.KeyUp)
-			tt.Type("[[")
+			tt.Type("[Plan](")
 			tt.Advance(150 * time.Millisecond)
-			assertAccentCapsuleLegible(t, tt, dark, "链接到 Project Plan")
+			assertAccentCapsuleLegible(t, tt, dark, "Project Plan")
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
-			if e.wiki.open || !strings.Contains(e.Text(), "[[Project Plan]]") {
-				t.Fatalf("wiki completion failed: open=%v text=%q", e.wiki.open, e.Text())
+			if e.linkComp.open || !strings.Contains(ExportMarkdown(e.Doc), "[Plan](./project-plan.md)") {
+				t.Fatalf("link completion failed: open=%v md=%q", e.linkComp.open, ExportMarkdown(e.Doc))
 			}
 
 			// 3. Mention/emoji completion menu: selected row shows accent capsule + legible white text.
@@ -1061,32 +974,23 @@ func TestGlassOverlayMenusPixelLegibilityAndInteractions(t *testing.T) {
 }
 
 func TestSlashMenuRightClickStyleAndSubmenus(t *testing.T) {
-	pdfCalled := 0
+	attachCalled := 0
 	e := New("")
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 
 		w := c.Size().Get().Width
 		View(e, Options{
-			Width:      w,
-			Theme:      c.Theme(),
-			Attach:     func() {},
-			AttachPDF:  func() { pdfCalled++ },
-			AttachEPUB: func() {},
-			AttachHTML: func() {},
-			ListDatabases: func() []database.SpaceDBInfo {
-				return []database.SpaceDBInfo{{RelPath: "Tasks.db.md", Title: "Tasks"}}
-			},
-			CreateDatabase: func(title string) (string, string, string, error) {
-				return "New.db.md", "v1", "", nil
-			},
+			Width:  w,
+			Theme:  c.Theme(),
+			Attach: func() { attachCalled++ },
 		})
 	}, 900, 650)
 	tt.Frame()
 	focus(e, tt)
 
 	// 1. Default "/" layout is compact (<=slashMaxH, zero scroll) with 2×6 quick icons,
-	// 5 direct frequent rows (including 折叠块 & 分栏), and 3 cascading submenu triggers.
+	// 5 direct frequent rows (图片, 表格, 折叠块, 分栏, 公式), and 1 cascading submenu trigger (图表).
 	tt.Type("/")
 	tt.Advance(150 * time.Millisecond)
 	if !e.slashOpen {
@@ -1096,10 +1000,10 @@ func TestSlashMenuRightClickStyleAndSubmenus(t *testing.T) {
 	if got := slashDefaultMenuHeight(entries); got > slashMaxH {
 		t.Fatalf("default slash menu too tall: %v DIP (want <= %d)", got, slashMaxH)
 	}
-	if len(entries) != 20 {
-		t.Fatalf("expected 20 top-level slash entries (12 quick + 5 direct + 3 submenus), got %d", len(entries))
+	if len(entries) != 18 {
+		t.Fatalf("expected 18 top-level slash entries (12 quick + 5 direct + 1 submenu), got %d", len(entries))
 	}
-	for _, label := range []string{"一级标题", "四级标题", "高亮块", "分隔线", "表格", "折叠块", "分栏", "公式", "链接到文档", "媒体与文档", "图表与白板", "数据库"} {
+	for _, label := range []string{"一级标题", "四级标题", "高亮块", "分隔线", "图片", "表格", "折叠块", "分栏", "公式", "图表"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("expected %q to be visible in default slash menu", label)
 		}
@@ -1109,7 +1013,7 @@ func TestSlashMenuRightClickStyleAndSubmenus(t *testing.T) {
 	}
 
 	// 2. Quick-strip 2×6 navigation: Right clamps to index 11 (分隔线), Down from Row 1
-	// moves to Row 2, Down from Row 2 jumps straight to 表格 (index 12), and Up mirrors back to 0.
+	// moves to Row 2, Down from Row 2 jumps straight to 图片 (index 12), and Up mirrors back to 0.
 	tt.Key(0, ui.KeyDown)
 	if e.slashIndex != 6 || entries[e.slashIndex].item.kind != "bullet" {
 		t.Fatalf("expected KeyDown from H1 to move to Row 2 col 0 (bullet, idx 6), got idx=%d kind=%q", e.slashIndex, entries[e.slashIndex].item.kind)
@@ -1121,12 +1025,12 @@ func TestSlashMenuRightClickStyleAndSubmenus(t *testing.T) {
 		t.Fatalf("expected KeyRight to clamp on last quick icon (rule, index 11), got idx=%d kind=%q", e.slashIndex, entries[e.slashIndex].item.kind)
 	}
 	tt.Key(0, ui.KeyDown)
-	if e.slashIndex != 12 || entries[e.slashIndex].item.name != "表格" {
-		t.Fatalf("expected KeyDown from quick strip Row 2 to jump to 表格 (idx 12), got idx=%d name=%q", e.slashIndex, entries[e.slashIndex].item.name)
+	if e.slashIndex != 12 || entries[e.slashIndex].item.name != "图片" {
+		t.Fatalf("expected KeyDown from quick strip Row 2 to jump to 图片 (idx 12), got idx=%d name=%q", e.slashIndex, entries[e.slashIndex].item.name)
 	}
 	tt.Key(0, ui.KeyUp)
 	if e.slashIndex != 6 {
-		t.Fatalf("expected KeyUp from 表格 to return to quick strip Row 2 (idx 6), got idx=%d", e.slashIndex)
+		t.Fatalf("expected KeyUp from 图片 to return to quick strip Row 2 (idx 6), got idx=%d", e.slashIndex)
 	}
 	tt.Key(0, ui.KeyUp)
 	if e.slashIndex != 0 || entries[e.slashIndex].item.name != "一级标题" {
@@ -1140,7 +1044,7 @@ func TestSlashMenuRightClickStyleAndSubmenus(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyRight)
 	tt.Advance(150 * time.Millisecond)
-	if e.slashSub != "diagrams" || e.slashSubIndex != 0 || !tt.HasText("流程图") || !tt.HasText("手绘白板") {
+	if e.slashSub != "diagrams" || e.slashSubIndex != 0 || !tt.HasText("流程图") || !tt.HasText("时序图") {
 		t.Fatalf("expected diagrams submenu open at index 0, sub=%q subIdx=%d", e.slashSub, e.slashSubIndex)
 	}
 	tt.Key(0, ui.KeyDown)
@@ -1173,33 +1077,28 @@ func TestSlashMenuRightClickStyleAndSubmenus(t *testing.T) {
 		t.Fatalf("Enter inside submenu did not insert mermaid flowchart: open=%v kind=%q lang=%q", e.slashOpen, e.Doc.Blocks[0].Kind, e.Doc.Blocks[0].Language)
 	}
 
-	// 4. Pointer hover opens cascading submenu and clicking inserts PDF callback.
+	// 4. Pointer hover opens cascading submenu and clicking 图片 triggers Attach callback.
 	e.SetSelection(e.Len(), e.Len())
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Type("/")
 	tt.Advance(150 * time.Millisecond)
-	subRow, ok := tt.Find("媒体与文档")
+	subRow, ok := tt.Find("图表")
 	if !ok {
-		t.Fatal("missing 媒体与文档 submenu trigger")
+		t.Fatal("missing 图表 submenu trigger")
 	}
 	tt.MoveTo(ui.Point{X: subRow.X + subRow.W/2, Y: subRow.Y + subRow.H/2})
 	tt.Advance(150 * time.Millisecond)
-	if e.slashSub != "media" || !tt.HasText("图片") || !tt.HasText("PDF 文档") {
-		t.Fatalf("hovering 媒体与文档 did not open media submenu: sub=%q", e.slashSub)
+	if e.slashSub != "diagrams" || !tt.HasText("流程图") || !tt.HasText("时序图") {
+		t.Fatalf("hovering 图表 did not open diagrams submenu: sub=%q", e.slashSub)
 	}
-	pdfRow, ok := tt.Find("PDF 文档")
+	imgRowDirect, ok := tt.Find("图片")
 	if !ok {
-		t.Fatal("missing PDF 文档 in media submenu")
+		t.Fatal("missing 图片 in slash menu")
 	}
-	tt.MoveTo(ui.Point{X: pdfRow.X + pdfRow.W/2, Y: pdfRow.Y + pdfRow.H/2})
-	tt.Advance(150 * time.Millisecond)
-	if e.slashSubIndex != 1 {
-		t.Fatalf("hovering PDF 文档 did not update slashSubIndex: got %d", e.slashSubIndex)
-	}
-	tt.ClickAt(ui.Point{X: pdfRow.X + pdfRow.W/2, Y: pdfRow.Y + pdfRow.H/2})
+	tt.ClickAt(ui.Point{X: imgRowDirect.X + imgRowDirect.W/2, Y: imgRowDirect.Y + imgRowDirect.H/2})
 	tt.Frame()
-	if e.slashOpen || pdfCalled != 1 {
-		t.Fatalf("clicking PDF 文档 did not trigger AttachPDF: open=%v called=%d", e.slashOpen, pdfCalled)
+	if e.slashOpen || attachCalled != 1 {
+		t.Fatalf("clicking 图片 did not trigger Attach: open=%v called=%d", e.slashOpen, attachCalled)
 	}
 
 	// 5. Stationary pointer parked over a row when "/" opens must not hijack slashIndex 0.
@@ -1226,21 +1125,21 @@ func TestSlashMenuRightClickStyleAndSubmenus(t *testing.T) {
 	if e.slashSub != "" {
 		t.Fatalf("filtered query should keep submenu closed, got %q", e.slashSub)
 	}
-	if !tt.HasText("流程图") || !tt.HasText("手绘白板") {
+	if !tt.HasText("流程图") || !tt.HasText("时序图") {
 		t.Fatalf("category search 图表 did not flatten diagrams submenu: %v", tt.Texts())
 	}
 	for range 2 {
 		tt.Key(0, ui.KeyBackspace)
 	}
-	tt.Type("pdf")
+	tt.Type("image")
 	tt.Frame()
-	if got := e.slashEntries(); len(got) == 0 || got[0].item.kind != "pdf" {
-		t.Fatalf("expected pdf first in filtered search, got %+v", got)
+	if got := e.slashEntries(); len(got) == 0 || got[0].item.kind != "image" {
+		t.Fatalf("expected image first in filtered search, got %+v", got)
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if pdfCalled != 2 || e.slashOpen {
-		t.Fatalf("Enter on filtered pdf did not trigger AttachPDF: called=%d open=%v", pdfCalled, e.slashOpen)
+	if attachCalled != 2 || e.slashOpen {
+		t.Fatalf("Enter on filtered image did not trigger Attach: called=%d open=%v", attachCalled, e.slashOpen)
 	}
 
 	// 7. Narrow viewport keeps cascading submenu strictly inside window bounds.
@@ -1248,17 +1147,17 @@ func TestSlashMenuRightClickStyleAndSubmenus(t *testing.T) {
 	tt.Frame()
 	tt.Type("/")
 	tt.Advance(150 * time.Millisecond)
-	for e.slashIndex < len(e.slashEntries())-1 && (e.slashEntries()[e.slashIndex].submenu == nil || e.slashEntries()[e.slashIndex].submenu.id != "media") {
+	for e.slashIndex < len(e.slashEntries())-1 && (e.slashEntries()[e.slashIndex].submenu == nil || e.slashEntries()[e.slashIndex].submenu.id != "diagrams") {
 		tt.Key(0, ui.KeyDown)
 	}
 	tt.Key(0, ui.KeyRight)
 	tt.Advance(150 * time.Millisecond)
-	imgRow, ok := tt.Find("图片")
+	flowRow, ok := tt.Find("流程图")
 	if !ok {
-		t.Fatal("missing 图片 in media submenu")
+		t.Fatal("missing 流程图 in diagrams submenu")
 	}
-	if imgRow.X < 0 || imgRow.X+imgRow.W > 380 || imgRow.Y < 0 || imgRow.Y+imgRow.H > 500 {
-		t.Fatalf("submenu item clipped out of 380x500 window: %+v", imgRow)
+	if flowRow.X < 0 || flowRow.X+flowRow.W > 380 || flowRow.Y < 0 || flowRow.Y+flowRow.H > 500 {
+		t.Fatalf("submenu item clipped out of 380x500 window: %+v", flowRow)
 	}
 }
 

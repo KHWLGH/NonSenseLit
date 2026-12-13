@@ -10,11 +10,10 @@ import (
 )
 
 // MoveTo moves the file or folder at rel of the vault at from into the
-// folder dir ("" for the root) of the vault at to, as a document goes to
-// another space, and returns its path there. A name taken there is
-// numbered, as new documents are ("Notes 2.arcmd"). Where the two vaults
-// are on different disks, it copies instead and reports copied: the
-// original stays for the caller to move to the trash, as ArcMD never
+// folder dir ("" for the root) of the vault at to, and returns its path there.
+// A name taken there is numbered, as new documents are ("Notes 2.md"). Where
+// the two vaults are on different disks, it copies instead and reports copied:
+// the original stays for the caller to move to the trash, as NonSenseLit never
 // deletes a user's files itself.
 func MoveTo(from, rel, to, dir string) (dest string, copied bool, err error) {
 	src, err := Resolve(from, rel)

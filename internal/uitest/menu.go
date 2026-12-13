@@ -1,4 +1,4 @@
-// Package uitest drives ArcMD's in-window controls in headless UI tests.
+// Package uitest drives NonSenseLit's in-window controls in headless UI tests.
 package uitest
 
 import (

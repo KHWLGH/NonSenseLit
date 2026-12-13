@@ -10,17 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/bookdoc"
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
-	"github.com/Ciao1019/ArcMD/internal/database"
-	"github.com/Ciao1019/ArcMD/internal/dbview"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/mermaid"
-	"github.com/Ciao1019/ArcMD/internal/pdfdoc"
-	"github.com/Ciao1019/ArcMD/internal/tex"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
-	"github.com/Ciao1019/ArcMD/internal/whiteboard"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/mermaid"
+	"github.com/KHWLGH/NonSenseLit/internal/tex"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -65,29 +60,14 @@ type markerLayoutKey struct {
 	font  textlayout.Font
 }
 
-type databaseResourceState struct {
-	target, viewID string
-	revision       uint64
-	snapshot       string
-}
-
 type Editor struct {
 	markerLayouts               map[markerLayoutKey]*textlayout.TextLayout
 	resourceGeneration          uint64
-	mapUpdates                  map[*ui.FrameLoop]struct{}
 	slashMainPill, slashSubPill glassMenuPillState
 	contextOpen                 *ui.Signal[bool]
 	mount                       *editorMount
 	mounts                      map[*editorMount]bool
 	pointerWindow               ui.Point
-	noteSectionRows             []int
-	noteSections                map[string]*noteSectionCache
-	loadNoteSection             func(string) (NoteSection, error)
-	openNoteSection             func(string)
-	notePendingID               string
-	notePendingAt               time.Time
-	notePendingWait             bool
-	noteAncestors               map[string]bool
 	notesDoc                    *document.Document
 	notesRevision               uint64
 	notesKey                    string
@@ -95,7 +75,6 @@ type Editor struct {
 	noteOrder                   []string
 	imageResize                 imageResize
 	linkRevision                uint64
-	wikiHover                   wikiHoverState
 	services                    *ui.Context
 	pairs                       []autoPair
 	pairRevision                uint64
@@ -120,8 +99,6 @@ type Editor struct {
 	resizers                                       []columnHandle
 	hasColumnResizers                              bool
 	hasLayoutImages                                bool
-	hasDBEmbeds                                    bool
-	hasMediaEmbeds                                 bool
 	cache                                          map[string]cachedShape
 	cacheClock                                     uint64
 	heightHints                                    map[string]heightHint
@@ -260,20 +237,15 @@ type Editor struct {
 	accessStart               int
 	accessEnd                 int
 	accessVal                 string
-	// wiki completes the [[link]] being typed (wikilinks.go).
-	wiki wikiState
+	// linkComp completes a Markdown link destination after "](" (linkcomplete.go).
+	linkComp linkCompleteState
 	// footerH is the height the host's footer took the last frame.
 	footerH float32
 	// printing paints for paper: no caret, hints, controls or hover
 	// (print.go).
-	printing         bool
-	windowInactive   bool
-	noteSectionChild bool
-	printPageH       float32
-	mapTablePreview  bool // compact cell metrics for read-only document map previews
-	mapMathPreview   bool // compact formula width (no full-column \tag stretch) in document map
-	mapListNumber    int  // explicit numbered-list ordinal for single-block document map previews
-	mapListIndent    int  // original list indent level for numbered-list marker style (1., a., i.)
+	printing       bool
+	windowInactive bool
+	printPageH     float32
 	// typewriter keeps the caret's line at the middle of the page; dim
 	// fades the blocks but the caret's, as focus mode does.
 	typewriter, dim bool
@@ -282,82 +254,9 @@ type Editor struct {
 	sourcePreview               sourcePreview
 	mathEditing, laidMath       string
 	mermaidEditing, laidMermaid string
-	boardEditing, laidBoard     string
-	boardHoverID                string
-	boardFocusPending           bool
-	boardModalID                string
-	laidModalBoard              string
-	boardModalFocusPending      bool
-	boardHeights                map[string]float32
-
-	boards                   map[string]*Board
-	boardSynced              map[string]string
-	boardEmbedRev            map[string]uint64
-	boardScenes              map[string]boardSceneCache
-	embedBoards              map[string]embedBoardCache
-	loadWhiteboard           func(string) (*whiteboard.Scene, uint64, error)
-	createWhiteboard         func(*whiteboard.Scene) (string, error)
-	saveWhiteboard           func(string, *whiteboard.Scene) uint64
-	openWhiteboard           func(string, bool)
-	saveBlockAsWhiteboard    func(string, *whiteboard.Scene)
-	boardWikiSuggest         func(string) []string
-	openWikiSplit            func(string, bool)
-	pdfBrowsing, laidPDF     string
-	pdfFocusPending          bool
-	asyncPDF                 bool
-	pdfModalID, laidModalPDF string
-	pdfModalFocusPending     bool
-	pdfHeights               map[string]float32
-	pdfRestPages             map[string]int
-
-	pdfs                       map[string]*PDFViewer
-	pdfEmbedRev                map[string]uint64
-	embedPDFs                  map[string]embedPDFCache
-	loadPDF                    func(string) (*pdfdoc.Document, uint64, error)
-	openPDF                    func(string, bool)
-	attachPDF                  func()
-	bookBrowsing, laidBook     string
-	bookFocusPending           bool
-	bookModalID, laidModalBook string
-	bookModalFocusPending      bool
-	bookHeights                map[string]float32
-	bookRestChapters           map[string]int
-
-	books               map[string]*BookViewer
-	bookEmbedRev        map[string]uint64
-	embedBooks          map[string]embedBookCache
-	databaseSnapshots   map[string]databaseResourceState
-	loadBook            func(string) (*bookdoc.Document, uint64, error)
-	openBook            func(string, bool)
-	openBookInBrowser   func(string)
-	loadBookExternalImg func(string, string) ImageResource
-	htmlWebView         func(bookURL, slot string, scrollToContainer bool) HTMLWebView
-	attachHTML          func()
-	attachEPUB          func()
-	dbHeights           map[string]float32
-
-	dbStates                    map[string]*dbview.State
-	dbSyncedView                map[string]string
-	dbPickerOpen                bool
-	dbPickerQuery               string
-	loadDatabase                func(string) (*database.Store, dbview.Options, uint64, error)
-	openDatabase                func(string, string, bool)
-	listDatabases               func() []database.SpaceDBInfo
-	createDatabase              func(string) (string, string, string, error)
-	databaseSnapshot            func(string, string) string
-	createCard                  func(text, imageURL, blockID string)
-	pickCard                    func()
-	editCardEmbed               func(ref string)
-	convertCardEmbed            func(blockID, ref string)
-	openCardSource              func(ref string)
-	revealCardEmbed             func(ref string)
-	relatedCards                func() []RelatedCardItem
-	openRelatedCard             func(item RelatedCardItem)
-	cardGen                     uint64
 	laidFindKey                 string
 	bindings                    map[string]Combo
 	onCustomizeToolbar          func()
-	openWiki, openTag           func(string)
 	maths                       map[string]mathShape
 	mathGlyphs                  map[mathGlyphKey]mathGlyph
 	tableWidths                 map[string]cachedTableWidths
@@ -434,14 +333,12 @@ type Editor struct {
 }
 
 type row struct {
-	noteSection    *noteSectionCache
-	noteSectionKey string
-	leafRevision   uint64
-	leaf           document.Leaf
-	layout         *textLayout
-	rect           ui.Rect
-	x, y           float32
-	picture        *imageFigure
+	leafRevision uint64
+	leaf         document.Leaf
+	layout       *textLayout
+	rect         ui.Rect
+	x, y         float32
+	picture      *imageFigure
 	// number is the position of a numbered item in its list, from 1.
 	number int
 	// size is the font size, which sizes the row's hand-drawn marks.
@@ -467,31 +364,6 @@ type row struct {
 	mermaidHidden bool
 	mermaidErr    string
 	mermaidError  *textlayout.TextLayout
-
-	boardScene   *whiteboard.Scene
-	boardRect    ui.Rect
-	boardEditing bool
-	boardEmbed   bool
-	boardErr     string
-	boardError   *textlayout.TextLayout
-
-	pdfDoc       *pdfdoc.Document
-	pdfRect      ui.Rect
-	pdfBrowsing  bool
-	pdfEmbed     bool
-	pdfErr       string
-	pdfError     *textlayout.TextLayout
-	dbEmbed      bool
-	dbRect       ui.Rect
-	dbPrintTitle string
-	dbPrintRows  [][]string
-
-	bookDoc      *bookdoc.Document
-	bookRect     ui.Rect
-	bookBrowsing bool
-	bookEmbed    bool
-	bookErr      string
-	bookError    *textlayout.TextLayout
 
 	codeContentH   float32
 	codeViewH      float32
@@ -534,16 +406,6 @@ type decoration struct {
 	empty          bool
 	mermaidHidden  bool
 	mermaidWellOff float32
-	boardEditing   bool
-	boardEmbed     bool
-	boardURL       string
-	pdfBrowsing    bool
-	pdfEmbed       bool
-	pdfURL         string
-	bookBrowsing   bool
-	bookEmbed      bool
-	bookURL        string
-	dbEmbed        bool
 	codeZoom       float32
 	codeFolded     bool
 	codeCompact    bool
@@ -848,15 +710,9 @@ type Options struct {
 	// Page are the page's colors beyond Theme; empty ones follow Theme.
 	Page     Page
 	OpenLink func(string)
-	// OpenWiki opens the document a [[link]] names, ⌘-clicked; OpenTag
-	// shows the documents of a #tag. WikiSuggest lists the documents to
-	// complete a [[link]] being typed with, by what is typed of its name.
-	OpenWiki    func(name string)
-	OpenTag     func(tag string)
-	WikiSuggest func(typed string) []WikiItem
-	// WikiHeadingSuggest lists the headings of target, by what is typed
-	// after its "#", to complete an embed being typed.
-	WikiHeadingSuggest func(target, typed string) []WikiItem
+	// LinkSuggest lists relative Markdown paths and heading anchors to complete
+	// a link destination being typed after "](".
+	LinkSuggest func(typed string) []LinkItem
 	// EmojiSuggest lists the emoji whose shortcodes match what is typed
 	// after a colon, the best first.
 	EmojiSuggest func(typed string) []EmojiItem
@@ -865,12 +721,11 @@ type Options struct {
 	AutoSpace bool
 	// CopyPlainText puts stripped plain text (without Markdown syntax) on the
 	// clipboard during standard copy and omits external HTML/Markdown formats
-	// so external apps paste plain text while ArcMD keeps fragmentFormat for
+	// so external apps paste plain text while keeping fragmentFormat for
 	// in-app rich paste.
 	CopyPlainText bool
-	PreviewWiki   func(name string) WikiPreview
 	// Footer, when set, draws below the document, in the page's text
-	// column: the host's backlinks.
+	// column.
 	Footer func()
 	// DrawAnnotations lets the marks in view draw themselves, one after
 	// another, the first time this editor shows its document.
@@ -914,34 +769,7 @@ type Options struct {
 	// Reserved are keys the host handles, which the page does not take
 	// even where it would, as ⌃⌘↑ would move the caret.
 	Reserved []Combo
-	// Whiteboard integration callbacks.
-	LoadWhiteboard        func(url string) (*whiteboard.Scene, uint64, error)
-	CreateWhiteboard      func(scene *whiteboard.Scene) (url string, err error)
-	SaveWhiteboard        func(url string, scene *whiteboard.Scene) uint64
-	OpenWhiteboard        func(url string, split bool)
-	SaveBlockAsWhiteboard func(blockID string, scene *whiteboard.Scene)
-	BoardWikiSuggest      func(query string) []string
-	OpenWikiSplit         func(name string, split bool)
-	UserWhiteboardLib     func() []whiteboard.LibraryItem
-	SaveWhiteboardLib     func([]whiteboard.LibraryItem)
-	ImportWhiteboardLib   func(onLoad func([]whiteboard.LibraryItem))
-	// PDF embed integration callbacks.
-	LoadPDF           func(url string) (*pdfdoc.Document, uint64, error)
-	LoadNoteSection   func(ref string) (NoteSection, error)
-	OpenNoteSection   func(ref string)
-	RevealNoteSection func(ref string)
-	OpenPDF           func(url string, split bool)
-	AttachPDF         func()
-	AsyncPDF          bool
-	// HTML / EPUB embed integration callbacks.
-	LoadBook            func(url string) (*bookdoc.Document, uint64, error)
-	OpenBook            func(url string, split bool)
-	OpenBookInBrowser   func(url string)
-	LoadBookExternalImg func(bookURL, imgSrc string) ImageResource
-	HTMLWebView         func(bookURL, slot string, scrollToContainer bool) HTMLWebView
-	AttachHTML          func()
-	AttachEPUB          func()
-	// Reader behavior flags (used by BookView's embedded read-only chapter editors).
+	// Reader behavior flags.
 	DirectLinks        bool
 	DisableFind        bool
 	HideReadOnlyNotice bool
@@ -949,22 +777,6 @@ type Options struct {
 	HideFrontmatter    bool
 	CompactMargins     bool
 	ShowWordBadge      bool
-	// Database Linked View embed integration callbacks.
-	LoadDatabase     func(target string) (*database.Store, dbview.Options, uint64, error)
-	OpenDatabase     func(target, viewID string, split bool)
-	ListDatabases    func() []database.SpaceDBInfo
-	CreateDatabase   func(title string) (targetRel, viewID, snapshotMD string, err error)
-	DatabaseSnapshot func(target, viewID string) string
-	// Knowledge Card integration callbacks.
-	CreateCard       func(text, imageURL, blockID string)
-	PickCard         func()
-	EditCardEmbed    func(ref string)
-	ConvertCardEmbed func(blockID, ref string)
-	OpenCardSource   func(ref string)
-	RevealCardEmbed  func(ref string)
-	RelatedCards     func() []RelatedCardItem
-	OpenRelatedCard  func(item RelatedCardItem)
-	CardGeneration   uint64
 }
 
 func New(markdown string) *Editor { return FromOwnedDocument(ImportMarkdown(markdown)) }
@@ -981,7 +793,7 @@ func FromOwnedDocument(doc *document.Document) *Editor {
 func newEditorWithBuffer(buf *Buffer) *Editor {
 	// The color button starts out as a yellow highlighter.
 	e := &Editor{Buffer: buf, cache: make(map[string]cachedShape), images: make(map[string]ImageResource), dropIndex: -1, lastAnnotation: "wavy",
-		wiki: wikiState{dismissed: -1}, complete: completion{dismissed: -1}}
+		complete: completion{dismissed: -1}}
 	buf.OnChange = func() {
 		e.RefreshResources()
 		if m := e.mount; m != nil && m.options.OnDocumentChange != nil {
@@ -1091,13 +903,14 @@ func (e *Editor) ReplaceText(r *ui.TextInputRange, text string) {
 			text = e.spaced(text, e.Caret)
 		}
 	}
-	if !e.skipNoteSectionCloser(r, text) && !e.pairInput(r, text) {
+	if !e.pairInput(r, text) {
 		e.Buffer.ReplaceText(r, text)
 	}
 	if strings.HasSuffix(text, ")") {
-		e.compileTypedImage(e.Caret)
+		if !e.compileTypedImage(e.Caret) {
+			e.compileTypedLink(e.Caret)
+		}
 	}
-	e.promoteNoteSection()
 	e.reveal, e.vertical = true, false
 	leaf := e.Engine.LeafAt(e.Caret)
 	if e.isSlashDismissed(leaf.Block.ID) && (!strings.HasPrefix(leaf.Block.Text(), "/") || (text == "/" && leaf.Block.Text() == "/")) {
@@ -1164,7 +977,6 @@ func View(e *Editor, o Options) ui.Element {
 	mount.options = o
 	mount.applyOptions = func() {
 		o = mount.options
-		e.asyncPDF = o.AsyncPDF && !c.Instant()
 		e.noAutoPair, e.autoSpace, e.copyPlainText, e.codeNoWrap = o.NoAutoPair, o.AutoSpace, o.CopyPlainText, o.CodeNoWrap
 		e.noCodeAutoFormat = o.NoCodeAutoFormat
 		e.codeMaxHeight, e.imageMaxHeight = o.CodeMaxHeight, o.ImageMaxHeight
@@ -1197,44 +1009,9 @@ func View(e *Editor, o Options) ui.Element {
 		if !e.openReveal.checked {
 			e.openReveal = openReveal{checked: true, pending: o.DrawAnnotations && hasAnnotations(e.Doc.Blocks)}
 		}
-		e.openWiki, e.openTag, e.openLink = o.OpenWiki, o.OpenTag, o.OpenLink
+		e.openLink = o.OpenLink
 		e.directLinks, e.disableFind, e.hideReadOnlyNotice, e.hideFrontmatter = o.DirectLinks, o.DisableFind, o.HideReadOnlyNotice, o.HideFrontmatter
 		e.readOnlyNotice = o.ReadOnlyNotice
-		e.loadWhiteboard = o.LoadWhiteboard
-		e.createWhiteboard = o.CreateWhiteboard
-		e.saveWhiteboard = o.SaveWhiteboard
-		e.openWhiteboard = o.OpenWhiteboard
-		e.saveBlockAsWhiteboard = o.SaveBlockAsWhiteboard
-		e.boardWikiSuggest = o.BoardWikiSuggest
-		e.openWikiSplit = o.OpenWikiSplit
-		e.loadPDF = o.LoadPDF
-		e.loadNoteSection, e.openNoteSection = o.LoadNoteSection, o.OpenNoteSection
-		e.openPDF = o.OpenPDF
-		e.attachPDF = o.AttachPDF
-		e.loadBook = o.LoadBook
-		e.openBook = o.OpenBook
-		e.openBookInBrowser = o.OpenBookInBrowser
-		e.loadBookExternalImg = o.LoadBookExternalImg
-		e.htmlWebView = o.HTMLWebView
-		e.attachHTML = o.AttachHTML
-		e.attachEPUB = o.AttachEPUB
-		e.loadDatabase = o.LoadDatabase
-		e.openDatabase = o.OpenDatabase
-		e.listDatabases = o.ListDatabases
-		e.createDatabase = o.CreateDatabase
-		e.databaseSnapshot = o.DatabaseSnapshot
-		e.createCard = o.CreateCard
-		e.pickCard = o.PickCard
-		e.editCardEmbed = o.EditCardEmbed
-		e.convertCardEmbed = o.ConvertCardEmbed
-		e.openCardSource = o.OpenCardSource
-		e.revealCardEmbed = o.RevealCardEmbed
-		e.relatedCards = o.RelatedCards
-		e.openRelatedCard = o.OpenRelatedCard
-		if e.cardGen != o.CardGeneration {
-			e.cardGen = o.CardGeneration
-			e.outlineState.version++
-		}
 		e.header.pickCover = o.PickCover
 		e.bookmarks.marks, e.bookmarks.toggle, e.bookmarks.label, e.bookmarks.key = o.Bookmarks, o.ToggleBookmark, o.LabelBookmark, o.BookmarkKey
 		e.reserved = o.Reserved
@@ -1285,22 +1062,8 @@ func View(e *Editor, o Options) ui.Element {
 					mount.revision.Get()
 					if e.RequestFocus {
 						e.blurStage = blurIdle
-						if e.boardModalID != "" {
-							e.boardModalFocusPending = true
-						} else if e.boardEditing != "" {
-							e.boardFocusPending = true
-						} else if e.pdfModalID != "" {
-							e.pdfModalFocusPending = true
-						} else if e.pdfBrowsing != "" {
-							e.pdfFocusPending = true
-						} else if e.bookModalID != "" {
-							e.bookModalFocusPending = true
-						} else if e.bookBrowsing != "" {
-							e.bookFocusPending = true
-						} else {
-							surface.Focus(ui.FocusOptions{PreventScroll: true})
-							e.lastInput = c.Now()
-						}
+						surface.Focus(ui.FocusOptions{PreventScroll: true})
+						e.lastInput = c.Now()
 						e.RequestFocus = false
 					}
 
@@ -1330,8 +1093,7 @@ func View(e *Editor, o Options) ui.Element {
 					e.pointerInside = inside
 					if !inside {
 						e.hoverID = ""
-						e.boardHoverID = ""
-						if prevHeaderShown || prevCoverHover || (e.bookmarks.toggle != nil && prevHoverID != "") || e.wikiHover.open || e.wikiHover.name != "" {
+						if prevHeaderShown || prevCoverHover || (e.bookmarks.toggle != nil && prevHoverID != "") {
 							e.invalidate()
 							return
 						}
@@ -1411,7 +1173,6 @@ func View(e *Editor, o Options) ui.Element {
 						hasCursor, lastCursor = true, cursor
 					}
 					e.hoverID = ""
-					e.boardHoverID = ""
 					if inside {
 						if i := sort.Search(len(e.handles), func(i int) bool { return e.indexedHandle(i).top > py+4 }) - 1; i >= 0 {
 							e.hoverID = e.indexedHandle(i).id
@@ -1421,8 +1182,7 @@ func View(e *Editor, o Options) ui.Element {
 					curCoverHover := !e.ReadOnly && !e.header.moving && e.hovered(e.header.coverRect, 0)
 					return prevHeaderShown != curHeaderShown ||
 						prevCoverHover != curCoverHover ||
-						(e.bookmarks.toggle != nil && prevBookmark != e.hoveredBookmarkID()) ||
-						(o.PreviewWiki != nil && (e.wikiHover.open || e.wikiHover.name != "" || (inside && e.wikiAtPoint(px, py) != "")))
+						(e.bookmarks.toggle != nil && prevBookmark != e.hoveredBookmarkID())
 				}
 				services := c
 
@@ -1517,9 +1277,9 @@ func View(e *Editor, o Options) ui.Element {
 					}
 				}, func(in, prev layoutTrigger) {
 					_, _, hasCellRange := e.cellRange()
-					hasOpenOverlay := e.slashOpen || e.colorOpen || e.menuOpen || e.wiki.open || e.complete.open ||
-						e.dbPickerOpen || e.markPop.open || e.selMenuOpen() || e.cellFillOpen || e.annotatePanel ||
-						e.wikiHover.open || e.wikiHover.name != "" || e.tableSel.ok || hasCellRange
+					hasOpenOverlay := e.slashOpen || e.colorOpen || e.menuOpen || e.linkComp.open || e.complete.open ||
+						e.markPop.open || e.selMenuOpen() || e.cellFillOpen || e.annotatePanel ||
+						e.tableSel.ok || hasCellRange
 					pureScroll := hasPrev &&
 						in.rev == prev.rev &&
 						in.reduceMotion == prev.reduceMotion &&
@@ -1548,9 +1308,6 @@ func View(e *Editor, o Options) ui.Element {
 								content.Style(s.Width(o.Width), s.Height(targetH), s.MarginStart(leftReserve))
 								surface.Style(s.Width(o.Width), s.Height(targetH))
 							}
-						}
-						if e.hasDBEmbeds || e.hasMediaEmbeds {
-							e.materializeViewport(o)
 						}
 						if e.syncViewportImages(o) {
 							surface.Repaint()
@@ -1606,7 +1363,6 @@ func View(e *Editor, o Options) ui.Element {
 					if p, ok := e.pendingImagePair(); ok && (e.Caret <= p.start || e.Caret > p.end) {
 						e.compileTypedImage(p.end + 1)
 					}
-					e.promoteIdleNoteSection()
 					e.sync()
 					if e.imageCaptionID != "" && e.Engine.LeafAt(e.Caret).Block.ID != e.imageCaptionID {
 						e.imageCaptionID, e.ready = "", false
@@ -1622,8 +1378,8 @@ func View(e *Editor, o Options) ui.Element {
 					e.pruneBlocks()
 					e.announceBlocks()
 					e.watchSlash()
-					e.watchWiki(o.WikiSuggest, o.WikiHeadingSuggest)
-					e.watchComplete(c.Now(), o.EmojiSuggest, o.WikiSuggest)
+					e.watchLinkComplete(o.LinkSuggest)
+					e.watchComplete(c.Now(), o.EmojiSuggest)
 					if e.viewport > 0 {
 						height := e.scrollContentHeight(o.Footer != nil)
 						e.outlineState.scrollMax = max(0, max(height, e.viewport)-e.viewport)
@@ -1682,7 +1438,6 @@ func View(e *Editor, o Options) ui.Element {
 					lastBookmarkBucket = int(in.scrollY / 400)
 					layoutUpdate.Set(layoutUpdate.Peek() + 1)
 				})
-				gripItems := ui.NewSignalFunc([]embedGrip(nil), func(a, b []embedGrip) bool { return len(a) == 0 && len(b) == 0 })
 				type starterState struct {
 					visible, files   bool
 					top, left, width float32
@@ -1709,8 +1464,6 @@ func View(e *Editor, o Options) ui.Element {
 						e.headerControls()
 					}
 				})
-				e.noteSectionControls(&o, layoutUpdate)
-				e.mountDatabaseControls(&o, layoutUpdate, gripItems)
 				e.bookmarkMarks(layoutUpdate, bookmarkScroll)
 				if o.Footer != nil {
 					footer := ui.Column().Key("page-footer").Style(s.Position(s.Absolute),
@@ -1740,8 +1493,6 @@ func View(e *Editor, o Options) ui.Element {
 					return metadataState{h.fmRect, h.fmBarH, e.zoomFactor(), h.fmEditing, h.fmCollapsed, e.ReadOnly, e.hideFrontmatter, e.Doc.Frontmatter, !h.fmCopiedAt.IsZero() && c.Now().Sub(h.fmCopiedAt) < 1500*time.Millisecond}
 				}, func(metadataState) { e.frontmatterControls() })
 				e.imageControls(&o)
-				e.mountEmbeddedControls(o, mount)
-				e.mountEmbedGrips(gripItems)
 			})
 		})
 		if !e.disableFind {
@@ -1896,9 +1647,8 @@ func View(e *Editor, o Options) ui.Element {
 	ui.DynamicOn(func() uint64 {
 		rev := layoutUpdate.Get()
 		sel := e.Selection().Range
-		hasPopup := !e.ReadOnly && (e.slashOpen || e.colorOpen || e.wiki.open || e.complete.open || e.dbPickerOpen || e.markPop.open || e.selMenuOpen() || e.tableSel.ok || e.tableDanger || e.cellFillOpen || ((e.focused || e.ctxMenuOpen) && sel.Start != sel.End))
-		hasWikiPreview := o.PreviewWiki != nil && (e.wikiHover.open || e.wikiHover.name != "" || (e.pointerInside && e.wikiAtPoint(e.pointer.X, e.pointer.Y) != ""))
-		if !hasPopup && !hasWikiPreview {
+		hasPopup := !e.ReadOnly && (e.slashOpen || e.colorOpen || e.linkComp.open || e.complete.open || e.markPop.open || e.selMenuOpen() || e.tableSel.ok || e.tableDanger || e.cellFillOpen || ((e.focused || e.ctxMenuOpen) && sel.Start != sel.End))
+		if !hasPopup {
 			return 0
 		}
 		return rev
@@ -1908,15 +1658,10 @@ func View(e *Editor, o Options) ui.Element {
 		}
 		if !e.ReadOnly {
 			e.popups(surface)
-			e.wikiMenu(surface)
+			e.linkCompleteMenu(surface)
 			e.completeMenu(surface)
-			e.databasePickerControl(surface, o)
 		}
-		e.wikiPreview(surface, o.PreviewWiki)
 	})
-	ui.DynamicOn(func() string { layoutUpdate.Get(); return e.boardModalID }, func(string) { e.boardModalView(o) })
-	ui.DynamicOn(func() string { layoutUpdate.Get(); return e.pdfModalID }, func(string) { e.pdfModalView(o) })
-	ui.DynamicOn(func() string { layoutUpdate.Get(); return e.bookModalID }, func(string) { e.bookModalView(o) })
 	return pane
 }
 
@@ -1960,28 +1705,23 @@ func clampPageZoom(z float32) float32 {
 }
 
 func (e *Editor) zoomFactor() float32 {
-	if e.printing && !e.noteSectionChild || e.mapTablePreview || e.pageZoom <= 0 {
+	if e.printing || e.pageZoom <= 0 {
 		return 1
 	}
 	return clampPageZoom(e.pageZoom)
 }
 
-// HasZoomModal reports whether an overlay or active embedded surface with its
-// own zoom controls (image lightbox, Mermaid viewer, or interactive embedded
-// PDF/book/whiteboard) is open.
+// HasZoomModal reports whether an overlay with its own zoom controls
+// (image lightbox or Mermaid viewer) is open.
 func (e *Editor) HasZoomModal() bool {
-	return e.imageViewer.open || e.mermaidViewer.open ||
-		e.boardModalID != "" || e.pdfModalID != "" || e.bookModalID != "" ||
-		e.boardEditing != "" || e.pdfBrowsing != ""
+	return e.imageViewer.open || e.mermaidViewer.open
 }
 
 // HasFullscreenModal reports whether an editor-owned full-window modal or
-// lightbox (image viewer, image cropper, Mermaid preview, or fullscreen
-// embedded whiteboard/PDF/book modal) covers the window chrome.
+// lightbox (image viewer, image cropper, or Mermaid preview) covers the window chrome.
 func (e *Editor) HasFullscreenModal() bool {
 	return e.imageViewer.open || e.mermaidViewer.open ||
-		(e.cropper.open && e.cropper.bitmap != nil) ||
-		e.boardModalID != "" || e.pdfModalID != "" || e.bookModalID != ""
+		(e.cropper.open && e.cropper.bitmap != nil)
 }
 
 func (e *Editor) layout(o Options) {
@@ -2025,33 +1765,8 @@ func (e *Editor) layout(o Options) {
 	if e.find.open {
 		findKey = e.find.query
 	}
-	embedStale := e.noteSectionsStale()
-	if e.loadWhiteboard != nil && len(e.embedBoards) > 0 {
-		for url, cached := range e.embedBoards {
-			if _, rev, err := e.loadWhiteboard(url); err == nil && rev != cached.rev {
-				embedStale = true
-				break
-			}
-		}
-	}
-	if !embedStale && e.loadPDF != nil && len(e.embedPDFs) > 0 {
-		for url, cached := range e.embedPDFs {
-			if _, rev, err := e.loadPDF(url); err == nil && rev != cached.rev {
-				embedStale = true
-				break
-			}
-		}
-	}
-	if !embedStale && e.loadBook != nil && len(e.embedBooks) > 0 {
-		for url, cached := range e.embedBooks {
-			if _, rev, err := e.loadBook(url); err == nil && rev != cached.rev {
-				embedStale = true
-				break
-			}
-		}
-	}
 	fmKey := e.frontmatterLayoutState(o)
-	same := !finishResize && !refreshResize && !embedStale && e.ready && e.width == o.Width && e.cacheTheme == *o.Theme && pageSame && e.laidFM == fmKey && e.laidMath == e.mathEditing && e.laidMermaid == e.mermaidEditing && e.laidBoard == e.boardEditing && e.laidModalBoard == e.boardModalID && e.laidPDF == e.pdfBrowsing && e.laidModalPDF == e.pdfModalID && e.laidBook == e.bookBrowsing && e.laidModalBook == e.bookModalID && e.laidFindKey == findKey && e.laidInline == e.inlineEditing
+	same := !finishResize && !refreshResize && e.ready && e.width == o.Width && e.cacheTheme == *o.Theme && pageSame && e.laidFM == fmKey && e.laidMath == e.mathEditing && e.laidMermaid == e.mermaidEditing && e.laidFindKey == findKey && e.laidInline == e.inlineEditing
 	if same && e.cacheRevision == e.Revision() {
 		return
 	}
@@ -2067,7 +1782,6 @@ func (e *Editor) layout(o Options) {
 		clear(e.tableWidths)
 		clear(e.mermaidLayouts)
 		clear(e.mermaids)
-		clear(e.boardScenes)
 		clear(e.codeLex)
 		clear(e.spaceWidths)
 		clear(e.uiTextCache)
@@ -2088,12 +1802,6 @@ func (e *Editor) layout(o Options) {
 	e.laidFM = fmKey
 	e.laidMath = e.mathEditing
 	e.laidMermaid = e.mermaidEditing
-	e.laidBoard = e.boardEditing
-	e.laidModalBoard = e.boardModalID
-	e.laidPDF = e.pdfBrowsing
-	e.laidModalPDF = e.pdfModalID
-	e.laidBook = e.bookBrowsing
-	e.laidModalBook = e.bookModalID
 	e.laidFindKey = findKey
 	// The text column is 820 wide unless the reader picked another,
 	// or FullWidth spans the viewport keeping only the side gutters.
@@ -2110,10 +1818,7 @@ func (e *Editor) layout(o Options) {
 	} else {
 		centerPad = (o.Width - e.column) / 2
 	}
-	if e.noteSectionChild {
-		e.padding = sectionInsetX
-		e.rightPadding = sectionInsetX
-	} else if e.printing {
+	if e.printing {
 		e.padding = max(46, centerPad)
 		e.rightPadding = e.padding
 	} else if o.CompactMargins {
@@ -2135,8 +1840,6 @@ func (e *Editor) layout(o Options) {
 	e.resizers = e.resizers[:0]
 	e.hasColumnResizers = false
 	e.hasLayoutImages = false
-	e.hasDBEmbeds = false
-	e.hasMediaEmbeds = false
 	hidden, foldable := inputs.hidden, inputs.foldable
 	wantLazyY := e.shouldVirtualize()
 	if cap(e.rows) == 0 && wantLazyY && len(hidden) == 0 {
@@ -2266,15 +1969,10 @@ func (e *Editor) layout(o Options) {
 		e.rowIDs = make(map[string]int, len(e.rows))
 	}
 	clear(e.rowIDs)
-	// Text-only relayout preserves row order and cannot add or remove embeds.
-	e.noteSectionRows = e.noteSectionRows[:0]
 	for i := range e.rows {
 		r := &e.rows[i]
 		if r.leaf.Block != nil {
 			e.rowIDs[r.leaf.Block.ID] = i
-		}
-		if r.noteSection != nil {
-			e.noteSectionRows = append(e.noteSectionRows, i)
 		}
 	}
 	for id := range e.cache {
@@ -2282,7 +1980,6 @@ func (e *Editor) layout(o Options) {
 			delete(e.cache, id)
 		}
 	}
-	e.pruneNoteSections()
 	if len(e.heightHints) > len(e.rows)+cacheTrimHysteresis {
 		for id := range e.heightHints {
 			if _, hasDec := e.decorationIDs[id]; !hasDec && !e.Engine.HasLeaf(id) {
@@ -2342,23 +2039,21 @@ func (e *Editor) blockHandleY(y float32, r row) float32 {
 
 func (e *Editor) layoutOptions() Options {
 	return Options{
-		Theme:           &e.cacheTheme,
-		Page:            e.page,
-		Width:           e.width,
-		FontSize:        e.readingSize,
-		LineHeight:      e.readingLine,
-		Zoom:            e.pageZoom,
-		FontFamily:      e.fontFamily,
-		Column:          e.laidPage.column,
-		FullWidth:       e.laidPage.fullWidth,
-		CodeNoWrap:      e.codeNoWrap,
-		CodeMaxHeight:   e.codeMaxHeight,
-		ImageMaxHeight:  e.imageMaxHeight,
-		LoadImage:       e.loadImage,
-		ProbeImage:      e.probeImage,
-		LoadRawImage:    e.loadRawImage,
-		LoadWhiteboard:  e.loadWhiteboard,
-		LoadNoteSection: e.loadNoteSection,
+		Theme:          &e.cacheTheme,
+		Page:           e.page,
+		Width:          e.width,
+		FontSize:       e.readingSize,
+		LineHeight:     e.readingLine,
+		Zoom:           e.pageZoom,
+		FontFamily:     e.fontFamily,
+		Column:         e.laidPage.column,
+		FullWidth:      e.laidPage.fullWidth,
+		CodeNoWrap:     e.codeNoWrap,
+		CodeMaxHeight:  e.codeMaxHeight,
+		ImageMaxHeight: e.imageMaxHeight,
+		LoadImage:      e.loadImage,
+		ProbeImage:     e.probeImage,
+		LoadRawImage:   e.loadRawImage,
 	}
 }
 
@@ -2425,9 +2120,6 @@ func (e *Editor) blockLayouter(o Options, leafOf func(string) document.Leaf, hid
 		left, top, bottom, gap, shapeWidth := m.left, m.top, m.bottom, m.gap, m.shapeWidth
 		var number int
 		counters, number = document.AdvanceListCounters(b, counters)
-		if b.Kind == "numbered" && e.mapListNumber > 0 {
-			number = e.mapListNumber
-		}
 		leaf := leafOf(b.ID)
 		if leaf.Block == nil {
 			return 0
@@ -2436,7 +2128,7 @@ func (e *Editor) blockLayouter(o Options, leafOf func(string) document.Leaf, hid
 		cached, ok := e.cache[b.ID]
 		sameShape := ok && cached.key == key && slices.Equal(cached.runs, b.Runs)
 		active := virtualize && (b.ID == caretID || b.ID == anchorID || b.ID == revealID || b.ID == e.dragID || b.ID == e.mathEditing || b.ID == e.mermaidEditing || strings.HasPrefix(e.inlineEditing, b.ID+":"))
-		deferShape := virtualize && !active && leaf.Owner == b.ID && canDeferKind(b.Kind) && !(b.Kind == "code" && e.codeMaxHeight > 0) && !isDatabaseBlock(b)
+		deferShape := virtualize && !active && leaf.Owner == b.ID && canDeferKind(b.Kind) && !(b.Kind == "code" && e.codeMaxHeight > 0)
 
 		var laid *textLayout
 		var h float32
@@ -2467,7 +2159,7 @@ func (e *Editor) blockLayouter(o Options, leafOf func(string) document.Leaf, hid
 		if laid == nil && deferShape {
 			estH := e.estimateBlockHeight(b, font, e.hintWidthFor(b, shapeWidth))
 			total := top + max(estH, font.Size*font.LineHeight) + bottom
-			if b.Kind == "math" || isMermaidBlock(b) || isWhiteboardBlock(b) || e.isCodeFolded(b) {
+			if b.Kind == "math" || isMermaidBlock(b) || e.isCodeFolded(b) {
 				total = estH
 			}
 			if y+total < winTop || y > winBottom {
@@ -2483,27 +2175,12 @@ func (e *Editor) blockLayouter(o Options, leafOf func(string) document.Leaf, hid
 					row.codeFolded = true
 				}
 				e.rows = append(e.rows, row)
-				if b.Kind == "code" || b.Kind == "raw" || b.Kind == "math" || b.Kind == "quote" || b.Kind == "callout" || isWhiteboardEmbed(b) || isPDFEmbed(b) || isBookEmbed(b) {
+				if b.Kind == "code" || b.Kind == "raw" || b.Kind == "math" || b.Kind == "quote" || b.Kind == "callout" {
 					d := decoration{kind: b.Kind, id: b.ID, ownerID: leaf.Owner, rect: ui.Rect{X: x, Y: y, W: w, H: total - gap}}
-					if isWhiteboardEmbed(b) {
-						d.kind, d.id, d.boardEmbed, d.boardURL, d.boardEditing = "whiteboard-embed", b.ID, true, b.URL, row.boardEditing
-						e.hasMediaEmbeds = true
-					} else if isPDFEmbed(b) {
-						d.kind, d.id, d.pdfEmbed, d.pdfURL, d.pdfBrowsing = "pdf-embed", b.ID, true, b.URL, row.pdfBrowsing
-						e.hasMediaEmbeds = true
-					} else if isBookEmbed(b) {
-						d.kind, d.id, d.bookEmbed, d.bookURL, d.bookBrowsing = "book-embed", b.ID, true, b.URL, row.bookBrowsing
-						e.hasMediaEmbeds = true
-					} else if isWhiteboardBlock(b) {
-						d.kind, d.label, d.id = "whiteboard", b.Language, b.ID
-						e.hasMediaEmbeds = true
-					} else if isMermaidBlock(b) {
+					if isMermaidBlock(b) {
 						d.kind, d.label, d.id, d.mermaidHidden = "mermaid", b.Language, b.ID, true
 					} else if b.Kind == "code" {
 						e.populateCodeDecoration(&d, b, row)
-					} else if isDatabaseBlock(b) {
-						d.kind, d.id, d.dbEmbed = "database", b.ID, true
-						e.hasDBEmbeds = true
 					} else if b.Kind == "raw" && isHTMLCommentBlock(b.Text()) {
 						d.label = i18n.T("HTML 注释")
 					}
@@ -2539,17 +2216,7 @@ func (e *Editor) blockLayouter(o Options, leafOf func(string) document.Leaf, hid
 			e.hasLayoutImages = true
 		}
 		total := e.applyCodeCompact(&row, top, bottom, gap, h)
-		if isNoteSectionEmbed(b) {
-			total = e.layoutNoteSection(&row, o, gap)
-		} else if isWhiteboardEmbed(b) {
-			total = e.layoutWhiteboardEmbed(&row, o, gap)
-		} else if isPDFEmbed(b) {
-			total = e.layoutPDFEmbed(&row, o, gap)
-		} else if isBookEmbed(b) {
-			total = e.layoutBookEmbed(&row, o, gap)
-		} else if isDatabaseBlock(b) {
-			total = e.layoutDatabaseBlock(&row, o, gap)
-		} else if b.Kind == "image" {
+		if b.Kind == "image" {
 			total = e.layoutImage(&row, o)
 		}
 		if b.Kind == "rule" {
@@ -2565,40 +2232,21 @@ func (e *Editor) blockLayouter(o Options, leafOf func(string) document.Leaf, hid
 			total, mermaidWellOff = e.mermaidRow(&row, h, gap)
 			row.rect.H = total
 		}
-		if isWhiteboardBlock(b) {
-			total = e.whiteboardRow(&row, o, gap)
-		}
 		if virtualize && leaf.Owner == b.ID && canDeferKind(b.Kind) {
 			hintH := h
-			if b.Kind == "math" || isMermaidBlock(b) || isWhiteboardBlock(b) {
+			if b.Kind == "math" || isMermaidBlock(b) {
 				hintH = total
 			}
 			e.recordExactHeight(b.ID, e.hintWidthFor(b, shapeWidth), hintH, font, b.Runs)
 		}
 		e.rows = append(e.rows, row)
-		if b.Kind == "code" || b.Kind == "raw" || b.Kind == "math" || b.Kind == "quote" || b.Kind == "callout" || b.Kind == "rule" || isWhiteboardEmbed(b) || isPDFEmbed(b) || isBookEmbed(b) {
+		if b.Kind == "code" || b.Kind == "raw" || b.Kind == "math" || b.Kind == "quote" || b.Kind == "callout" || b.Kind == "rule" {
 			d := decoration{kind: b.Kind, id: b.ID, ownerID: leaf.Owner, rect: ui.Rect{X: x, Y: y, W: w, H: total - gap}}
-			if isWhiteboardEmbed(b) {
-				d.kind, d.id, d.boardEmbed, d.boardURL, d.boardEditing = "whiteboard-embed", b.ID, true, b.URL, row.boardEditing
-				d.rect = row.boardRect
-			} else if isPDFEmbed(b) {
-				d.kind, d.id, d.pdfEmbed, d.pdfURL, d.pdfBrowsing = "pdf-embed", b.ID, true, b.URL, row.pdfBrowsing
-				d.rect = row.pdfRect
-			} else if isBookEmbed(b) {
-				d.kind, d.id, d.bookEmbed, d.bookURL, d.bookBrowsing = "book-embed", b.ID, true, b.URL, row.bookBrowsing
-				d.rect = row.bookRect
-			} else if isWhiteboardBlock(b) {
-				d.kind, d.label, d.id = "whiteboard", b.Language, b.ID
-				d.boardEditing = row.boardEditing
-				d.rect = row.boardRect
-			} else if isMermaidBlock(b) {
+			if isMermaidBlock(b) {
 				d.kind, d.label, d.id = "mermaid", b.Language, b.ID
 				d.mermaidHidden, d.mermaidWellOff = row.mermaidHidden, mermaidWellOff
 			} else if b.Kind == "code" {
 				e.populateCodeDecoration(&d, b, row)
-			} else if isDatabaseBlock(b) {
-				d.kind, d.id, d.dbEmbed = "database", b.ID, true
-				d.rect = row.dbRect
 			} else if b.Kind == "raw" && isHTMLCommentBlock(b.Text()) {
 				d.label = i18n.T("HTML 注释")
 			}
@@ -2638,15 +2286,6 @@ func (e *Editor) indexedRow(i int) *row {
 				for k := range f.actions {
 					f.actions[k].bounds.Y += dy
 				}
-			}
-			if r.boardRect.W > 0 {
-				r.boardRect.Y += dy
-			}
-			if r.pdfRect.W > 0 {
-				r.pdfRect.Y += dy
-			}
-			if r.dbRect.W > 0 {
-				r.dbRect.Y += dy
 			}
 			r.yApplied = off
 		}
@@ -2699,14 +2338,6 @@ func (e *Editor) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputRange
 		rect := ui.Rect{X: row.rect.X + (row.rect.W-mw)/2, Y: row.rect.Y + row.mermaidTop, W: 2, H: 20}
 		return rect, ui.TextInputRange{Start: row.leaf.Start, End: row.leaf.Start}, true
 	}
-	if isWhiteboardBlock(row.leaf.Block) || row.boardEmbed {
-		rect := ui.Rect{X: row.boardRect.X, Y: row.boardRect.Y, W: 2, H: 20}
-		return rect, ui.TextInputRange{Start: row.leaf.Start, End: row.leaf.Start}, true
-	}
-	if row.dbEmbed {
-		rect := ui.Rect{X: row.dbRect.X, Y: row.dbRect.Y, W: 2, H: 20}
-		return rect, ui.TextInputRange{Start: row.leaf.Start, End: row.leaf.Start}, true
-	}
 	if row.codeFolded {
 		z := e.zoomFactor()
 		rect := ui.Rect{X: row.rect.X + 16*z, Y: row.rect.Y + codeHeaderHeight(z) + 6*z, W: 2, H: 20 * z}
@@ -2729,7 +2360,7 @@ func (e *Editor) IndexForPoint(point ui.Point) (int, bool) {
 		return 0, false
 	}
 	best := e.ensureRow(e.rowSpace.nearest(point))
-	if (best.picture != nil && !e.captionVisible(best.leaf.Block)) || best.mermaidHidden || isWhiteboardBlock(best.leaf.Block) || best.boardEmbed || best.dbEmbed || best.codeFolded {
+	if (best.picture != nil && !e.captionVisible(best.leaf.Block)) || best.mermaidHidden || best.codeFolded {
 		return best.leaf.Start, true
 	}
 	px := point.X - best.x
@@ -3012,7 +2643,7 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 					} else if r.mermaidHidden && r.mermaid != nil {
 						mw, mh := r.mermaid.W*r.mermaidScale, r.mermaid.H*r.mermaidScale
 						p.Fill(ui.Rect{X: bounds.X + r.rect.X + dx + (r.rect.W-mw)/2 - 3, Y: bounds.Y + r.rect.Y + dy + r.mermaidTop - 2, W: mw + 6, H: mh + 4}, t.Selection, 4)
-					} else if !isWhiteboardBlock(r.leaf.Block) && !r.boardEmbed && !r.pdfEmbed && !r.bookEmbed && !r.dbEmbed && r.noteSection == nil {
+					} else {
 						local := ui.TextInputRange{Start: max(0, selection.Start-r.leaf.Start), End: min(r.leaf.End, selection.End) - r.leaf.Start}
 						for _, rect := range r.layout.SelectionRects(local) {
 							rect.X += bounds.X + r.x + dx - scrollX - 1.5
@@ -3027,21 +2658,6 @@ func (e *Editor) paint(p *ui.Painter, bounds ui.Rect, t *ui.Theme, caret bool) {
 					return
 				}
 				if e.paintMermaid(p, bounds, r, t) {
-					return
-				}
-				if e.paintWhiteboardRow(p, bounds, r, t) {
-					return
-				}
-				if e.paintPDFRow(p, bounds, r, t) {
-					return
-				}
-				if e.paintBookRow(p, bounds, r, t) {
-					return
-				}
-				if e.paintNoteSection(p, bounds, r, t) {
-					return
-				}
-				if e.paintDatabaseRow(p, bounds, r, t) {
 					return
 				}
 				e.paintAnnotations(p, shiftedBounds, r, true)
@@ -3255,15 +2871,8 @@ func (e *Editor) paintHoverControls(p *ui.Painter, bounds ui.Rect, t *ui.Theme) 
 	}
 	for i := range e.visibleDecorations(1) {
 		d := *e.indexedDecoration(i)
-		switch {
-		case d.kind == "mermaid" && d.id != "":
+		if d.kind == "mermaid" && d.id != "" {
 			e.paintMermaidHover(p, bounds, d, t)
-		case (d.kind == "whiteboard" || d.kind == "whiteboard-embed") && d.id != "":
-			e.paintWhiteboardHover(p, bounds, d, t)
-		case d.kind == "pdf-embed" && d.id != "":
-			e.paintPDFHover(p, bounds, d, t)
-		case d.kind == "book-embed" && d.id != "":
-			e.paintBookHover(p, bounds, d, t)
 		}
 	}
 }
@@ -3349,10 +2958,6 @@ func (e *Editor) hoverControl(x, y float32, clicks int) bool {
 			return e.focusBlockStart(d.id)
 		case d.kind == "mermaid" && d.id != "" && in(mermaidCopyButton(d)) && e.hovered(d.rect, 0):
 			e.copyBlock(d.id)
-			return true
-		case (d.kind == "whiteboard" || d.kind == "whiteboard-embed") && d.id != "" && e.whiteboardControl(d, x, y):
-			return true
-		case d.kind == "pdf-embed" && d.id != "" && e.pdfControl(d, x, y):
 			return true
 		case d.kind == "table" && e.tableControl(d, x, y):
 			return true
@@ -3922,7 +3527,6 @@ func (e *Editor) blur() {
 	if p, ok := e.pendingImagePair(); ok {
 		e.compileTypedImage(p.end + 1)
 	}
-	e.FlushNoteSection()
 	if e.Anchor != e.Caret {
 		e.SetSelection(e.Caret, e.Caret)
 	}
@@ -3941,7 +3545,7 @@ func (e *Editor) blur() {
 	e.mathEditing, e.mermaidEditing = "", ""
 	e.slashOpen = false
 	e.resetSlashSub()
-	e.wiki.open = false
+	e.linkComp.open = false
 	e.complete.open = false
 	e.menuOpen, e.menuID, e.menuSub = false, "", ""
 	if e.contextOpen != nil {
@@ -4122,4 +3726,69 @@ func (e *Editor) paintKeycaps(p *ui.Painter, bounds ui.Rect, r row) {
 			p.Border(ui.Rect{X: faceX, Y: faceY, W: faceW, H: faceH}, e.page.CodeBorder, 1, rad)
 		}
 	}
+}
+
+// hoverSignal is for controls whose hover also changes a sibling's visibility
+// or a child's ink. Purely local styling uses the native hover attribute.
+func hoverSignal(el ui.Element) *ui.Signal[bool] {
+	in := ui.NewSignal(false)
+	el.OnHover(in.Set)
+	return in
+}
+
+// dragBy reports incremental window-space movement so a moving element does
+// not change the distance between successive pointer samples.
+func dragBy(el ui.Element, move func(float32, float32), finish func(bool)) {
+	var last ui.Point
+	var held bool
+	el.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 && ev.Kind != ui.PointerCancel {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			last, held = ev.Window, true
+		case ui.PointerMove, ui.PointerRelease, ui.PointerCancel:
+			if !held {
+				return
+			}
+			if ev.Kind != ui.PointerCancel && last != ev.Window {
+				dx, dy := ev.Window.X-last.X, ev.Window.Y-last.Y
+				last = ev.Window
+				move(dx, dy)
+			}
+			if ev.Kind != ui.PointerMove {
+				held = false
+				if finish != nil {
+					finish(ev.Kind == ui.PointerCancel)
+				}
+			}
+		}
+	})
+}
+
+func isAtomicVisualBlock(*document.Block) bool { return false }
+
+func (e *Editor) deleteAtomicBlock(id string, backward bool) {
+	if e.ReadOnly || id == "" {
+		return
+	}
+	if e.imageCaptionID == id {
+		e.imageCaptionID = ""
+	}
+	e.clearBlocks()
+	e.Engine.RemoveBlock(id, backward)
+	e.sync()
+	e.ready = false
+	e.reveal = true
+	e.vertical = false
+}
+
+func (e *Editor) copySingleBlock(b *document.Block, write func(string)) {
+	if b == nil {
+		return
+	}
+	doc := document.New()
+	doc.Blocks = []*document.Block{b.Clone()}
+	e.writeFragment(doc, "", write)
 }

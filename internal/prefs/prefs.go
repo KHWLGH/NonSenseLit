@@ -1,6 +1,6 @@
-// Package prefs keeps ArcMD's preferences beyond the spaces: how focus
-// mode writes and the keyboard shortcuts rebound, in prefs.json beside
-// spaces.json. The package has no dependency on the window.
+// Package prefs keeps NonSenseLit's user preferences and per-project session
+// state in prefs.json inside the user's configuration directory (never inside
+// user project folders). The package has no dependency on the UI toolkit.
 package prefs
 
 import (
@@ -9,14 +9,38 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/fsutil"
+	"github.com/KHWLGH/NonSenseLit/internal/fsutil"
 )
 
-// CurrentVersion is the version of prefs.json this ArcMD writes.
+// CurrentVersion is the version of prefs.json this NonSenseLit writes.
 const CurrentVersion = 1
+
+// Config directory and file naming constants.
+const (
+	AppDirName        = "NonSenseLit"
+	PrefsFileName     = "prefs.json"
+	MaxRecentProjects = 12
+)
+
+// DefaultConfigDir returns NonSenseLit's configuration directory, respecting
+// NONSENSELIT_HOME when set (for development and isolated testing) and falling
+// back to os.UserConfigDir()/NonSenseLit.
+func DefaultConfigDir() (string, error) {
+	if home := strings.TrimSpace(os.Getenv("NONSENSELIT_HOME")); home != "" {
+		return filepath.Clean(home), nil
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, AppDirName), nil
+}
 
 // Page zoom bounds and discrete keyboard/menu step (10%).
 const (
@@ -26,31 +50,93 @@ const (
 	PageZoomStep    float32 = 0.10
 )
 
-// Outline panel width bounds and default in DIPs; 0 in prefs.json means DefaultOutlineWidth.
-const (
-	MinOutlineWidth     float32 = 160
-	MaxOutlineWidth     float32 = 400
-	DefaultOutlineWidth float32 = 248
-)
-
-// Assistant panel width bounds and default in DIPs; 0 in prefs.json means DefaultAssistantWidth.
-const (
-	MinAssistantWidth     float32 = 300
-	MaxAssistantWidth     float32 = 720
-	DefaultAssistantWidth float32 = 380
-)
-
-// File sidebar width bounds and default in DIPs; 0 in prefs.json means
-// DefaultSidebarWidth, the Zen-aligned 230.
+// File/outline sidebar width bounds and default in DIPs; 0 in prefs.json means
+// DefaultSidebarWidth.
 const (
 	MinSidebarWidth     float32 = 180
 	MaxSidebarWidth     float32 = 480
 	DefaultSidebarWidth float32 = 230
 )
 
-// Prefs are the preferences.
+// Built-in NonSenseLit Zine theme identifiers.
+const (
+	ThemeBungaku  = "bungaku"  // default light warm paper-ink
+	ThemeMidnight = "midnight" // dark
+	ThemeSepia    = "sepia"    // warm vintage paper
+	ThemeMono     = "mono"     // crisp monochrome paper-ink
+)
+
+// Left sidebar tabs.
+const (
+	SidebarTabFiles   = "files"
+	SidebarTabOutline = "outline"
+)
+
+// Dual image management policy values.
+const (
+	// ImageInsertInPlace references project-internal local images in place via
+	// relative paths without copying.
+	ImageInsertInPlace = "in-place"
+	// ImageInsertAssets copies inserted images into the configured assets folder.
+	ImageInsertAssets = "assets"
+
+	// ImageAssetsSubdir stores copied assets in ./assets beside the Markdown file.
+	ImageAssetsSubdir = "assets"
+	// ImageAssetsFilename stores copied assets in ${filename}.assets beside the Markdown file.
+	ImageAssetsFilename = "filename.assets"
+	// ImageAssetsRoot stores copied assets in /assets at the project root.
+	ImageAssetsRoot = "root-assets"
+
+	// ImageClipboardAssets saves pasted screenshots using ImageAssetsStyle.
+	ImageClipboardAssets = "assets"
+	// ImageClipboardSameDir saves pasted screenshots directly beside the Markdown file.
+	ImageClipboardSameDir = "same-dir"
+)
+
+// ProjectSession remembers per-project UI state inside prefs.json (never inside
+// the user's project folder).
+type ProjectSession struct {
+	LastDoc      string   `json:"lastDoc,omitempty"`
+	SidebarOpen  bool     `json:"sidebarOpen"`
+	SidebarTab   string   `json:"sidebarTab,omitempty"`
+	ExpandedDirs []string `json:"expandedDirs,omitempty"`
+}
+
+// DefaultProjectSession returns the initial session for a newly opened project
+// folder: sidebar open on the Files tab.
+func DefaultProjectSession() ProjectSession {
+	return ProjectSession{
+		SidebarOpen: true,
+		SidebarTab:  SidebarTabFiles,
+	}
+}
+
+// EffectiveSidebarTab returns SidebarTabOutline when s.SidebarTab is "outline",
+// otherwise SidebarTabFiles.
+func (s ProjectSession) EffectiveSidebarTab() string {
+	if s.SidebarTab == SidebarTabOutline {
+		return SidebarTabOutline
+	}
+	return SidebarTabFiles
+}
+
+// UnmarshalJSON defaults SidebarOpen to true when omitted from JSON while
+// honoring explicit false values.
+func (s *ProjectSession) UnmarshalJSON(data []byte) error {
+	type alias ProjectSession
+	aux := alias{SidebarOpen: true}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*s = ProjectSession(aux)
+	return nil
+}
+
+// Prefs are NonSenseLit's persistent user preferences and session state.
 type Prefs struct {
-	Version    int     `json:"version"`
+	Version int `json:"version"`
+
+	// Writing & typography preferences.
 	FontSize   float32 `json:"fontSize,omitempty"`
 	LineHeight float32 `json:"lineHeight,omitempty"`
 	// PageZoom scales the entire document page proportionally (0.50–2.00);
@@ -67,13 +153,10 @@ type Prefs struct {
 	// NoDefaultTitle starts newly created blank documents with an empty
 	// paragraph instead of a default H1 page title.
 	NoDefaultTitle bool `json:"noDefaultTitle,omitempty"`
-	// ToolbarItems lists quick actions and group separators in display order.
-	ToolbarItems []string `json:"toolbarItems,omitempty"`
 	// AutoSpace puts a space between Chinese and Latin text as it is typed.
 	AutoSpace bool `json:"autoSpace,omitempty"`
 	// CopyPlainText strips Markdown formatting and omits external HTML/Markdown
-	// pasteboard formats on standard copy while keeping ArcMD's internal
-	// fragment format for in-app rich paste.
+	// pasteboard formats on standard copy while keeping internal fragment copy.
 	CopyPlainText bool `json:"copyPlainText,omitempty"`
 	// CodeNoWrap disables soft wrapping in code blocks by default so long
 	// lines scroll horizontally instead.
@@ -84,33 +167,18 @@ type Prefs struct {
 	// code blocks and images in the editor with internal scrolling; 0 means full height.
 	CodeMaxHeight  float32 `json:"codeMaxHeight,omitempty"`
 	ImageMaxHeight float32 `json:"imageMaxHeight,omitempty"`
-	// RecentCommands are the command bar's commands used last, latest
-	// first, which it lists first.
+	// RecentCommands are the command palette's commands used last, latest first.
 	RecentCommands []string `json:"recentCommands,omitempty"`
 	// Language is the interface's language, "zh-Hans", "zh-Hant" or "en"; "" follows
 	// the system.
 	Language string `json:"language,omitempty"`
 	// Font is the body text's typeface, one of Fonts ("" the system's);
-	// Page the text column's width, one of Pages ("" the standard 820);
-	// SidebarDensity the sidebar file tree row density, one of SidebarDensities
-	// ("" the standard 32 DIP row height).
-	Font            string  `json:"font,omitempty"`
-	Page            string  `json:"page,omitempty"`
-	PaperPreset     string  `json:"paperPreset,omitempty"`
-	SidebarDensity  string  `json:"sidebarDensity,omitempty"`
-	OutlineDensity  string  `json:"outlineDensity,omitempty"`
-	OutlinePosition string  `json:"outlinePosition,omitempty"`
-	OutlineWidth    float32 `json:"outlineWidth,omitempty"`
-	AssistantWidth  float32 `json:"assistantWidth,omitempty"`
-	// SidebarWidth is the docked file sidebar's width. 0 keeps the default 230.
-	SidebarWidth float32 `json:"sidebarWidth,omitempty"`
-	// NoSidebarAutoPeek disables the floating sidebar peek when hovering the
-	// window's left edge while the sidebar is folded; the sidebar then opens
-	// only when explicitly toggled.
-	NoSidebarAutoPeek bool `json:"noSidebarAutoPeek,omitempty"`
-	// PreferPresetPaper uses the selected swatch's background even when
-	// style.json specifies a paper color. Other style fields still apply.
-	PreferPresetPaper bool `json:"preferPresetPaper,omitempty"`
+	// Page the text column's width, one of Pages ("" the standard 820).
+	Font              string `json:"font,omitempty"`
+	Page              string `json:"page,omitempty"`
+	PaperPreset       string `json:"paperPreset,omitempty"`
+	PreferPresetPaper bool   `json:"preferPresetPaper,omitempty"`
+	SidebarDensity    string `json:"sidebarDensity,omitempty"`
 	// Typewriter keeps the line being written in the middle of the page.
 	Typewriter bool `json:"typewriter,omitempty"`
 	// DrawAnnotations lets the hand-drawn marks in view draw themselves,
@@ -119,109 +187,81 @@ type Prefs struct {
 	// NoDim keeps the other paragraphs bright in focus mode, which fades
 	// them by default.
 	NoDim bool `json:"noDim,omitempty"`
-	// OutlineClosed collapses the outline left of the page, which is open
-	// by default.
-	OutlineClosed bool `json:"outlineClosed,omitempty"`
 	// Minimap shows a scaled overview of the document at the editor's right
 	// edge, with a viewport thumb for navigation.
-	Minimap            bool `json:"minimap,omitempty"`
-	MindMapBothSides   bool `json:"mindMapBothSides,omitempty"`
-	MindMapOpen        bool `json:"mindMapOpen,omitempty"`
-	SourceSplitSwapped bool `json:"sourceSplitSwapped,omitempty"`
+	Minimap bool `json:"minimap,omitempty"`
 	// Keys rebind commands, by their IDs, to shortcuts written as
-	// "Cmd+Shift+K"; a command left out keeps its default.
+	// "Ctrl+Shift+K"; a command left out keeps its default.
 	Keys map[string]string `json:"keys,omitempty"`
-	// AutoDownloadUpdate downloads new versions in the background as soon as
-	// a check finds one. When false (default), ArcMD notifies the user first
-	// and downloads only after they confirm in the update dialog.
-	AutoDownloadUpdate bool `json:"autoDownloadUpdate,omitempty"`
-	// AutoUpdatePlugins checks the official plugin catalog in the background
-	// and automatically installs newer versions of installed plugins that do
-	// not request additional permissions.
-	AutoUpdatePlugins bool `json:"autoUpdatePlugins,omitempty"`
-	// PendingUpdate is the version ArcMD restarted to install; the launch
-	// that runs it says ArcMD was updated, then clears it.
-	PendingUpdate string `json:"pendingUpdate,omitempty"`
-	// TourSeen is set once the tour of the window was finished or skipped.
-	// Until then every launch shows it: the first of a new installation,
-	// and the first after an update from a version that had no tour.
-	TourSeen bool `json:"tourSeen,omitempty"`
-	// AI is the model the space's questions are asked of. Its API key is
-	// not here but in a separate local file managed by Secrets.
-	AI AI `json:"ai,omitzero"`
-	// ClipperExtensionIDs holds optional additional Chromium extension IDs
-	// allowed to connect to ArcMD's Native Messaging host alongside the built-in default.
-	ClipperExtensionIDs []string `json:"clipperExtensionIds,omitempty"`
-	// SpacesDir overrides the default parent folder for newly created spaces;
-	// "" uses the built-in default (~/.arcmd/spaces).
-	SpacesDir string `json:"spacesDir,omitempty"`
-	// PetHidden hides the built-in beaver companion widget.
-	PetHidden bool `json:"petHidden,omitempty"`
-	// PetCustomPos, PetPosX, PetPosY store the user's dragged normalized position (0..1)
-	// within the window's safe area; when PetCustomPos is false, it docks in the bottom-right corner.
-	PetCustomPos bool    `json:"petCustomPos,omitempty"`
-	PetPosX      float32 `json:"petPosX,omitempty"`
-	PetPosY      float32 `json:"petPosY,omitempty"`
-	// HideTrayIcon hides the system tray icon on Linux and Windows.
-	HideTrayIcon bool `json:"hideTrayIcon,omitempty"`
-	// CloseBehavior controls what closing the main window does on Linux and
-	// Windows: "" or "tray" hides to the system tray (when the tray icon is
-	// shown), while "quit" exits immediately.
-	CloseBehavior string `json:"closeBehavior,omitempty"`
+
+	// NonSenseLit Typora UI preferences.
+	// Theme selects the active visual theme: "bungaku" (default), "midnight",
+	// "sepia", or "mono".
+	Theme string `json:"theme,omitempty"`
+	// SidebarOpen controls whether the left Files/Outline sidebar is open in
+	// project mode (defaults to true via Default/Load).
+	SidebarOpen bool `json:"sidebarOpen"`
+	// SidebarTab selects the active left sidebar tab: "files" (default) or "outline".
+	SidebarTab string `json:"sidebarTab,omitempty"`
+	// SidebarWidth is the docked left sidebar width in DIPs. 0 uses DefaultSidebarWidth.
+	SidebarWidth float32 `json:"sidebarWidth,omitempty"`
+	// StatusBarHidden hides the bottom status bar when true.
+	StatusBarHidden bool `json:"statusBarHidden,omitempty"`
+
+	// Dual Image Management policy.
+	// ImageInsertMode is "in-place" (default) or "assets".
+	ImageInsertMode string `json:"imageInsertMode,omitempty"`
+	// ImageCopyExternal automatically copies local images located outside the
+	// active project folder into assets when ImageInsertMode is "in-place"
+	// so links do not break (defaults to true via Default/Load).
+	ImageCopyExternal bool `json:"imageCopyExternal"`
+	// ImageAssetsStyle selects where copied images are stored: "assets" (./assets),
+	// "filename.assets" (${filename}.assets), or "root-assets" (/assets at project root).
+	ImageAssetsStyle string `json:"imageAssetsStyle,omitempty"`
+	// ImageClipboardFallback selects where pasted screenshots are saved when
+	// ImageInsertMode is "in-place": "assets" (uses ImageAssetsStyle) or "same-dir".
+	ImageClipboardFallback string `json:"imageClipboardFallback,omitempty"`
+
+	// Session / Recent Projects (persisted only in user config dir).
+	LastProject     string                    `json:"lastProject,omitempty"`
+	RecentProjects  []string                  `json:"recentProjects,omitempty"`
+	ProjectSessions map[string]ProjectSession `json:"projectSessions,omitempty"`
 }
 
-// Close-window behaviors on platforms with a system tray.
-const (
-	CloseBehaviorTray = "tray"
-	CloseBehaviorQuit = "quit"
-)
-
-// EffectiveCloseBehavior returns CloseBehaviorQuit when CloseBehavior is
-// "quit", otherwise CloseBehaviorTray.
-func (p *Prefs) EffectiveCloseBehavior() string {
-	if p != nil && p.CloseBehavior == CloseBehaviorQuit {
-		return CloseBehaviorQuit
+// Default returns a fresh Prefs initialized with NonSenseLit's defaults
+// (SidebarOpen: true, ImageCopyExternal: true).
+func Default() *Prefs {
+	return &Prefs{
+		Version:           CurrentVersion,
+		SidebarOpen:       true,
+		ImageCopyExternal: true,
 	}
-	return CloseBehaviorTray
 }
 
-// AI write permission policies for the built-in Space Assistant.
-const (
-	AIWriteAsk  = "ask"
-	AIWriteAuto = "auto"
-)
-
-// AI selects a model service, its streaming protocol, and assistant write policy.
-type AI struct {
-	// Provider is a preset's ID (agent.Presets), "custom" for another.
-	Provider string `json:"provider,omitempty"`
-	Protocol string `json:"protocol,omitempty"`
-	BaseURL  string `json:"baseURL,omitempty"`
-	Model    string `json:"model,omitempty"`
-	// WritePolicy controls whether non-destructive assistant write actions ask
-	// before mutating space files: "" or "ask" prompts every write (default),
-	// while "auto" runs normal writes automatically (destructive ops still ask).
-	WritePolicy string `json:"writePolicy,omitempty"`
-}
-
-// EffectiveWritePolicy returns AIWriteAuto when WritePolicy is "auto",
-// otherwise AIWriteAsk (the safe default).
-func (a AI) EffectiveWritePolicy() string {
-	if a.WritePolicy == AIWriteAuto {
-		return AIWriteAuto
+// UnmarshalJSON defaults SidebarOpen and ImageCopyExternal to true when
+// omitted from JSON while honoring explicit false values.
+func (p *Prefs) UnmarshalJSON(data []byte) error {
+	type alias Prefs
+	aux := alias{
+		SidebarOpen:       true,
+		ImageCopyExternal: true,
 	}
-	return AIWriteAsk
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*p = Prefs(aux)
+	return nil
 }
 
 // Store reads and writes prefs.json.
 type Store struct{ Path string }
 
-// Load reads the preferences; none yet are the defaults. A newer version
-// is refused rather than overwritten.
+// Load reads the preferences; when the file does not yet exist, Load returns
+// Default(). A newer or invalid version is refused rather than overwritten.
 func (s Store) Load() (*Prefs, error) {
 	data, err := os.ReadFile(s.Path)
 	if errors.Is(err, os.ErrNotExist) {
-		return &Prefs{Version: CurrentVersion}, nil
+		return Default(), nil
 	}
 	if err != nil {
 		return nil, err
@@ -237,8 +277,11 @@ func (s Store) Load() (*Prefs, error) {
 	return &p, nil
 }
 
-// Save writes the preferences.
+// Save writes the preferences atomically.
 func (s Store) Save(p *Prefs) error {
+	if p == nil {
+		p = Default()
+	}
 	p.normalize()
 	p.Version = CurrentVersion
 	data, err := json.MarshalIndent(p, "", "  ")
@@ -251,12 +294,163 @@ func (s Store) Save(p *Prefs) error {
 	return fsutil.WriteFileAtomic(s.Path, append(data, '\n'), 0o644)
 }
 
+// EffectiveTheme returns the active theme name, defaulting to ThemeBungaku.
+func (p *Prefs) EffectiveTheme() string {
+	if p != nil && IsValidTheme(p.Theme) {
+		return p.Theme
+	}
+	return ThemeBungaku
+}
+
+// IsValidTheme reports whether id is a supported NonSenseLit theme name.
+func IsValidTheme(id string) bool {
+	return slices.Contains(Themes, id)
+}
+
+// IsDarkTheme reports whether theme is a dark appearance theme.
+func IsDarkTheme(theme string) bool {
+	return theme == ThemeMidnight
+}
+
+// EffectiveSidebarTab returns SidebarTabOutline when set to "outline",
+// otherwise SidebarTabFiles.
+func (p *Prefs) EffectiveSidebarTab() string {
+	if p != nil && p.SidebarTab == SidebarTabOutline {
+		return SidebarTabOutline
+	}
+	return SidebarTabFiles
+}
+
+// EffectiveImageInsertMode returns ImageInsertAssets when set to "assets",
+// otherwise ImageInsertInPlace.
+func (p *Prefs) EffectiveImageInsertMode() string {
+	if p != nil && p.ImageInsertMode == ImageInsertAssets {
+		return ImageInsertAssets
+	}
+	return ImageInsertInPlace
+}
+
+// EffectiveImageAssetsStyle returns the active assets folder style, defaulting
+// to ImageAssetsSubdir ("assets").
+func (p *Prefs) EffectiveImageAssetsStyle() string {
+	if p != nil && slices.Contains(ImageAssetsStyles, p.ImageAssetsStyle) {
+		return p.ImageAssetsStyle
+	}
+	return ImageAssetsSubdir
+}
+
+// EffectiveImageClipboardFallback returns ImageClipboardSameDir when set to
+// "same-dir", otherwise ImageClipboardAssets ("assets").
+func (p *Prefs) EffectiveImageClipboardFallback() string {
+	if p != nil && p.ImageClipboardFallback == ImageClipboardSameDir {
+		return ImageClipboardSameDir
+	}
+	return ImageClipboardAssets
+}
+
+// AddRecentProject records dir at the front of RecentProjects, deduplicating
+// existing entries, capping the list at MaxRecentProjects, and updating
+// LastProject. Non-absolute or empty paths are ignored.
+func (p *Prefs) AddRecentProject(dir string) {
+	if p == nil {
+		return
+	}
+	clean, ok := cleanAbsProjectPath(dir)
+	if !ok {
+		return
+	}
+	out := make([]string, 0, min(len(p.RecentProjects)+1, MaxRecentProjects))
+	out = append(out, clean)
+	for _, existing := range p.RecentProjects {
+		c, valid := cleanAbsProjectPath(existing)
+		if !valid || sameProjectPath(c, clean) {
+			continue
+		}
+		out = append(out, c)
+		if len(out) >= MaxRecentProjects {
+			break
+		}
+	}
+	p.RecentProjects = out
+	p.LastProject = clean
+}
+
+// RemoveRecentProject removes dir from RecentProjects (and clears LastProject
+// if it matched dir).
+func (p *Prefs) RemoveRecentProject(dir string) {
+	if p == nil {
+		return
+	}
+	clean, ok := cleanAbsProjectPath(dir)
+	if !ok {
+		return
+	}
+	var out []string
+	for _, existing := range p.RecentProjects {
+		c, valid := cleanAbsProjectPath(existing)
+		if !valid || sameProjectPath(c, clean) {
+			continue
+		}
+		out = append(out, c)
+	}
+	p.RecentProjects = out
+	if sameProjectPath(p.LastProject, clean) {
+		p.LastProject = ""
+	}
+}
+
+// ProjectSessionOf returns the stored session for project folder dir. When no
+// session exists yet, it returns DefaultProjectSession() and false.
+func (p *Prefs) ProjectSessionOf(dir string) (ProjectSession, bool) {
+	if p == nil || len(p.ProjectSessions) == 0 {
+		return DefaultProjectSession(), false
+	}
+	clean, ok := cleanAbsProjectPath(dir)
+	if !ok {
+		return DefaultProjectSession(), false
+	}
+	if sess, found := p.ProjectSessions[clean]; found {
+		return sess, true
+	}
+	if runtime.GOOS == "windows" {
+		for k, sess := range p.ProjectSessions {
+			if sameProjectPath(k, clean) {
+				return sess, true
+			}
+		}
+	}
+	return DefaultProjectSession(), false
+}
+
+// SetProjectSession stores a normalized ProjectSession for project folder dir.
+func (p *Prefs) SetProjectSession(dir string, sess ProjectSession) {
+	if p == nil {
+		return
+	}
+	clean, ok := cleanAbsProjectPath(dir)
+	if !ok {
+		return
+	}
+	if p.ProjectSessions == nil {
+		p.ProjectSessions = make(map[string]ProjectSession)
+	}
+	if runtime.GOOS == "windows" {
+		for k := range p.ProjectSessions {
+			if k != clean && sameProjectPath(k, clean) {
+				delete(p.ProjectSessions, k)
+			}
+		}
+	}
+	p.ProjectSessions[clean] = normalizeProjectSession(sess)
+}
+
 func (p *Prefs) ReadingSize() float32 {
 	if p.FontSize >= 12 && p.FontSize <= 28 {
 		return p.FontSize
 	}
 	return 16
 }
+
 func (p *Prefs) ReadingLine() float32 {
 	if p.LineHeight >= 1.2 && p.LineHeight <= 2.2 {
 		return p.LineHeight
@@ -319,43 +513,18 @@ func (p *Prefs) Zoom() float32 {
 	return NormalizePageZoom(p.PageZoom)
 }
 
-// Fonts are the typefaces body text may be set in, Pages the widths
-// of the text column, and SidebarDensities the sidebar row densities,
-// by the names prefs.json keeps them under.
+// Enumerated preference options by the names prefs.json keeps them under.
 var (
-	Fonts            = []string{"", "serif", "kai", "mono"}
-	Pages            = []string{"narrow", "", "wide", "full"}
-	SidebarDensities = []string{"compact", "", "comfortable"}
-	OutlineDensities = []string{"compact", "", "comfortable"}
-	OutlinePositions = []string{"", "right"}
-	LineEndings      = []string{"", "lf", "crlf"}
+	Fonts                   = []string{"", "serif", "kai", "mono"}
+	Pages                   = []string{"narrow", "", "wide", "full"}
+	SidebarDensities        = []string{"compact", "", "comfortable"}
+	LineEndings             = []string{"", "lf", "crlf"}
+	Themes                  = []string{ThemeBungaku, ThemeMidnight, ThemeSepia, ThemeMono}
+	SidebarTabs             = []string{SidebarTabFiles, SidebarTabOutline}
+	ImageInsertModes        = []string{ImageInsertInPlace, ImageInsertAssets}
+	ImageAssetsStyles       = []string{ImageAssetsSubdir, ImageAssetsFilename, ImageAssetsRoot}
+	ImageClipboardFallbacks = []string{ImageClipboardAssets, ImageClipboardSameDir}
 )
-
-// ToolbarSeparator is a visual divider. Each occurrence is an independent item.
-const ToolbarSeparator = "separator"
-
-// ValidToolbarItems are the item IDs supported in the customizable
-// document toolbar.
-var ValidToolbarItems = []string{
-	"table", "code-block", "link", "image", "math", "inline-math",
-	"callout", "task", "bullet", "numbered", "quote", "toggle",
-	"rule", "columns", "mermaid", "whiteboard", "bold", "italic",
-	"underline", "strike", "inline-code", "annotate", "source", ToolbarSeparator,
-}
-
-var validToolbarItemSet = func() map[string]struct{} {
-	m := make(map[string]struct{}, len(ValidToolbarItems))
-	for _, id := range ValidToolbarItems {
-		m[id] = struct{}{}
-	}
-	return m
-}()
-
-// IsValidToolbarItem reports whether id is a valid customizable toolbar item.
-func IsValidToolbarItem(id string) bool {
-	_, ok := validToolbarItemSet[id]
-	return ok
-}
 
 // fontFamilies are the family lists of Fonts: the first a system has sets
 // the text, Latin before CJK so each script gets a face of its kind.
@@ -399,54 +568,6 @@ func (p *Prefs) SidebarRowHeight() float32 {
 	}
 }
 
-// NormalizeOutlineWidth clamps width to [MinOutlineWidth, MaxOutlineWidth]
-// rounded to whole DIPs, returning DefaultOutlineWidth for invalid or non-positive values.
-func NormalizeOutlineWidth(w float32) float32 {
-	if math.IsNaN(float64(w)) || math.IsInf(float64(w), 0) || w <= 0 {
-		return DefaultOutlineWidth
-	}
-	d := float32(math.Round(float64(w)))
-	if d < MinOutlineWidth {
-		return MinOutlineWidth
-	}
-	if d > MaxOutlineWidth {
-		return MaxOutlineWidth
-	}
-	return d
-}
-
-// EffectiveOutlineWidth returns the outline panel width in DIPs (248 when unset).
-func (p *Prefs) EffectiveOutlineWidth() float32 {
-	if p == nil {
-		return DefaultOutlineWidth
-	}
-	return NormalizeOutlineWidth(p.OutlineWidth)
-}
-
-// NormalizeAssistantWidth clamps width to [MinAssistantWidth, MaxAssistantWidth]
-// rounded to whole DIPs, returning DefaultAssistantWidth for invalid or non-positive values.
-func NormalizeAssistantWidth(w float32) float32 {
-	if math.IsNaN(float64(w)) || math.IsInf(float64(w), 0) || w <= 0 {
-		return DefaultAssistantWidth
-	}
-	d := float32(math.Round(float64(w)))
-	if d < MinAssistantWidth {
-		return MinAssistantWidth
-	}
-	if d > MaxAssistantWidth {
-		return MaxAssistantWidth
-	}
-	return d
-}
-
-// EffectiveAssistantWidth returns the assistant panel width in DIPs (380 when unset).
-func (p *Prefs) EffectiveAssistantWidth() float32 {
-	if p == nil {
-		return DefaultAssistantWidth
-	}
-	return NormalizeAssistantWidth(p.AssistantWidth)
-}
-
 // NormalizeSidebarWidth clamps width to [MinSidebarWidth, MaxSidebarWidth]
 // rounded to whole DIPs, returning DefaultSidebarWidth for invalid or non-positive values.
 func NormalizeSidebarWidth(w float32) float32 {
@@ -471,26 +592,12 @@ func (p *Prefs) EffectiveSidebarWidth() float32 {
 	return NormalizeSidebarWidth(p.SidebarWidth)
 }
 
-// OutlineOnRight reports whether the outline panel sits on the right side of the page.
-func (p *Prefs) OutlineOnRight() bool {
-	return p != nil && p.OutlinePosition == "right"
-}
-
 func (p *Prefs) normalize() {
-	if p.AI.Protocol != "responses" && p.AI.Protocol != "chat-completions" {
-		p.AI.Protocol = ""
-	}
-	if p.AI.WritePolicy != AIWriteAsk && p.AI.WritePolicy != AIWriteAuto {
-		p.AI.WritePolicy = ""
-	}
 	if p.Language != "zh-Hans" && p.Language != "zh-Hant" && p.Language != "en" {
 		p.Language = ""
 	}
 	if p.LineEnding != "lf" && p.LineEnding != "crlf" {
 		p.LineEnding = ""
-	}
-	if p.CloseBehavior != CloseBehaviorTray && p.CloseBehavior != CloseBehaviorQuit {
-		p.CloseBehavior = ""
 	}
 	if _, ok := fontFamilies[p.Font]; !ok {
 		p.Font = ""
@@ -504,27 +611,11 @@ func (p *Prefs) normalize() {
 	if p.SidebarDensity != "compact" && p.SidebarDensity != "comfortable" {
 		p.SidebarDensity = ""
 	}
-	if p.OutlineDensity != "compact" && p.OutlineDensity != "comfortable" {
-		p.OutlineDensity = ""
+	if !IsValidTheme(p.Theme) {
+		p.Theme = ""
 	}
-	if p.OutlinePosition != "right" {
-		p.OutlinePosition = ""
-	}
-	if p.OutlineWidth != 0 {
-		w := NormalizeOutlineWidth(p.OutlineWidth)
-		if w == DefaultOutlineWidth {
-			p.OutlineWidth = 0
-		} else {
-			p.OutlineWidth = w
-		}
-	}
-	if p.AssistantWidth != 0 {
-		w := NormalizeAssistantWidth(p.AssistantWidth)
-		if w == DefaultAssistantWidth {
-			p.AssistantWidth = 0
-		} else {
-			p.AssistantWidth = w
-		}
+	if p.SidebarTab != SidebarTabFiles && p.SidebarTab != SidebarTabOutline {
+		p.SidebarTab = ""
 	}
 	if p.SidebarWidth != 0 {
 		w := NormalizeSidebarWidth(p.SidebarWidth)
@@ -550,58 +641,154 @@ func (p *Prefs) normalize() {
 	}
 	p.CodeMaxHeight = sanitizeMaxHeight(p.CodeMaxHeight)
 	p.ImageMaxHeight = sanitizeMaxHeight(p.ImageMaxHeight)
-	p.ToolbarItems = NormalizeToolbarItems(p.ToolbarItems)
-	if d := strings.TrimSpace(p.SpacesDir); d != "" {
-		d = filepath.Clean(d)
-		if filepath.IsAbs(d) {
-			p.SpacesDir = d
-		} else {
-			p.SpacesDir = ""
-		}
-	} else {
-		p.SpacesDir = ""
+
+	if !slices.Contains(ImageInsertModes, p.ImageInsertMode) {
+		p.ImageInsertMode = ""
 	}
-	if !p.PetCustomPos {
-		p.PetPosX = 0
-		p.PetPosY = 0
-	} else {
-		p.PetPosX = clampUnitFloat32(p.PetPosX)
-		p.PetPosY = clampUnitFloat32(p.PetPosY)
+	if !slices.Contains(ImageAssetsStyles, p.ImageAssetsStyle) {
+		p.ImageAssetsStyle = ""
 	}
+	if !slices.Contains(ImageClipboardFallbacks, p.ImageClipboardFallback) {
+		p.ImageClipboardFallback = ""
+	}
+
+	if clean, ok := cleanAbsProjectPath(p.LastProject); ok {
+		p.LastProject = clean
+	} else {
+		p.LastProject = ""
+	}
+	p.RecentProjects = normalizeRecentProjects(p.RecentProjects)
+	p.ProjectSessions = normalizeProjectSessions(p.ProjectSessions)
 }
 
-func clampUnitFloat32(v float32) float32 {
-	if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) || v < 0 {
-		return 0
+func cleanAbsProjectPath(dir string) (string, bool) {
+	d := strings.TrimSpace(dir)
+	if d == "" {
+		return "", false
 	}
-	if v > 1 {
-		return 1
+	d = filepath.Clean(d)
+	if !filepath.IsAbs(d) {
+		return "", false
 	}
-	return v
+	return d, true
 }
 
-// NormalizeToolbarItems copies the supported items in order. Actions occur at
-// most once, while a separator can mark any number of group boundaries.
-func NormalizeToolbarItems(items []string) []string {
+func sameProjectPath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+func normalizeRecentProjects(items []string) []string {
 	if len(items) == 0 {
 		return nil
 	}
-	seen := make(map[string]struct{}, len(items))
-	out := make([]string, 0, len(items))
-	for _, id := range items {
-		if !IsValidToolbarItem(id) {
+	out := make([]string, 0, min(len(items), MaxRecentProjects))
+	for _, item := range items {
+		c, ok := cleanAbsProjectPath(item)
+		if !ok {
 			continue
 		}
-		if _, dup := seen[id]; dup && id != ToolbarSeparator {
+		dup := false
+		for _, prev := range out {
+			if sameProjectPath(prev, c) {
+				dup = true
+				break
+			}
+		}
+		if dup {
 			continue
 		}
-		seen[id] = struct{}{}
-		out = append(out, id)
+		out = append(out, c)
+		if len(out) >= MaxRecentProjects {
+			break
+		}
 	}
 	if len(out) == 0 {
 		return nil
 	}
 	return out
+}
+
+func normalizeProjectSessions(in map[string]ProjectSession) map[string]ProjectSession {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]ProjectSession, len(in))
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		c, ok := cleanAbsProjectPath(k)
+		if !ok {
+			continue
+		}
+		if runtime.GOOS == "windows" {
+			dup := false
+			for existing := range out {
+				if sameProjectPath(existing, c) {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+		}
+		out[c] = normalizeProjectSession(in[k])
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func normalizeProjectSession(s ProjectSession) ProjectSession {
+	s.LastDoc = cleanSessionRelPath(s.LastDoc)
+	if s.SidebarTab != SidebarTabFiles && s.SidebarTab != SidebarTabOutline {
+		s.SidebarTab = ""
+	}
+	if len(s.ExpandedDirs) > 0 {
+		seen := make(map[string]struct{}, len(s.ExpandedDirs))
+		dirs := make([]string, 0, len(s.ExpandedDirs))
+		for _, d := range s.ExpandedDirs {
+			c := cleanSessionRelPath(d)
+			if c == "" {
+				continue
+			}
+			if _, dup := seen[c]; dup {
+				continue
+			}
+			seen[c] = struct{}{}
+			dirs = append(dirs, c)
+		}
+		if len(dirs) > 0 {
+			s.ExpandedDirs = dirs
+		} else {
+			s.ExpandedDirs = nil
+		}
+	} else {
+		s.ExpandedDirs = nil
+	}
+	return s
+}
+
+func cleanSessionRelPath(rel string) string {
+	s := strings.TrimSpace(filepath.ToSlash(rel))
+	if s == "" || path.IsAbs(s) || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" {
+		return ""
+	}
+	c := path.Clean(s)
+	if c == "." || c == ".." || strings.HasPrefix(c, "../") || strings.HasPrefix(c, "/") {
+		return ""
+	}
+	return c
 }
 
 func sanitizeMaxHeight(h float32) float32 {

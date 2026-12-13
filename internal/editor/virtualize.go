@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/tex"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/tex"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -224,9 +224,6 @@ func (e *Editor) cachedTableNaturalWidths(b *document.Block, padX float32) cache
 		return cachedTableWidths{allEmpty: true}
 	}
 	fontSize := float32(14) * e.zoomFactor()
-	if e.mapTablePreview {
-		fontSize = mapCellFont
-	}
 	stamp := tableStamp(b)
 	if cached, ok := e.tableWidths[b.ID]; ok && cached.cols == cols && cached.padX == padX && cached.fontSize == fontSize && cached.stamp == stamp {
 		return cached
@@ -441,7 +438,7 @@ func distributeTableWidths(cw cachedTableWidths, w float32) []float32 {
 // its columns or formulas naturally exceed the standard prose column, while
 // keeping margins for its left block handle and right bookmark mark.
 func (e *Editor) tableSpan(b *document.Block, pageW, bodyW float32) (x, w float32) {
-	if b == nil || b.Kind != "table" || b.Indent > 0 || e.printing || e.mapTablePreview || len(b.Children) == 0 || len(b.Children[0].Children) == 0 {
+	if b == nil || b.Kind != "table" || b.Indent > 0 || e.printing || len(b.Children) == 0 || len(b.Children[0].Children) == 0 {
 		return e.padding, bodyW
 	}
 	availW := max(bodyW, pageW-160)
@@ -482,9 +479,6 @@ func (e *Editor) layoutTable(b *document.Block, x, y, w float32, canDefer bool, 
 	}
 	z := e.zoomFactor()
 	padX, padY, minRow, extra := float32(14)*z, float32(7)*z, float32(42)*z, float32(4)*z
-	if e.mapTablePreview {
-		padX, padY, minRow, extra = mapCellX, mapCellY, mapCellMinRow, 2*mapCellY
-	}
 	start := y
 	y += 22
 	top := y
@@ -662,10 +656,6 @@ func (e *Editor) blockMetrics(b *document.Block, w float32, header bool) blockMe
 	}
 	if b.Kind == "cell" {
 		m.font.Size, m.font.LineHeight = 14*z, 22.0/14
-		if e.mapTablePreview {
-			m.font.Size, m.font.LineHeight = mapCellFont, 1.25
-			m.bottom, m.gap = 0, 0
-		}
 	}
 	switch b.Kind {
 	case "heading":
@@ -827,10 +817,6 @@ func (e *Editor) blockSpans(b *document.Block, font textlayout.Font, header bool
 		if len(attrs) > 0 {
 			span.Style = mygostyle.Of(attrs...)
 		}
-		if style.Link == "" && !style.Code && !style.Kbd && b.Kind != "code" && b.Kind != "raw" && b.Kind != "math" && strings.ContainsAny(run.Text, "[#") {
-			spans = append(spans, e.wikiSpans(span, run, b.Kind, font.Size, theme)...)
-			continue
-		}
 		spans = append(spans, span)
 	}
 	if b.Kind != "math" && b.Kind != "raw" {
@@ -894,7 +880,7 @@ func (e *Editor) estimateBlockHeight(b *document.Block, font textlayout.Font, sh
 	stamp := makeRunsStamp(b.Runs)
 	if e.heightHints != nil {
 		if hint, ok := e.heightHints[b.ID]; ok && hint.width == shapeWidth && hint.fontHash == fHash && hint.stamp == stamp {
-			if b.Kind == "math" || isMermaidBlock(b) || isWhiteboardBlock(b) {
+			if b.Kind == "math" || isMermaidBlock(b) {
 				return max(hint.height, 40)
 			}
 			return max(hint.height, lineH)
@@ -908,7 +894,7 @@ func (e *Editor) estimateBlockHeight(b *document.Block, font textlayout.Font, sh
 		e.heightHints[b.ID] = heightHint{width: shapeWidth, height: est, fontHash: fHash, stamp: stamp, exact: false}
 		return est
 	}
-	if isMermaidBlock(b) || isWhiteboardBlock(b) {
+	if isMermaidBlock(b) {
 		est := float32(180 + 8)
 		if e.heightHints == nil {
 			e.heightHints = make(map[string]heightHint, 64)
@@ -1383,12 +1369,9 @@ func (e *Editor) materializeRows(targets []int, theme *ui.Theme) int {
 			newH, wellOff = e.mermaidRow(r, h, m.gap)
 			r.rect.H = newH
 		}
-		if isWhiteboardBlock(b) {
-			newH = e.whiteboardRow(r, e.layoutOptions(), m.gap)
-		}
 		if canDeferKind(b.Kind) {
 			hintH := h
-			if b.Kind == "math" || isMermaidBlock(b) || isWhiteboardBlock(b) {
+			if b.Kind == "math" || isMermaidBlock(b) {
 				hintH = newH
 			}
 			e.recordExactHeight(b.ID, e.hintWidthFor(b, m.shapeWidth), hintH, m.font, b.Runs)
@@ -1403,10 +1386,7 @@ func (e *Editor) materializeRows(targets []int, theme *ui.Theme) int {
 			} else {
 				dc.rect.H = newH - m.gap
 			}
-			if isWhiteboardBlock(b) {
-				dc.boardEditing = r.boardEditing
-				dc.rect = r.boardRect
-			} else if isMermaidBlock(b) {
+			if isMermaidBlock(b) {
 				dc.mermaidHidden = r.mermaidHidden
 				dc.mermaidWellOff = wellOff
 			} else if b.Kind == "code" {
@@ -1521,7 +1501,7 @@ func (e *Editor) trimShapeCacheOutside(winTop, winBottom float32) {
 			if c.row >= 0 && c.row < len(e.rows) {
 				r = e.indexedRow(c.row)
 			}
-			if r != nil && r.leaf.Block != nil && (r.leaf.Block.Kind == "math" || isMermaidBlock(r.leaf.Block) || isWhiteboardBlock(r.leaf.Block)) {
+			if r != nil && r.leaf.Block != nil && (r.leaf.Block.Kind == "math" || isMermaidBlock(r.leaf.Block)) {
 				e.recordExactHeight(c.id, hw, r.rect.H, cached.key.font, cached.runs)
 			} else {
 				_, h := cached.layout.Size()

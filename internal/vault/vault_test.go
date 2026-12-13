@@ -23,17 +23,41 @@ func TestResolve(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Read(filepath.Join(blocker, "space"), "Welcome.md"); err == nil || errors.Is(err, os.ErrNotExist) {
+	if _, err := Read(filepath.Join(blocker, "project"), "Welcome.md"); err == nil || errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Read through file ancestor = %v, want non-ErrNotExist error", err)
 	}
 }
 
-func TestListSkipsHiddenAndNonMarkdown(t *testing.T) {
+func TestListSkipsHiddenAssetsAndNonMarkdown(t *testing.T) {
 	root := t.TempDir()
-	for _, p := range []string{"b.md", "A.md", "notes/z.MD", "notes/deep/y.md", "pack.mdz", ".git/c.md", ".hidden.md", "img.png", "node_modules/x.md"} {
+	files := []string{
+		"b.md",
+		"A.markdown",
+		"notes/z.MD",
+		"notes/deep/y.mdx",
+		"legacy.arcmd",
+		"board.excalidraw",
+		"board.excalidraw.svg",
+		"paper.pdf",
+		"page.html",
+		"page.htm",
+		"book.epub",
+		"pack.mdz",
+		".git/c.md",
+		".hidden.md",
+		"img.png",
+		"node_modules/x.md",
+		"assets/embedded.md",
+		"notes/z.assets/inside.md",
+	}
+	for _, p := range files {
 		full := filepath.Join(root, filepath.FromSlash(p))
-		os.MkdirAll(filepath.Dir(full), 0o755)
-		os.WriteFile(full, []byte("x"), 0o644)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	docs, err := List(root)
 	if err != nil {
@@ -43,15 +67,24 @@ func TestListSkipsHiddenAndNonMarkdown(t *testing.T) {
 	for _, d := range docs {
 		paths = append(paths, d.Path)
 	}
-	want := []string{"A.md", "b.md", "pack.mdz", "notes/z.MD", "notes/deep/y.md"}
+	want := []string{"A.markdown", "b.md", "notes/z.MD", "notes/deep/y.mdx"}
 	if !slices.Equal(paths, want) {
 		t.Errorf("List = %q, want %q", paths, want)
 	}
-	if !IsMDZ("pack.mdz") || !IsMDZ("dir/PACK.MDZ") || IsMDZ(".mdz") || IsMDZ("note.md") {
-		t.Errorf("IsMDZ classification unexpected")
+
+	for _, md := range []string{"a.md", "dir/B.MARKDOWN", "post.mdx", "schema.db.md"} {
+		if !IsMarkdown(md) || !IsDocument(md) {
+			t.Errorf("expected %q to be recognized as Markdown", md)
+		}
 	}
-	if !IsDocument("pack.mdz") {
-		t.Errorf("IsDocument(pack.mdz) = false, want true")
+	for _, nonMD := range []string{
+		".md", ".markdown", ".mdx",
+		"note.arcmd", "board.excalidraw", "board.excalidraw.svg",
+		"paper.pdf", "page.html", "page.htm", "book.epub", "pack.mdz", "pic.png",
+	} {
+		if IsMarkdown(nonMD) || IsDocument(nonMD) {
+			t.Errorf("expected %q NOT to be recognized as Markdown", nonMD)
+		}
 	}
 }
 
@@ -81,12 +114,30 @@ func TestCreateWriteRead(t *testing.T) {
 
 func TestTreeAndMoves(t *testing.T) {
 	root := t.TempDir()
-	for _, p := range []string{"b.md", "Zed/a.md", "alpha/x.md", "alpha/deep/y.md", ".git/c.md", "img.png"} {
+	for _, p := range []string{
+		"b.md",
+		"Zed/a.md",
+		"alpha/x.md",
+		"alpha/deep/y.md",
+		"assets/logo.png",
+		"b.assets/pic.png",
+		".git/c.md",
+		"node_modules/pkg/readme.md",
+		"img.png",
+		"paper.pdf",
+		"legacy.arcmd",
+	} {
 		full := filepath.Join(root, filepath.FromSlash(p))
-		os.MkdirAll(filepath.Dir(full), 0o755)
-		os.WriteFile(full, []byte("x"), 0o644)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	os.Mkdir(filepath.Join(root, "empty"), 0o755)
+	if err := os.Mkdir(filepath.Join(root, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	nodes, err := Tree(root)
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +148,9 @@ func TestTreeAndMoves(t *testing.T) {
 	}
 	if !slices.Equal(top, []string{"alpha", "empty", "Zed", "b.md"}) {
 		t.Errorf("top = %q", top)
+	}
+	if Find(nodes, "assets") != nil || Find(nodes, "b.assets") != nil {
+		t.Errorf("Tree exposed assets directory: %+v", nodes)
 	}
 	if n := Find(nodes, "alpha/deep/y.md"); n == nil || n.Title() != "y" {
 		t.Errorf("Find = %+v", n)
@@ -125,73 +179,50 @@ func TestTreeAndMoves(t *testing.T) {
 	}
 }
 
-func TestNativeDocumentsAndExclusiveCreation(t *testing.T) {
+func TestCreateFileMarkdownOnlyAndExclusiveCreation(t *testing.T) {
 	root := t.TempDir()
-	first, err := CreateFile(root, "", "Note", ".arcmd", `{"version":1}`)
-	if err != nil {
-		t.Fatal(err)
+	first, err := CreateFile(root, "", "Note", ".md", "# One\n")
+	if err != nil || first != "Note.md" {
+		t.Fatalf("CreateFile first = %q, %v", first, err)
 	}
-	second, err := CreateFile(root, "", "Note", ".arcmd", `{"version":2}`)
-	if err != nil || first == second {
-		t.Fatal("collision", err)
-	}
-	docs, err := List(root)
-	if err != nil || len(docs) != 2 {
-		t.Fatal("native listing", err)
-	}
-	renamed, err := Rename(root, first, "Changed")
-	if err != nil || renamed != "Changed.arcmd" {
-		t.Fatal("native rename", renamed, err)
-	}
-	if IsMarkdown(renamed) || !IsDocument(renamed) {
-		t.Fatal("native format classification")
-	}
-}
-
-func TestWhiteboardDocumentsCreateListRenameMove(t *testing.T) {
-	root := t.TempDir()
-	first, err := CreateFile(root, "Design", "System", ".excalidraw", `{"type":"excalidraw","version":2,"elements":[]}`)
-	if err != nil || first != "Design/System.excalidraw" {
-		t.Fatalf("CreateFile = %q, %v", first, err)
-	}
-	second, err := CreateFile(root, "Design", "System", ".excalidraw", `{"type":"excalidraw","version":2,"elements":[]}`)
-	if err != nil || second != "Design/System 2.excalidraw" {
+	second, err := CreateFile(root, "", "Note", ".md", "# Two\n")
+	if err != nil || second != "Note 2.md" {
 		t.Fatalf("CreateFile collision = %q, %v", second, err)
 	}
-	if !IsWhiteboard(first) || !IsDocument(first) || IsMarkdown(first) {
-		t.Fatalf("classification wrong for %q", first)
+	mdx, err := CreateFile(root, "Posts", "Guide", ".mdx", "# Guide\n")
+	if err != nil || mdx != "Posts/Guide.mdx" {
+		t.Fatalf("CreateFile mdx = %q, %v", mdx, err)
+	}
+	for _, badExt := range []string{".arcmd", ".excalidraw", ".excalidraw.svg", ".pdf", ".html", ".epub", ".mdz", ".txt"} {
+		if _, err := CreateFile(root, "", "Bad", badExt, "x"); err == nil {
+			t.Errorf("CreateFile accepted unsupported extension %q", badExt)
+		}
 	}
 	docs, err := List(root)
-	if err != nil || len(docs) != 2 {
+	if err != nil || len(docs) != 3 {
 		t.Fatalf("List = %+v, %v", docs, err)
 	}
-	renamed, err := Rename(root, first, "Arch")
-	if err != nil || renamed != "Design/Arch.excalidraw" {
+	renamed, err := Rename(root, first, "Changed")
+	if err != nil || renamed != "Changed.md" {
 		t.Fatalf("Rename = %q, %v", renamed, err)
 	}
-	moved, err := Move(root, renamed, "")
-	if err != nil || moved != "Arch.excalidraw" {
-		t.Fatalf("Move = %q, %v", moved, err)
+	renamedExt, err := Rename(root, renamed, "Changed.markdown")
+	if err != nil || renamedExt != "Changed.markdown" {
+		t.Fatalf("Rename markdown ext = %q, %v", renamedExt, err)
 	}
 }
 
-func TestAmphibiousWhiteboardSVGVaultAndAssetsTree(t *testing.T) {
+func TestExclusiveDocAssetsAndAssetsTree(t *testing.T) {
 	root := t.TempDir()
-	svgPayload := `<svg xmlns="http://www.w3.org/2000/svg"></svg>`
-	rel, err := CreateFile(root, "Design", "Flow", ExtWhiteboard, svgPayload)
-	if err != nil || rel != "Design/Flow.excalidraw.svg" {
-		t.Fatalf("CreateFile = %q, %v", rel, err)
-	}
-	if !IsWhiteboard(rel) || !IsWhiteboardSVG(rel) || !IsDocument(rel) || Title(rel) != "Flow" {
-		t.Fatalf("classification/Title failed for %q", rel)
-	}
-	if err := Write(root, "assets/Inline-Board.excalidraw.svg", svgPayload); err != nil {
+	if err := Write(root, "Design/Flow.md", "# Flow\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Write(root, "Design/Flow.assets/PerDoc-Board.excalidraw.svg", svgPayload); err != nil {
+	if err := Write(root, "assets/logo.png", "png"); err != nil {
 		t.Fatal(err)
 	}
-	// Tree hides assets/ and *.assets/ from the sidebar while List still includes *.excalidraw.svg for search/QA.
+	if err := Write(root, "Design/Flow.assets/diagram.png", "png"); err != nil {
+		t.Fatal(err)
+	}
 	tree, err := Tree(root)
 	if err != nil {
 		t.Fatal(err)
@@ -199,44 +230,17 @@ func TestAmphibiousWhiteboardSVGVaultAndAssetsTree(t *testing.T) {
 	if Find(tree, "assets") != nil || Find(tree, "Design/Flow.assets") != nil {
 		t.Fatalf("expected Tree to skip assets and *.assets folders, got %+v", tree)
 	}
-	if aRel, _, ok := ExclusiveDocAssets(root, "Design/Flow.excalidraw.svg"); !ok || aRel != "Design/Flow.assets" {
+	if aRel, _, ok := ExclusiveDocAssets(root, "Design/Flow.md"); !ok || aRel != "Design/Flow.assets" {
 		t.Fatalf("ExclusiveDocAssets = %q, %v; want Design/Flow.assets, true", aRel, ok)
 	}
-	if err := Write(root, "Design/Flow.md", "# Sibling\n"); err != nil {
+	if err := Write(root, "Design/Flow.markdown", "# Sibling\n"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := ExclusiveDocAssets(root, "Design/Flow.excalidraw.svg"); ok {
+	if _, _, ok := ExclusiveDocAssets(root, "Design/Flow.md"); ok {
 		t.Fatal("ExclusiveDocAssets should be false when another sibling document shares the same stem")
 	}
-	_ = os.Remove(filepath.Join(root, "Design", "Flow.md"))
-	docs, err := List(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	foundAsset, foundPerDocAsset := false, false
-	for _, d := range docs {
-		if d.Path == "assets/Inline-Board.excalidraw.svg" {
-			foundAsset = true
-		}
-		if d.Path == "Design/Flow.assets/PerDoc-Board.excalidraw.svg" {
-			foundPerDocAsset = true
-		}
-	}
-	if !foundAsset || !foundPerDocAsset {
-		t.Fatalf("expected List to include assets and *.assets whiteboards: %+v", docs)
-	}
-
-	renamed, err := Rename(root, rel, "Architecture")
-	if err != nil || renamed != "Design/Architecture.excalidraw.svg" {
-		t.Fatalf("Rename = %q, %v", renamed, err)
-	}
-	dst := t.TempDir()
-	if err := Write(dst, "Architecture.excalidraw.svg", svgPayload); err != nil {
-		t.Fatal(err)
-	}
-	dest, _, err := MoveTo(root, renamed, dst, "")
-	if err != nil || dest != "Architecture 2.excalidraw.svg" {
-		t.Fatalf("MoveTo = %q, %v", dest, err)
+	if _, _, ok := ExclusiveDocAssets(root, "Design/Flow.md", "Flow.markdown"); !ok {
+		t.Fatal("ExclusiveDocAssets should succeed when sibling is ignored")
 	}
 }
 
@@ -270,107 +274,6 @@ func TestWritePreservesHardLinks(t *testing.T) {
 	}
 }
 
-func TestPDFDocuments(t *testing.T) {
-	root := t.TempDir()
-	if err := Write(root, "Papers/Attention.pdf", "%PDF-1.4"); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(root, "assets/Embedded.pdf", "%PDF-1.4"); err != nil {
-		t.Fatal(err)
-	}
-	if !IsPDF("Papers/Attention.pdf") || !IsDocument("Papers/Attention.pdf") || IsMarkdown("Papers/Attention.pdf") || IsPDF(".pdf") {
-		t.Fatal("IsPDF classification mismatch")
-	}
-	nodes, err := Tree(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if Find(nodes, "Papers/Attention.pdf") == nil || Find(nodes, "assets/Embedded.pdf") != nil {
-		t.Fatalf("unexpected Tree visibility for PDFs: %+v", nodes)
-	}
-	renamed, err := Rename(root, "Papers/Attention.pdf", "Transformers")
-	if err != nil || renamed != "Papers/Transformers.pdf" {
-		t.Fatalf("Rename PDF = %q, %v", renamed, err)
-	}
-	dup, err := Copy(root, renamed, "Papers")
-	if err != nil || dup != "Papers/Transformers 2.pdf" {
-		t.Fatalf("Copy PDF = %q, %v", dup, err)
-	}
-}
-
-func TestBookDocumentsHTMLAndEPUB(t *testing.T) {
-	root := t.TempDir()
-	if err := Write(root, "Books/Guide.epub", "PK\x03\x04"); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(root, "Web/Article.html", "<h1>Hi</h1>"); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(root, "Web/Legacy.HTM", "<p>Hi</p>"); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(root, "assets/Embedded.epub", "PK\x03\x04"); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"Books/Guide.epub", "Web/Article.html", "Web/Legacy.HTM"} {
-		if !IsBook(p) || !IsDocument(p) || IsMarkdown(p) || IsPDF(p) {
-			t.Fatalf("classification mismatch for %q", p)
-		}
-	}
-	if !IsEPUB("Books/Guide.epub") || IsHTML("Books/Guide.epub") {
-		t.Fatal("EPUB vs HTML mismatch")
-	}
-	if !IsHTML("Web/Article.html") || !IsHTML("Web/Legacy.HTM") || IsEPUB("Web/Article.html") {
-		t.Fatal("HTML vs EPUB mismatch")
-	}
-	if IsBook(".html") || IsBook(".htm") || IsBook(".epub") {
-		t.Fatal("dotfiles without stem must not be classified as books")
-	}
-	nodes, err := Tree(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if Find(nodes, "Books/Guide.epub") == nil || Find(nodes, "Web/Article.html") == nil || Find(nodes, "assets/Embedded.epub") != nil {
-		t.Fatalf("unexpected Tree visibility for books: %+v", nodes)
-	}
-	renamed, err := Rename(root, "Web/Article.html", "Report")
-	if err != nil || renamed != "Web/Report.html" {
-		t.Fatalf("Rename HTML = %q, %v", renamed, err)
-	}
-	dup, err := Copy(root, "Books/Guide.epub", "Books")
-	if err != nil || dup != "Books/Guide 2.epub" {
-		t.Fatalf("Copy EPUB = %q, %v", dup, err)
-	}
-}
-
-func TestDatabaseDocuments(t *testing.T) {
-	root := t.TempDir()
-	rel, err := CreateFile(root, "Projects", "Roadmap", ExtDatabase, "# Roadmap\n")
-	if err != nil || rel != "Projects/Roadmap.db.md" {
-		t.Fatalf("CreateFile = %q, %v", rel, err)
-	}
-	if FileExt(rel) != ".db.md" {
-		t.Fatalf("FileExt(%q) = %q, want .db.md", rel, FileExt(rel))
-	}
-	if !IsDatabase(rel) || !IsDocument(rel) || IsMarkdown(rel) || Title(rel) != "Roadmap" {
-		t.Fatalf("classification/Title failed for %q", rel)
-	}
-	if IsDatabase(".db.md") || IsDocument(".db.md") || IsMarkdown(".db.md") {
-		t.Fatal("bare .db.md should not be classified as a document")
-	}
-	docs, err := List(root)
-	if err != nil || len(docs) != 1 || docs[0].Path != rel {
-		t.Fatalf("List = %+v, %v", docs, err)
-	}
-	renamed, err := Rename(root, rel, "Backlog")
-	if err != nil || renamed != "Projects/Backlog.db.md" {
-		t.Fatalf("Rename = %q, %v", renamed, err)
-	}
-	if !IsDatabase(renamed) {
-		t.Fatalf("renamed file lost database classification: %q", renamed)
-	}
-}
-
 func TestSanitizeName(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -383,7 +286,7 @@ func TestSanitizeName(t *testing.T) {
 		{"NUL.tar.gz", "_NUL.tar.gz"},
 		{"lpt1.md", "_lpt1.md"},
 		{"COM0", "_COM0"},
-		{"com9.arcmd", "_com9.arcmd"},
+		{"com9.md", "_com9.md"},
 		{"COM\u00b9", "_COM\u00b9"},
 		{"com\u00b2.md", "_com\u00b2.md"},
 		{"lpt\u00b3.txt", "_lpt\u00b3.txt"},
@@ -412,7 +315,7 @@ func TestListStatAndTreeModified(t *testing.T) {
 	if err := Write(root, "Alpha.md", "hello world"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Write(root, "Folder/Nested.arcmd", `{"version":1}`); err != nil {
+	if err := Write(root, "Folder/Nested.markdown", "# Nested\n"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, "Empty"), 0o755); err != nil {
@@ -445,8 +348,8 @@ func TestListStatAndTreeModified(t *testing.T) {
 	if _, ok := byPath["Alpha.md"]; !ok {
 		t.Fatal("ListStat missed Alpha.md")
 	}
-	if _, ok := byPath["Folder/Nested.arcmd"]; !ok {
-		t.Fatal("ListStat missed Folder/Nested.arcmd")
+	if _, ok := byPath["Folder/Nested.markdown"]; !ok {
+		t.Fatal("ListStat missed Folder/Nested.markdown")
 	}
 	if _, ok := byPath["Escape.md"]; ok {
 		t.Fatal("ListStat exposed outside symlink")
@@ -462,7 +365,7 @@ func TestListStatAndTreeModified(t *testing.T) {
 		t.Fatal(err)
 	}
 	alphaNode := Find(nodes, "Alpha.md")
-	nestedNode := Find(nodes, "Folder/Nested.arcmd")
+	nestedNode := Find(nodes, "Folder/Nested.markdown")
 	folderNode := Find(nodes, "Folder")
 	emptyNode := Find(nodes, "Empty")
 	if alphaNode == nil || nestedNode == nil || folderNode == nil || emptyNode == nil {
@@ -515,14 +418,14 @@ func TestDocSubdirAssetsHelpersAndCustomAssetsName(t *testing.T) {
 		t.Fatalf("ExclusiveDocSubdirAssets = %q, %q, %v", rel, full, ok)
 	}
 	// Sibling with the same stem (case-insensitively) denies exclusivity.
-	if err := Write(root, "notes/plan.arcmd", `{}`); err != nil {
+	if err := Write(root, "notes/plan.mdx", "# Sibling\n"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := ExclusiveDocSubdirAssets(root, "notes/Plan.md", "images"); ok {
 		t.Fatal("ExclusiveDocSubdirAssets should be false when sibling shares stem")
 	}
 	// ignoreBase lets a rename/check exclude a known file.
-	if _, _, ok := ExclusiveDocSubdirAssets(root, "notes/Plan.md", "images", "plan.arcmd"); !ok {
+	if _, _, ok := ExclusiveDocSubdirAssets(root, "notes/Plan.md", "images", "plan.mdx"); !ok {
 		t.Fatal("ExclusiveDocSubdirAssets should succeed when sibling is ignored")
 	}
 }

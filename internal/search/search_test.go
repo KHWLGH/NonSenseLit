@@ -10,7 +10,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/Ciao1019/ArcMD/internal/vault"
+	"github.com/KHWLGH/NonSenseLit/internal/vault"
 )
 
 // plain treats a file's content as its text, counting reads.
@@ -21,11 +21,7 @@ func (p *plain) extract(name, content string) (Extracted, error) {
 	if strings.Contains(content, "BROKEN") {
 		return Extracted{}, errors.New("broken")
 	}
-	icon, _, _ := strings.Cut(content, "ICON:")
-	if !strings.Contains(content, "ICON:") {
-		icon = ""
-	}
-	return Extracted{Text: content, Icon: icon}, nil
+	return Extracted{Text: content}, nil
 }
 
 func TestExplicitFilesDoNotScanTheirParents(t *testing.T) {
@@ -57,12 +53,13 @@ func write(t *testing.T, root, rel, text string) {
 
 func TestRefreshAndSearch(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
-	write(t, a, "Notes.arcmd", "Quiet writing\nA calm place to write.")
+	write(t, a, "Notes.md", "Quiet writing\nA calm place to write.")
 	write(t, a, "Journal/Day.md", "Nothing here")
 	write(t, a, ".hidden/Secret.md", "calm")
+	write(t, a, "assets/ignore.md", "calm")
 	write(t, a, "image.png", "calm")
-	write(t, a, "Bad.arcmd", "calm BROKEN")
-	write(t, b, "Plan.arcmd", "Calm, calm, CALM.")
+	write(t, a, "Bad.markdown", "calm BROKEN")
+	write(t, b, "Plan.mdx", "Calm, calm, CALM.")
 	p := &plain{}
 	roots := []Root{{Space: "a", Path: a}, {Space: "b", Path: b}}
 	ix := Refresh(nil, roots, p.extract)
@@ -74,14 +71,14 @@ func TestRefreshAndSearch(t *testing.T) {
 		t.Fatalf("hits = %+v", hits)
 	}
 	// More matches first.
-	if hits[0].Path != "Plan.arcmd" || hits[0].Space != "b" || hits[0].Count != 3 {
+	if hits[0].Path != "Plan.mdx" || hits[0].Space != "b" || hits[0].Count != 3 {
 		t.Errorf("first hit = %+v", hits[0])
 	}
 	if top := ix.Search("calm", nil, 1); len(top) != 1 || top[0] != hits[0] || cap(top) != 1 {
 		t.Errorf("limited results retain extra hits or lost their ranking: %+v (cap %d)", top, cap(top))
 	}
 	h := hits[1]
-	if h.Path != "Notes.arcmd" || h.Snippet != "A calm place to write." || h.Snippet[h.Match[0]:h.Match[1]] != "calm" {
+	if h.Path != "Notes.md" || h.Snippet != "A calm place to write." || h.Snippet[h.Match[0]:h.Match[1]] != "calm" {
 		t.Errorf("second hit = %+v, match %q", h, h.Snippet[h.Match[0]:h.Match[1]])
 	}
 
@@ -90,23 +87,50 @@ func TestRefreshAndSearch(t *testing.T) {
 	later := time.Now().Add(time.Minute)
 	write(t, a, "Journal/Day.md", "Calm now")
 	os.Chtimes(filepath.Join(a, "Journal/Day.md"), later, later)
-	os.Remove(filepath.Join(b, "Plan.arcmd"))
+	os.Remove(filepath.Join(b, "Plan.mdx"))
 	ix = Refresh(ix, roots, p.extract)
-	if p.reads != 2 { // Day.md, and Bad.arcmd, which never made it in
+	if p.reads != 2 { // Day.md, and Bad.markdown, which never made it in
 		t.Errorf("reads = %d, want 2", p.reads)
 	}
 	hits = ix.Search("calm", nil, 10)
-	if len(hits) != 2 || hits[0].Path != "Notes.arcmd" || hits[1].Path != "Journal/Day.md" {
+	if len(hits) != 2 || hits[0].Path != "Notes.md" || hits[1].Path != "Journal/Day.md" {
 		t.Errorf("after refresh: %+v", hits)
+	}
+}
+
+func TestSingleProjectEmptySpaceAndNilExtract(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "README.md", "# Nonsense Bungaku\nInk on paper.\n")
+	write(t, dir, "chapters/one.md", "Chapter one mentions ink twice: Ink!")
+	cachePath := filepath.Join(t.TempDir(), "search-cache.bin")
+
+	roots := []Root{{Path: dir}} // Space == ""
+	ix, changed := RefreshToCache(nil, roots, cachePath, nil, nil)
+	if !changed || ix.Len() != 2 {
+		t.Fatalf("single-project RefreshToCache: changed=%v len=%d", changed, ix.Len())
+	}
+	if hits := ix.Search("ink", nil, 10); len(hits) != 2 || hits[0].Path != "chapters/one.md" || hits[0].Space != "" {
+		t.Fatalf("single-project Search = %+v", hits)
+	}
+
+	loaded, err := LoadCache(cachePath)
+	if err != nil {
+		t.Fatalf("LoadCache with empty Space failed: %v", err)
+	}
+	if loaded.Len() != 2 || !loaded.Has("", "README.md") {
+		t.Fatalf("loaded empty-Space index mismatch: len=%d has=%v", loaded.Len(), loaded.Has("", "README.md"))
+	}
+	if txt, ok := loaded.TextOf("", "README.md"); !ok || !strings.Contains(txt, "Nonsense Bungaku") {
+		t.Fatalf("TextOf after LoadCache = %q, %v", txt, ok)
 	}
 }
 
 func TestSearchLiveAndLimits(t *testing.T) {
 	a := t.TempDir()
-	write(t, a, "Notes.arcmd", "saved words")
+	write(t, a, "Notes.md", "saved words")
 	p := &plain{}
 	ix := Refresh(nil, []Root{{Space: "a", Path: a}}, p.extract)
-	live := &Live{Space: "a", Path: "Notes.arcmd", Text: "unsaved words"}
+	live := &Live{Space: "a", Path: "Notes.md", Text: "unsaved words"}
 	if hits := ix.Search("unsaved", live, 10); len(hits) != 1 {
 		t.Errorf("live text not searched: %+v", hits)
 	}
@@ -114,8 +138,8 @@ func TestSearchLiveAndLimits(t *testing.T) {
 		t.Errorf("indexed text searched in place of the live: %+v", hits)
 	}
 	// A document not yet indexed is searched too.
-	fresh := &Live{Space: "a", Path: "New.arcmd", Text: "brand new"}
-	if hits := ix.Search("brand", fresh, 10); len(hits) != 1 || hits[0].Path != "New.arcmd" {
+	fresh := &Live{Space: "a", Path: "New.md", Text: "brand new"}
+	if hits := ix.Search("brand", fresh, 10); len(hits) != 1 || hits[0].Path != "New.md" {
 		t.Errorf("new live document: %+v", hits)
 	}
 	if hits := ix.Search("w", nil, 10); hits != nil {
@@ -127,6 +151,40 @@ func TestSearchLiveAndLimits(t *testing.T) {
 	var empty *Index
 	if empty.Search("words", nil, 10) != nil || empty.Len() != 0 {
 		t.Error("nil index")
+	}
+}
+
+func TestSearchLines(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "A.md", "First Line\r\nSecond foo and FOO\r\nThird line\n")
+	write(t, dir, "B.md", "中文 Foo 测试\nNothing here")
+	ix := Refresh(nil, []Root{{Path: dir}}, nil)
+
+	ciHits := ix.SearchLines("foo", false, nil, 10)
+	if len(ciHits) != 2 {
+		t.Fatalf("SearchLines case-insensitive = %+v, want 2 hits", ciHits)
+	}
+	if ciHits[0].Path != "A.md" || ciHits[0].Line != 2 || ciHits[0].Count != 2 || ciHits[0].Text != "Second foo and FOO" {
+		t.Fatalf("first LineHit = %+v", ciHits[0])
+	}
+	if got := ciHits[0].Text[ciHits[0].Match[0]:ciHits[0].Match[1]]; got != "foo" {
+		t.Fatalf("first LineHit match slice = %q, want foo", got)
+	}
+	if ciHits[1].Path != "B.md" || ciHits[1].Line != 1 || ciHits[1].Text[ciHits[1].Match[0]:ciHits[1].Match[1]] != "Foo" {
+		t.Fatalf("second LineHit = %+v", ciHits[1])
+	}
+
+	csHits := ix.SearchLines("FOO", true, nil, 10)
+	if len(csHits) != 1 || csHits[0].Path != "A.md" || csHits[0].Count != 1 {
+		t.Fatalf("SearchLines case-sensitive = %+v", csHits)
+	}
+	if got := csHits[0].Text[csHits[0].Match[0]:csHits[0].Match[1]]; got != "FOO" {
+		t.Fatalf("case-sensitive match slice = %q, want FOO", got)
+	}
+
+	limited := ix.SearchLines("foo", false, nil, 1)
+	if len(limited) != 1 {
+		t.Fatalf("SearchLines limit=1 returned %d hits", len(limited))
 	}
 }
 
@@ -144,34 +202,6 @@ func TestSnippet(t *testing.T) {
 	s, m = snip(strings.Repeat("x", 40)+"hit", 40, 3)
 	if !strings.HasPrefix(s, "…") || s[m[0]:m[1]] != "hit" {
 		t.Errorf("cut start: %q", s)
-	}
-}
-
-// Backlinks, tags and icons come from the same snapshot.
-func TestLinksTagsAndIcons(t *testing.T) {
-	a := t.TempDir()
-	write(t, a, "Plan.arcmd", "🚀ICON:# Plan\nsee [[Notes]] #work")
-	write(t, a, "Notes.arcmd", "# Notes\n[[notes]] self #work/2026 #idea")
-	write(t, a, "Other.arcmd", "nothing #Idea")
-	var p plain
-	ix := Refresh(nil, []Root{{Space: "s", Path: a}}, p.extract)
-	hits := ix.Backlinks("Notes", Live{Space: "s", Path: "Notes.arcmd"}, nil)
-	if len(hits) != 1 || hits[0].Path != "Plan.arcmd" || hits[0].Snippet[hits[0].Match[0]:hits[0].Match[1]] != "[[Notes]]" {
-		t.Fatalf("backlinks = %+v", hits)
-	}
-	live := &Live{Space: "s", Path: "Other.arcmd", Text: "now [[Notes|n]]"}
-	if hits := ix.Backlinks("notes", Live{Space: "s", Path: "Notes.arcmd"}, live); len(hits) != 2 {
-		t.Errorf("live backlink missing: %+v", hits)
-	}
-	if hits := ix.Tagged("#work", nil); len(hits) != 2 {
-		t.Errorf("tagged work = %+v", hits)
-	}
-	tags := ix.Tags(nil)
-	if len(tags) != 3 || tags[0].Name != "idea" || tags[0].Count != 2 {
-		t.Errorf("tags = %+v", tags)
-	}
-	if ix.Icon("s", "Plan.arcmd") != "🚀" || ix.Icon("s", "Notes.arcmd") != "" {
-		t.Error("icons")
 	}
 }
 
@@ -201,7 +231,7 @@ func TestSearchMultiAndDiskCache(t *testing.T) {
 			t.Fatalf("invalid snippet match %q for term %q", sub, h.Term)
 		}
 	}
-	// Literal Search must still reject out-of-order multi-keyword queries (for replace.go).
+	// Literal Search must still reject out-of-order multi-keyword queries.
 	if lit := ix.Search("Beta Alpha", nil, 10); len(lit) != 0 {
 		t.Fatalf("literal Search unexpectedly matched out-of-order terms: %+v", lit)
 	}
@@ -287,7 +317,7 @@ func TestCacheStreamsLargeTextAndRejectsTrailingBytes(t *testing.T) {
 
 func TestSearchUTF8ZeroCopyAndLiveOverlay(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "A.md", "第一行标题\n第二行包含 Windows Direct3D 11 纹理与 [[B]] 链接 #Perf/GPU\n第三行结尾")
+	write(t, dir, "A.md", "第一行标题\n第二行包含 Windows Direct3D 11 纹理说明\n第三行结尾")
 	write(t, dir, "B.md", "普通笔记内容")
 	roots := []Root{{Space: "s", Path: dir}}
 	base := Refresh(nil, roots, func(_, s string) (Extracted, error) { return Extracted{Text: s}, nil })
@@ -320,22 +350,17 @@ func TestSearchUTF8ZeroCopyAndLiveOverlay(t *testing.T) {
 	}
 }
 
-// An extractor may return a frontmatter icon or a short searchable caption
-// sliced from a much larger Markdown file. Check ownership directly so the
-// regression does not depend on GC timing or platform memory counters.
 func TestIndexReleasesExtractionBuffers(t *testing.T) {
-	const icon = "📄"
 	const caption = "caption"
 	dir := t.TempDir()
-	write(t, dir, "Note.md", "icon: "+icon+" "+caption+strings.Repeat(" ", 64<<10))
+	write(t, dir, "Note.md", "lead "+caption+strings.Repeat(" ", 64<<10))
 	roots := []Root{{Space: "sp", Path: dir}}
 	for _, mode := range []string{"memory", "inline", "spilled"} {
 		t.Run(mode, func(t *testing.T) {
-			var srcIcon, srcText string
+			var srcText string
 			extract := func(_, source string) (Extracted, error) {
-				srcIcon = source[len("icon: ") : len("icon: ")+len(icon)]
-				srcText = source[len("icon: ")+len(icon)+1:][:len(caption)]
-				return Extracted{Icon: srcIcon, Text: srcText}, nil
+				srcText = source[len("lead "):][:len(caption)]
+				return Extracted{Text: srcText}, nil
 			}
 			if mode == "spilled" {
 				budget := inlineTextBudget
@@ -347,13 +372,9 @@ func TestIndexReleasesExtractionBuffers(t *testing.T) {
 				path = filepath.Join(t.TempDir(), "search-cache.bin")
 			}
 			ix, _ := RefreshToCache(nil, roots, path, extract, nil)
-			gotIcon := ix.Icon("sp", "Note.md")
 			gotText, ok := ix.TextOf("sp", "Note.md")
-			if !ok || gotText != caption || gotIcon != icon {
-				t.Fatalf("indexed icon %q and text %q, found %t", gotIcon, gotText, ok)
-			}
-			if unsafe.StringData(gotIcon) == unsafe.StringData(srcIcon) {
-				t.Error("indexed icon retains its source buffer")
+			if !ok || gotText != caption {
+				t.Fatalf("indexed text %q, found %t", gotText, ok)
 			}
 			if unsafe.StringData(gotText) == unsafe.StringData(srcText) {
 				t.Error("indexed text retains its source buffer")
@@ -362,28 +383,23 @@ func TestIndexReleasesExtractionBuffers(t *testing.T) {
 	}
 }
 
-func TestDiskBackedCacheSearchBacklinksTagsAndIncrementalRefresh(t *testing.T) {
+func TestDiskBackedCacheSearchAndIncrementalRefresh(t *testing.T) {
 	prevBudget := inlineTextBudget
 	inlineTextBudget = 2048
 	t.Cleanup(func() { inlineTextBudget = prevBudget })
 
 	dir := t.TempDir()
 	cachePath := filepath.Join(t.TempDir(), "search-cache.bin")
-	pad := strings.Repeat("普通知识库段落用于触发磁盘外置缓存路径。\n", 40)
+	pad := strings.Repeat("普通文档段落用于触发磁盘外置缓存路径。\n", 40)
 
-	write(t, dir, "Alpha.md", "🚀\n"+pad+"这里提到关键特性 QuantumCache 以及链接 [[Beta]] 和标签 #Work/2026 #Perf")
-	write(t, dir, "Beta.md", pad+"关于 Beta 的详细说明，包含 #Perf 标签")
-	write(t, dir, "Gamma.md", pad+"第三篇文档同时链接 [[Beta|别名]] 与 [[Alpha#节]]，含关键字 QuantumCache 和 #Archive")
+	write(t, dir, "Alpha.md", pad+"这里提到关键特性 QuantumCache 以及相对链接说明")
+	write(t, dir, "Beta.md", pad+"关于 Beta 的详细说明")
+	write(t, dir, "Gamma.md", pad+"第三篇文档包含别名与关键字 QuantumCache")
 
 	reads := 0
 	extract := func(_, content string) (Extracted, error) {
 		reads++
-		icon := ""
-		if strings.HasPrefix(content, "🚀\n") {
-			icon = "🚀"
-			content = strings.TrimPrefix(content, "🚀\n")
-		}
-		return Extracted{Text: content, Icon: icon}, nil
+		return Extracted{Text: content}, nil
 	}
 	roots := []Root{{Space: "sp", Path: dir}}
 
@@ -406,9 +422,6 @@ func TestDiskBackedCacheSearchBacklinksTagsAndIncrementalRefresh(t *testing.T) {
 		if !idx.Has("sp", "Alpha.md") || idx.Has("sp", "Missing.md") {
 			t.Fatalf("%s: Has mismatch", label)
 		}
-		if got := idx.Icon("sp", "Alpha.md"); got != "🚀" {
-			t.Fatalf("%s: Icon = %q, want 🚀", label, got)
-		}
 		if txt, ok := idx.TextOf("sp", "Beta.md"); !ok || !strings.Contains(txt, "Beta 的详细说明") {
 			t.Fatalf("%s: TextOf(Beta) = %q, %v", label, txt, ok)
 		}
@@ -418,18 +431,8 @@ func TestDiskBackedCacheSearchBacklinksTagsAndIncrementalRefresh(t *testing.T) {
 		if hits := idx.SearchMulti("QuantumCache 别名", nil, 10); len(hits) != 1 || hits[0].Path != "Gamma.md" {
 			t.Fatalf("%s: SearchMulti = %+v, want Gamma.md", label, hits)
 		}
-		if bl := idx.Backlinks("Beta", Live{Space: "sp", Path: "Beta.md"}, nil); len(bl) != 2 {
-			t.Fatalf("%s: Backlinks(Beta) = %+v, want 2 hits", label, bl)
-		}
-		if bl := idx.Backlinks("Alpha", Live{Space: "sp", Path: "Alpha.md"}, nil); len(bl) != 1 || bl[0].Path != "Gamma.md" {
-			t.Fatalf("%s: Backlinks(Alpha) = %+v, want Gamma.md", label, bl)
-		}
-		if tagged := idx.Tagged("work", nil); len(tagged) != 1 || tagged[0].Path != "Alpha.md" {
-			t.Fatalf("%s: Tagged(work) = %+v, want Alpha.md", label, tagged)
-		}
-		tags := idx.Tags(nil)
-		if len(tags) != 3 || tags[0].Name != "Perf" || tags[0].Count != 2 {
-			t.Fatalf("%s: Tags = %+v", label, tags)
+		if lines := idx.SearchLines("QuantumCache", true, nil, 10); len(lines) != 2 {
+			t.Fatalf("%s: SearchLines = %+v, want 2 hits", label, lines)
 		}
 	}
 
@@ -456,20 +459,14 @@ func TestDiskBackedCacheSearchBacklinksTagsAndIncrementalRefresh(t *testing.T) {
 	verify("LoadCache", loaded)
 
 	// WithLive overlays unsaved edits over a disk-backed snapshot without loading disk text.
-	over := loaded.WithLive([]Live{{Space: "sp", Path: "Beta.md", Text: "实时未保存编辑 QuantumCache [[Alpha]] #LiveOnly"}})
+	over := loaded.WithLive([]Live{{Space: "sp", Path: "Beta.md", Text: "实时未保存编辑 QuantumCache"}})
 	if hits := over.Search("QuantumCache", nil, 10); len(hits) != 3 {
 		t.Fatalf("WithLive Search = %+v, want 3 hits", hits)
-	}
-	if bl := over.Backlinks("Alpha", Live{Space: "sp", Path: "Alpha.md"}, nil); len(bl) != 2 {
-		t.Fatalf("WithLive Backlinks(Alpha) = %+v, want 2 hits", bl)
-	}
-	if tagged := over.Tagged("LiveOnly", nil); len(tagged) != 1 || tagged[0].Path != "Beta.md" {
-		t.Fatalf("WithLive Tagged(LiveOnly) = %+v", tagged)
 	}
 
 	// Incremental update: editing 1 file reads only that file and streams unchanged texts from disk cache.
 	reads = 0
-	write(t, dir, "Beta.md", pad+"更新后的 Beta 文档，新增 UpdatedNeedle 关键词与 [[Alpha]] #Perf")
+	write(t, dir, "Beta.md", pad+"更新后的 Beta 文档，新增 UpdatedNeedle 关键词")
 	if err := os.Chtimes(filepath.Join(dir, "Beta.md"), time.Now().Add(2*time.Second), time.Now().Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -479,9 +476,6 @@ func TestDiskBackedCacheSearchBacklinksTagsAndIncrementalRefresh(t *testing.T) {
 	}
 	if hits := ixNext.Search("UpdatedNeedle", nil, 10); len(hits) != 1 || hits[0].Path != "Beta.md" {
 		t.Fatalf("incremental Search(UpdatedNeedle) = %+v", hits)
-	}
-	if bl := ixNext.Backlinks("Alpha", Live{Space: "sp", Path: "Alpha.md"}, nil); len(bl) != 2 {
-		t.Fatalf("incremental Backlinks(Alpha) = %+v, want 2 hits", bl)
 	}
 
 	// Missing cache file triggers clean self-healing rebuild on next RefreshToCache.
@@ -495,99 +489,5 @@ func TestDiskBackedCacheSearchBacklinksTagsAndIncrementalRefresh(t *testing.T) {
 	}
 	if hits := healed.Search("UpdatedNeedle", nil, 10); len(hits) != 1 {
 		t.Fatalf("healed Search = %+v", hits)
-	}
-}
-
-func TestCodeSpansExcludeCodeTagsAndLinksButKeepFullTextSearch(t *testing.T) {
-	dir := t.TempDir()
-	codeOnly := "#include \"simdjson/jsonparser.h\"\n[[NotALink]]\n正文 #性能优化"
-	bothCodeAndProse := "#include \"foo.h\"\n正文讨论 #include 和 #性能优化"
-	write(t, dir, "CodeOnly.md", codeOnly)
-	write(t, dir, "Both.md", bothCodeAndProse)
-	write(t, dir, "NotALink.md", "target doc")
-
-	extract := func(_, content string) (Extracted, error) {
-		var spans [][2]int
-		if idx := strings.Index(content, "\n"); idx >= 0 && strings.HasPrefix(content, "#include") {
-			line1End := idx
-			spans = append(spans, [2]int{0, line1End})
-		}
-		if idx := strings.Index(content, "[[NotALink]]"); idx >= 0 {
-			spans = append(spans, [2]int{idx, idx + len("[[NotALink]]")})
-		}
-		return Extracted{Text: content, CodeSpans: spans}, nil
-	}
-	roots := []Root{{Space: "sp", Path: dir}}
-
-	checkIndex := func(label string, idx *Index) {
-		t.Helper()
-		// Full-text search still finds simdjson inside code.
-		if hits := idx.Search("simdjson", nil, 10); len(hits) != 1 || hits[0].Path != "CodeOnly.md" {
-			t.Fatalf("%s: Search(simdjson) = %+v", label, hits)
-		}
-		// Tag listing ignores #include in CodeOnly.md, keeps #include in Both.md prose, and keeps #性能优化 in both.
-		tags := idx.Tags(nil)
-		tagCounts := map[string]int{}
-		for _, tc := range tags {
-			tagCounts[tc.Name] = tc.Count
-		}
-		if tagCounts["性能优化"] != 2 || tagCounts["include"] != 1 {
-			t.Fatalf("%s: Tags = %+v, want 性能优化=2 include=1", label, tags)
-		}
-		// Tagged("include") hits only Both.md with Count==1 and snippet pointing to prose, not code.
-		hits := idx.Tagged("include", nil)
-		if len(hits) != 1 || hits[0].Path != "Both.md" || hits[0].Count != 1 || !strings.Contains(hits[0].Snippet, "正文讨论") {
-			t.Fatalf("%s: Tagged(include) = %+v", label, hits)
-		}
-		// TagsOf excludes code tags.
-		docTags, ok := idx.TagsOf("sp", "CodeOnly.md")
-		if !ok || len(docTags) != 1 || docTags[0] != "性能优化" {
-			t.Fatalf("%s: TagsOf(CodeOnly.md) = %v, %v", label, docTags, ok)
-		}
-		// Backlinks ignores [[NotALink]] inside CodeSpans.
-		if bl := idx.Backlinks("NotALink", Live{Space: "sp", Path: "NotALink.md"}, nil); len(bl) != 0 {
-			t.Fatalf("%s: Backlinks(NotALink) = %+v, want 0", label, bl)
-		}
-	}
-
-	// 1. Inline cache mode.
-	cachePath := filepath.Join(t.TempDir(), "inline-cache.bin")
-	ix, _ := RefreshToCache(nil, roots, cachePath, extract, nil)
-	checkIndex("inline-refresh", ix)
-	loadedInline, err := LoadCache(cachePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkIndex("inline-loaded", loadedInline)
-
-	// 2. Disk-backed spilled cache mode.
-	prevBudget := inlineTextBudget
-	inlineTextBudget = 1
-	t.Cleanup(func() { inlineTextBudget = prevBudget })
-	spilledPath := filepath.Join(t.TempDir(), "spilled-cache.bin")
-	ixSpilled, _ := RefreshToCache(nil, roots, spilledPath, extract, nil)
-	checkIndex("spilled-refresh", ixSpilled)
-	loadedSpilled, err := LoadCache(spilledPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkIndex("spilled-loaded", loadedSpilled)
-
-	// 3. WithLive overlay respects CodeSpans.
-	liveText := "#define BAR\n[[NotALink]]\n#live-tag"
-	over := loadedSpilled.WithLive([]Live{{
-		Space:     "sp",
-		Path:      "CodeOnly.md",
-		Text:      liveText,
-		CodeSpans: [][2]int{{0, len("#define BAR\n[[NotALink]]")}},
-	}})
-	if dt, ok := over.TagsOf("sp", "CodeOnly.md"); !ok || len(dt) != 1 || dt[0] != "live-tag" {
-		t.Fatalf("WithLive TagsOf = %v, %v", dt, ok)
-	}
-	if hits := over.Tagged("define", nil); len(hits) != 0 {
-		t.Fatalf("WithLive Tagged(define) = %+v, want 0", hits)
-	}
-	if bl := over.Backlinks("NotALink", Live{Space: "sp", Path: "NotALink.md"}, nil); len(bl) != 0 {
-		t.Fatalf("WithLive Backlinks = %+v, want 0", bl)
 	}
 }

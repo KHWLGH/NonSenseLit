@@ -4,10 +4,10 @@ import (
 	"math"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
-	"github.com/Ciao1019/ArcMD/internal/tex"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/tex"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -171,11 +171,7 @@ func (e *Editor) mathRow(r *row, textH float32) float32 {
 		if !r.mathHidden || e.hasTexBlockFill() {
 			width = max(24, width-2*mathPaddingX)
 		}
-		lineW := width
-		if e.mapMathPreview {
-			lineW = 0
-		}
-		shape := e.formulaWidth(b.ID, src, lineW)
+		shape := e.formulaWidth(b.ID, src, width)
 		if shape.err != nil {
 			r.mathErr = i18n.T("公式有误：") + strings.TrimPrefix(shape.err.Error(), "tex: ")
 			r.mathError = textlayout.ShapeText(r.mathErr, style.Of(style.Font("system-ui"), style.FontSize(12)), max(24, r.rect.W-2*mathPaddingX))

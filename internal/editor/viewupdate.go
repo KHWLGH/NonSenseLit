@@ -7,7 +7,7 @@ import (
 )
 
 // Each mounted writing surface owns its invalidation signal. Native text input
-// mutates ArcMD's document model in place, independently of the widget tree.
+// mutates NonSenseLit's document model in place, independently of the widget tree.
 type editorMount struct {
 	options      Options
 	applyOptions func()
@@ -36,13 +36,10 @@ func (e *Editor) SetOptions(o Options) {
 	e.invalidate()
 }
 
-// RefreshResources rechecks embedded content after a source note or asset changes.
+// RefreshResources rechecks embedded content after an asset changes.
 func (e *Editor) RefreshResources() {
 	e.resourceGeneration++
 	e.invalidate()
-	for loop := range e.mapUpdates {
-		loop.Start()
-	}
 }
 
 // Focus requests the native keyboard for this editor when its surface is mounted.

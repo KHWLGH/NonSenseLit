@@ -19,7 +19,7 @@ func TestCopyAndCopyTo(t *testing.T) {
 		}
 	}
 	write(a, "Meeting.md", "# Meeting\n")
-	write(a, "Board.excalidraw.svg", "<svg/>")
+	write(a, "Draft.markdown", "# Draft\n")
 	write(a, "Templates/Weekly.md", "# Weekly\n")
 	write(a, "Templates/assets/logo.png", "pngdata")
 	write(a, "Templates/.hidden.md", "secret")
@@ -50,10 +50,10 @@ func TestCopyAndCopyTo(t *testing.T) {
 		t.Fatalf("copied text = %q", text)
 	}
 
-	// Compound whiteboard extensions preserve ".excalidraw.svg" before numbering.
-	wb, err := Copy(a, "Board.excalidraw.svg", "")
-	if err != nil || wb != "Board 2.excalidraw.svg" {
-		t.Fatalf("Copy whiteboard = %q, %v", wb, err)
+	// Markdown extensions preserve ".markdown" before numbering.
+	md, err := Copy(a, "Draft.markdown", "")
+	if err != nil || md != "Draft 2.markdown" {
+		t.Fatalf("Copy markdown = %q, %v", md, err)
 	}
 
 	// Copying into a subfolder keeps the original filename when unused.
@@ -253,7 +253,7 @@ func TestImportFolder(t *testing.T) {
 	if _, err := ImportFolder(filepath.Join(notesDir, "Intro.md"), root, ""); err == nil {
 		t.Error("expected regular file import to fail")
 	}
-	for _, bad := range []string{".hidden", "node_modules", "assets"} {
+	for _, bad := range []string{".hidden", "node_modules", "assets", "Note.assets"} {
 		badDir := filepath.Join(srcBase, bad)
 		if err := os.MkdirAll(badDir, 0o755); err != nil {
 			t.Fatal(err)

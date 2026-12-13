@@ -16,7 +16,7 @@ import (
 const StyleFileName = "style.json"
 
 // PaperPresets are the built-in selectable paper color preset IDs, where ""
-// means ArcMD's default Feishu paper theme.
+// means the active theme's default paper palette.
 var PaperPresets = []string{"", "warm", "sepia", "sage", "slate"}
 
 // IsValidPaperPreset reports whether id is a recognized built-in paper preset

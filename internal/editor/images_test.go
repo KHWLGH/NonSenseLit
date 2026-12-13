@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
 

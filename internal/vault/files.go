@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/fsutil"
+	"github.com/KHWLGH/NonSenseLit/internal/fsutil"
 )
 
 // Files is an explicit collection of local names mapped to absolute files.

@@ -13,9 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/database"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/wiki"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -128,19 +126,16 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 		end = min(max(end, start), len(text))
 		blockSpans[blk] = [2]int{start, end}
 	}
-	var tailItem document.ListPlacement
+	placed := make(map[*document.Block]bool)
 	explicitLeft := make(map[*document.Block]bool)
 
 	var blocks func(int, string, int) []*document.Block
 	blocks = func(parent int, context string, indent int) []*document.Block {
 		var out []*document.Block
-		listEnd := -1
 		for index := range parsed.Children(parent) {
 			node := parsed.Block(index)
 			endOff := node.End
 			startCount := len(out)
-			previousListEnd := listEnd
-			listEnd = -1
 			b := &document.Block{ID: nextID(), Kind: "paragraph", Indent: indent}
 			switch node.Kind {
 			case parser.Paragraph, parser.Heading:
@@ -337,8 +332,6 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 						depth++
 					}
 					d := min(12, depth)
-					// The last source item can be empty and therefore absent from out.
-					tailItem = document.ListPlacement{Depth: d, Item: it.Next == item+1}
 					children := blocks(item, itemKind, d)
 					if len(children) > 0 && children[0].Kind == "blockquote" {
 						// A quote opening an item still needs the outer list marker.
@@ -357,16 +350,14 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 						}
 					}
 					if len(children) > 0 {
-						if !forSearch && !isList(children[0].Kind) && children[0].Indent == d && children[0].MapList == nil {
-							children[0].MapList = &document.ListPlacement{Depth: d, Item: true}
+						if !isList(children[0].Kind) && children[0].Indent == d {
+							placed[children[0]] = true
 						}
 						for _, child := range children[1:] {
-							if child.Indent != d || child.MapList != nil {
+							if child.Indent != d || placed[child] {
 								continue
 							}
-							if !forSearch {
-								child.MapList = &document.ListPlacement{Depth: d}
-							}
+							placed[child] = true
 							if child.Kind == "math" || child.Kind == "paragraph" || child.Kind == "blockquote" {
 								child.Indent = min(12, d+1)
 							}
@@ -399,7 +390,6 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 						prevItemEnd = -1
 					}
 				}
-				listEnd = node.End
 				emitListSeg(listResolvedEnd)
 				continue
 			case parser.FootnoteDefinition:
@@ -417,11 +407,6 @@ func parseMarkdownSourceMode(source string, forSearch, captureSpans bool) parsed
 					u16Len += runsU16Len(child.Runs)
 				}
 			case parser.CodeBlock:
-				if !forSearch && node.Fenced && previousListEnd >= 0 && previousListEnd <= node.Start &&
-					strings.Trim(text[previousListEnd:node.Start], " \t\r") == "\n" {
-					placement := tailItem
-					b.MapList = &placement
-				}
 				b.Kind, b.Language = "code", node.Language()
 				b.Runs = []document.Run{{Text: strings.TrimSuffix(parsed.Lines(index), "\n")}}
 			case parser.ThematicBreak:
@@ -677,7 +662,6 @@ func buildStructuredBlocks(blocks []*document.Block, spans []rawSpan, text strin
 		}
 	}
 
-	blocks = importDatabaseViews(blocks, spanStart, spanEnd, blockSpans)
 	blocks = importColumns(blocks, spanStart, spanEnd, explicitLeft, text, blockSpans)
 	blocks = importDetails(blocks, spanStart, spanEnd, text, blockSpans)
 	wrapped := make(map[*document.Block]bool)
@@ -864,7 +848,7 @@ func splitFrontmatter(source string) (body, rawFM, userFM, icon, cover string, c
 	}
 	userFM = strings.TrimRight(strings.Join(kept, "\n"), "\r\n")
 	if strings.Contains(userFM, document.HeadingNumberingKey) {
-		metadata, _, _, _ := database.SplitFrontmatter("---\n" + userFM + "\n---")
+		metadata, _, _, _ := splitFrontmatterDoc("---\n" + userFM + "\n---")
 		if enabled, ok := metadata.Bool(document.HeadingNumberingKey); ok {
 			headingNumbering = enabled
 			metadata.DeleteKeepingComments(document.HeadingNumberingKey)
@@ -938,13 +922,13 @@ func updateNumberingMarkdown(source string, enabled bool) string {
 		// this new frontmatter later restores all the body's leading blank lines.
 		source = source[:strings.IndexByte(source, '\n')+1] + source
 	}
-	return database.ApplyFrontmatter(source, func(fm *database.FrontmatterDoc) {
+	return applyFrontmatterDoc(source, func(fm *frontmatterDoc) {
 		if _, valid := fm.Bool(document.HeadingNumberingKey); !enabled && !valid {
 			return // Preserve an unrecognized value until numbering is enabled.
 		}
 		fm.DeleteKeepingComments(document.HeadingNumberingKey)
 		if enabled {
-			fm.Set(document.HeadingNumberingKey, database.FMValue{Kind: database.FMBool, Bool: true})
+			fm.SetBool(document.HeadingNumberingKey, true)
 		}
 	})
 }
@@ -1080,9 +1064,6 @@ func overlapsProtectedInline(in []parser.Inline, start, end int) bool {
 }
 
 func isObsidianImageExt(target string) bool {
-	if isWhiteboardURL(target) || IsPDFURL(target) || IsBookURL(target) {
-		return true
-	}
 	ext := strings.ToLower(path.Ext(target))
 	base := path.Base(target)
 	if base == "" || base == "." || base == ".." || len(base) <= len(ext) {
@@ -1125,15 +1106,11 @@ func parseObsidianImageEmbed(line string) (url, alt string, width float32, ok bo
 		return "", "", 0, false
 	}
 	inner := s[3 : len(s)-2]
-	if _, _, section := wiki.ParseSectionRef(inner); section {
-		ref, label, _ := strings.Cut(inner, "|")
-		return strings.TrimSpace(ref), strings.TrimSpace(label), 0, true
-	}
 	if inner == "" || strings.ContainsAny(inner, "[]\r\n") {
 		return "", "", 0, false
 	}
 	parts := strings.Split(inner, "|")
-	target, frag, hasFrag := strings.Cut(parts[0], "#")
+	target, _, _ := strings.Cut(parts[0], "#")
 	target = strings.TrimSpace(target)
 	if target == "" || strings.ContainsRune(target, '\x00') || hasURLControlChars(target) {
 		return "", "", 0, false
@@ -1146,7 +1123,7 @@ func parseObsidianImageEmbed(line string) (url, alt string, width float32, ok bo
 		// Keep Windows drive absolute image path as-is (e.g. ![[C:\dir\中文-图.png]]).
 	case strings.ContainsRune(target, ':'):
 		return "", "", 0, false
-	case strings.HasPrefix(target, "/") && isImageFileExt(target) && !isWhiteboardURL(target):
+	case strings.HasPrefix(target, "/") && isImageFileExt(target):
 		// Preserve leading '/' for POSIX absolute image paths (e.g. ![[/Users/.../中文-图.png]]).
 		target = strings.ReplaceAll(target, `\`, "/")
 		if strings.HasPrefix(target, "//") {
@@ -1157,12 +1134,6 @@ func parseObsidianImageEmbed(line string) (url, alt string, width float32, ok bo
 		target = strings.TrimLeft(target, "/")
 		if target == "" || !isObsidianImageExt(target) {
 			return "", "", 0, false
-		}
-	}
-	if hasFrag && (IsPDFURL(target) || IsBookURL(target)) {
-		frag = strings.TrimSpace(frag)
-		if frag != "" {
-			target = target + "#" + frag
 		}
 	}
 	rest := parts[1:]
@@ -1476,10 +1447,7 @@ func tryImportHTMLBlocks(raw string, baseIndent int, explicitLeft map[*document.
 	if trimmed == "" {
 		return nil, false
 	}
-	// Structural multi-block wrappers are handled by importDatabaseViews / importColumns / importDetails / importAlignedWrappers.
-	if isDatabaseOpenComment(trimmed) || isDatabaseCloseComment(trimmed) || isDatabaseEmbedText(trimmed) {
-		return nil, false
-	}
+	// Structural multi-block wrappers are handled by importColumns / importDetails / importAlignedWrappers.
 	if detailsOpen.MatchString(trimmed) || detailsClose.MatchString(trimmed) ||
 		columnsOpenRe.MatchString(trimmed) || columnOpenRe.MatchString(trimmed) || divCloseRe.MatchString(trimmed) ||
 		centerCloseRe.MatchString(trimmed) {
@@ -2115,7 +2083,7 @@ func isRescuableLocalMediaDest(dest string) bool {
 	if strings.HasPrefix(trimmed, "/") || isWindowsDrivePath(trimmed) || strings.HasPrefix(low, "file:") {
 		return isImageFileExt(trimmed)
 	}
-	return isImageFileExt(trimmed) || IsPDFURL(trimmed) || IsBookURL(trimmed) || isWhiteboardURL(trimmed)
+	return isImageFileExt(trimmed)
 }
 
 func scanMarkdownBracketSpan(s string, start int) (int, bool) {
@@ -2358,7 +2326,7 @@ func importBlockInlines(parsed *parser.Document, index int, base document.Style,
 }
 
 // importResolvedInlines reconciles the already rescued AST and source with
-// ArcMD's single-dollar math rules, including digit-starting formulas.
+// NonSenseLit's single-dollar math rules, including digit-starting formulas.
 func importResolvedInlines(in []parser.Inline, raw string, base document.Style, hardBreak string) ([]document.Run, []document.InlineComment) {
 	if !needsDollarMathRescue(in) || !strings.ContainsRune(raw, '$') {
 		return importRunsAndCommentsWithBreak(in, base, hardBreak)
@@ -3010,7 +2978,7 @@ func buildChunkBuckets(orig parsedMarkdown) map[uint64][]int {
 }
 
 // ExportMarkdown serializes a rich Document to standard Markdown, preserving
-// custom ArcMD features via GFM extensions, YAML frontmatter and semantic HTML,
+// custom NonSenseLit features via GFM extensions, YAML frontmatter and semantic HTML,
 // while keeping unedited blocks from ImportSource intact with uniform line
 // endings matching ImportSource (or LF for fresh documents).
 func ExportMarkdown(doc *document.Document) string {
@@ -3733,13 +3701,6 @@ func formatMarkdownDest(dest string) string {
 }
 
 func exportImageMarkdown(b *document.Block, align string) string {
-	if _, _, ok := wiki.ParseSectionRef(b.URL); ok {
-		ref := b.URL
-		if b.Text() != "" {
-			ref += "|" + b.Text()
-		}
-		return "![[" + ref + "]]"
-	}
 	if !validImportedImageSrc(b.URL) {
 		return exportRuns(b.Runs)
 	}
@@ -4153,30 +4114,8 @@ func formatMarkdownLeafRun(run document.Run, skipWiki bool) string {
 	return text
 }
 
-func escapePlainSegment(s string, skipWiki bool) string {
-	if skipWiki {
-		return escapeMarkdownPlain(s)
-	}
-	links := wiki.Links(s)
-	if len(links) == 0 {
-		return escapeMarkdownPlain(s)
-	}
-	var b strings.Builder
-	pos := 0
-	for _, l := range links {
-		b.WriteString(escapeMarkdownPlain(s[pos:l.Start]))
-		b.WriteString("[[")
-		b.WriteString(escapeWikiInner(s[l.Start+2 : l.End-2]))
-		b.WriteString("]]")
-		pos = l.End
-		// Prevent "[[Target]](note)" from turning "[Target](note)" into an inline link.
-		if pos < len(s) && s[pos] == '(' {
-			b.WriteString("&#40;")
-			pos++
-		}
-	}
-	b.WriteString(escapeMarkdownPlain(s[pos:]))
-	return b.String()
+func escapePlainSegment(s string, _ bool) string {
+	return escapeMarkdownPlain(s)
 }
 
 func escapeMarkdownPlain(s string) string {
@@ -4218,47 +4157,6 @@ func escapeMarkdownPlain(s string) string {
 	}
 	out := b.String()
 	// Only escape "==" when it would be misread as ==highlight== syntax.
-	if strings.Contains(out, "==") && len(splitHighlightSyntax(out, document.Style{})) > 1 {
-		out = strings.ReplaceAll(out, "==", `\==`)
-	}
-	return out
-}
-
-func escapeWikiInner(inner string) string {
-	var b strings.Builder
-	for i := 0; i < len(inner); {
-		r, n := utf8.DecodeRuneInString(inner[i:])
-		switch r {
-		case '\\':
-			b.WriteString(`\\`)
-		case '*':
-			b.WriteString(`\*`)
-		case '`':
-			b.WriteString("\\`")
-		case '<':
-			b.WriteString("&lt;")
-		case '_':
-			prevAlnum := false
-			if i > 0 {
-				pr, _ := utf8.DecodeLastRuneInString(inner[:i])
-				prevAlnum = unicode.IsLetter(pr) || unicode.IsDigit(pr)
-			}
-			nextAlnum := false
-			if i+n < len(inner) {
-				nr, _ := utf8.DecodeRuneInString(inner[i+n:])
-				nextAlnum = unicode.IsLetter(nr) || unicode.IsDigit(nr)
-			}
-			if prevAlnum && nextAlnum {
-				b.WriteByte('_')
-			} else {
-				b.WriteString(`\_`)
-			}
-		default:
-			b.WriteString(inner[i : i+n])
-		}
-		i += n
-	}
-	out := b.String()
 	if strings.Contains(out, "==") && len(splitHighlightSyntax(out, document.Style{})) > 1 {
 		out = strings.ReplaceAll(out, "==", `\==`)
 	}
@@ -4348,9 +4246,6 @@ var (
 )
 
 func isHTMLCommentBlock(s string) bool {
-	if isDatabaseEmbedText(s) {
-		return false
-	}
 	rest := strings.TrimSpace(s)
 	if rest == "" {
 		return false
@@ -4823,60 +4718,6 @@ func parseColumnsGroup(blocks []*document.Block, start int, firstColOpened bool,
 		cur = append(cur, b)
 	}
 	return nil, 0, false
-}
-
-// importDatabaseViews collapses balanced amphibious database embed fences
-// ("<!-- arcmd-db:view ... -->" ... "<!-- /arcmd-db:view -->") into a single
-// raw block while preserving its original source span.
-func importDatabaseViews(blocks []*document.Block, spanStart, spanEnd map[*document.Block]int, blockSpans map[*document.Block][2]int) []*document.Block {
-	var out []*document.Block
-	for i := 0; i < len(blocks); {
-		b := blocks[i]
-		if b != nil && b.Kind == "raw" {
-			if spec, ok := parseDatabaseOpenComment(b.Text()); ok {
-				closeIdx := -1
-				for k := i + 1; k < len(blocks); k++ {
-					bk := blocks[k]
-					if bk != nil && bk.Kind == "raw" {
-						if isDatabaseOpenComment(bk.Text()) {
-							break
-						}
-						if isDatabaseCloseComment(bk.Text()) {
-							closeIdx = k
-							break
-						}
-					}
-				}
-				if closeIdx >= 0 {
-					snapMD := ""
-					if closeIdx > i+1 {
-						snapMD = strings.TrimSpace(renderMarkdownBlockList(blocks[i+1 : closeIdx]))
-					}
-					merged := document.NewBlock("raw", FormatDatabaseEmbed(spec, snapMD))
-					merged.Indent = b.Indent
-					if spanStart != nil {
-						spanStart[merged] = spanStart[b]
-						spanEnd[merged] = spanEnd[blocks[closeIdx]]
-					}
-					if blockSpans != nil {
-						if s0, ok0 := blockSpans[b]; ok0 {
-							e1 := s0[1]
-							if s1, ok1 := blockSpans[blocks[closeIdx]]; ok1 && s1[1] >= s0[0] {
-								e1 = s1[1]
-							}
-							blockSpans[merged] = [2]int{s0[0], e1}
-						}
-					}
-					out = append(out, merged)
-					i = closeIdx + 1
-					continue
-				}
-			}
-		}
-		out = append(out, b)
-		i++
-	}
-	return out
 }
 
 // importDetails turns HTML disclosures, kept as raw blocks, into toggles:

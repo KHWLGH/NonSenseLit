@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,9 +33,7 @@ type slashCategorySpec struct {
 
 // Slash menu submenu categories shown in the default "/" state.
 var slashCategories = []slashCategorySpec{
-	{id: "media", title: "媒体与文档", search: "媒体 文件 文档 嵌入 media file document embed meiti wenjian wendang qianru", icon: iconImage},
-	{id: "diagrams", title: "图表与白板", search: "图表 图形 白板 画布 diagram chart whiteboard canvas tubiao baiban huabu", icon: iconShapes},
-	{id: "database", title: "数据库", search: "数据库 多维表格 database table shujuku sjk", icon: iconDatabase},
+	{id: "diagrams", title: "图表", search: "图表 图形 diagram chart mermaid tubiao", icon: iconShapes},
 }
 
 // insertion is an item of the slash menu and the block type menus.
@@ -49,8 +47,8 @@ type insertion struct {
 	md string
 	// hint is the short right-aligned Markdown symbol shown in slash rows.
 	hint string
-	// category names the default slash menu submenu ("blocks", "media",
-	// "diagrams", "database"), "" for top-level or search-only items.
+	// category names the default slash menu submenu ("diagrams"), "" for
+	// top-level or search-only items.
 	category string
 }
 
@@ -68,11 +66,7 @@ var insertions = []insertion{
 	{name: "引用", kind: "quote", search: "quote yinyong yy cite", icon: iconQuote, tint: "blue", md: "> 空格", hint: ">"},
 	{name: "高亮块", kind: "callout", search: "callout gaoliangkuai glk highlight", icon: iconBulb, tint: "orange"},
 	{name: "分隔线", kind: "rule", search: "divider rule fengexian fgx line", icon: iconRule, tint: "orange", md: "---", hint: "---"},
-	{name: "图片", kind: "image", search: "image picture tupian tp", icon: iconImage, tint: "yellow", category: "media"},
-	{name: "PDF 文档", kind: "pdf", search: "pdf document paper slide wendang wd", icon: iconFileDoc, tint: "orange", category: "media"},
-	{name: "EPUB 电子书", kind: "epub", search: "epub book ebook dianzishu dzs yuedu", icon: iconBookOpen, tint: "teal", category: "media"},
-	{name: "HTML 文档", kind: "html", search: "html htm web page wangye wy", icon: iconFileCode, tint: "blue", category: "media"},
-	{name: "知识卡片", kind: "card", search: "card knowledge zhishikapian zskp kapian kp", icon: iconLayers, tint: "indigo", category: "media"},
+	{name: "图片", kind: "image", search: "image picture tupian tp", icon: iconImage, tint: "yellow"},
 	{name: "表格", kind: "table", search: "table biaoge bg", icon: iconTable, tint: "teal"},
 	{name: "折叠块", kind: "toggle", search: "toggle details fold collapse zhediekuai zdk zhedie", icon: iconToggle, tint: "indigo"},
 	{name: "分栏", kind: "columns", search: "columns grid fenlan fl shuanglan", icon: iconColumns, tint: "indigo"},
@@ -81,10 +75,6 @@ var insertions = []insertion{
 	{name: "时序图", kind: "mermaid-seq", search: "mermaid sequence diagram shixutu sxt", icon: iconSequence, tint: "teal", category: "diagrams"},
 	{name: "状态图", kind: "mermaid-state", search: "mermaid state statediagram diagram zhuangtaitu ztt", icon: iconState, tint: "teal", category: "diagrams"},
 	{name: "时间线图", kind: "mermaid-timeline", search: "mermaid timeline diagram shijianxian sjx shijianxiantu sjxt", icon: iconTimeline, tint: "teal", category: "diagrams"},
-	{name: "手绘白板", kind: "whiteboard", search: "whiteboard excalidraw sketch canvas draw baiban bb shouhui sh", icon: iconWhiteboard, tint: "indigo", md: "```excalidraw", category: "diagrams"},
-	{name: "关联数据库视图", kind: "db-link", search: "database linked view db guanlianshitu glst shujuku sjk", icon: iconDatabase, tint: "blue", md: "<!-- arcmd-db:view -->", category: "database"},
-	{name: "内嵌数据库", kind: "db-new", search: "database embed inline db neiqianshujuku nqsjk", icon: iconDatabase, tint: "teal", category: "database"},
-	{name: "链接到文档", kind: "wiki", search: "wiki link backlink shuanglian sl lianjie wendang", icon: iconLink, tint: "blue", md: "[[", hint: "[["},
 }
 
 type insertionRef struct {
@@ -108,30 +98,18 @@ var (
 		{kind: "rule"},
 	}
 	slashDirectRefs = []insertionRef{
+		{kind: "image"},
 		{kind: "table"},
 		{kind: "toggle"},
 		{kind: "columns"},
 		{kind: "math"},
-		{kind: "wiki"},
 	}
 	slashSubmenuRefs = map[string][]insertionRef{
-		"media": {
-			{kind: "image"},
-			{kind: "pdf"},
-			{kind: "epub"},
-			{kind: "html"},
-			{kind: "card"},
-		},
 		"diagrams": {
 			{kind: "mermaid-flow"},
 			{kind: "mermaid-seq"},
 			{kind: "mermaid-state"},
 			{kind: "mermaid-timeline"},
-			{kind: "whiteboard"},
-		},
-		"database": {
-			{kind: "db-link"},
-			{kind: "db-new"},
 		},
 	}
 )
@@ -188,18 +166,6 @@ func (e *Editor) slashItemAvailable(it insertion) bool {
 	switch it.kind {
 	case "image":
 		return e.attach != nil
-	case "pdf":
-		return e.attachPDF != nil
-	case "epub":
-		return e.attachEPUB != nil
-	case "html":
-		return e.attachHTML != nil
-	case "db-link":
-		return e.listDatabases != nil
-	case "db-new":
-		return e.createDatabase != nil
-	case "card":
-		return e.pickCard != nil
 	default:
 		return true
 	}
@@ -214,7 +180,7 @@ func slashCategorySearch(it insertion) string {
 		}
 	}
 	switch it.kind {
-	case "table", "toggle", "columns", "math", "wiki":
+	case "image", "table", "toggle", "columns", "math":
 		return "常用 布局 common layout changyong cy buju"
 	default:
 		return "基础 basic jichu jc"
@@ -972,7 +938,7 @@ func turnItems(b *document.Block) []insertion {
 	}
 	for _, it := range insertions {
 		switch {
-		case it.kind == "rule" || it.kind == "table" || it.kind == "columns" || it.kind == "image" || it.kind == "pdf" || it.kind == "mermaid-flow" || it.kind == "mermaid-seq" || it.kind == "mermaid-state" || it.kind == "mermaid-timeline" || it.kind == "whiteboard" || it.kind == "db-link" || it.kind == "db-new":
+		case it.kind == "rule" || it.kind == "table" || it.kind == "columns" || it.kind == "image" || it.kind == "mermaid-flow" || it.kind == "mermaid-seq" || it.kind == "mermaid-state" || it.kind == "mermaid-timeline":
 		case b.Kind == "code" && it.kind == "callout":
 		case b.Kind == "callout" && (it.kind == "code" || it.kind == "quote"):
 		default:
@@ -1288,7 +1254,7 @@ func (e *Editor) blockMenu(surface ui.Element) {
 	})
 }
 
-// copyBlockContent puts block id on the clipboard with ArcMD's structured
+// copyBlockContent puts block id on the clipboard with NonSenseLit's structured
 // fragment without changing the user's selection.
 func (e *Editor) copyBlockContent(id string) {
 	start, end := -1, -1
@@ -1340,9 +1306,6 @@ func (e *Editor) selectionBar(surface ui.Element) {
 	last, _, _ := e.BoundsForRange(ui.TextInputRange{Start: sel.End, End: sel.End})
 	bounds := surface.Bounds()
 	width, height := float32(422), float32(42)
-	if e.createCard != nil {
-		width += 30
-	}
 
 	windowW, windowH := c.Size().Peek().Width, c.Size().Peek().Height
 	x := max(8, min(bounds.X+first.X-12, windowW-width-12))
@@ -1450,13 +1413,6 @@ func (e *Editor) selectionBar(surface ui.Element) {
 			clearBtn.OnClick(func() {
 				e.ClearFormatting()
 			})
-			if e.createCard != nil {
-				cardBtn := markButton(e.page, "float:card", iconLayers, i18n.T("创建知识卡片"), false).Label(i18n.T("创建知识卡片"))
-				cardBtn.OnClick(func() {
-					body, blockID := e.CardSelectionMarkdown()
-					e.createCard(body, "", blockID)
-				})
-			}
 		})
 		if e.annotatePanel {
 			y := selectionTop()

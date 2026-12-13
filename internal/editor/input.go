@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -176,17 +176,15 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 			return true
 		}
 		if ev.Mods&ui.Cmd != 0 {
-			if span, ok := e.linkAtPoint(ev.X, ev.Y, false); ok && open != nil && safeLinkURL(span.url) {
-				open(strings.TrimSpace(span.url))
-				return true
-			}
-			if name := e.wikiAtPoint(ev.X, ev.Y); name != "" && e.openWiki != nil {
-				e.openWiki(name)
-				return true
-			}
-			if tag := e.tagAtPoint(ev.X, ev.Y); tag != "" && e.openTag != nil {
-				e.openTag(tag)
-				return true
+			if span, ok := e.linkAtPoint(ev.X, ev.Y, false); ok && safeLinkURL(span.url) {
+				target := strings.TrimSpace(span.url)
+				if open != nil {
+					open(target)
+					return true
+				}
+				if strings.HasPrefix(target, "#") && e.JumpToAnchor(target) {
+					return true
+				}
 			}
 		}
 		if e.inlineClick(ev.X, ev.Y) {
@@ -218,21 +216,6 @@ func (e *Editor) input(ev canvasinput.Event, read func() string, write func(stri
 		}
 		e.startTextSelection(ev, at)
 		if ev.Clicks == 2 {
-			if r := e.rowAt(at); r != nil && isPDFEmbed(r.leaf.Block) && !r.pdfBrowsing && r.pdfError == nil {
-				e.openPDFModal(r.leaf.Block.ID)
-				return true
-			}
-			if r := e.rowAt(at); r != nil && isBookEmbed(r.leaf.Block) && !r.bookBrowsing && r.bookError == nil {
-				e.openBookModal(r.leaf.Block.ID)
-				return true
-			}
-			if !e.ReadOnly {
-				if r := e.rowAt(at); r != nil && !r.boardEditing &&
-					(isWhiteboardBlock(r.leaf.Block) || (isWhiteboardEmbed(r.leaf.Block) && e.saveWhiteboard != nil)) {
-					e.startBoardEditing(r.leaf.Block.ID)
-					return true
-				}
-			}
 			e.selectWord(at)
 		}
 		if ev.Clicks >= 3 {
@@ -398,7 +381,6 @@ func (e *Editor) command(command string, read func() string, write func(string))
 		}
 		startID := e.Engine.LeafAt(e.Caret).Block.ID
 		e.pastePlainSelection(read)
-		e.promoteNoteSection()
 		e.dismissInlineMenusOnPaste(startID)
 	case "undo":
 		e.Undo()
@@ -438,7 +420,7 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 			return false
 		}
 	}
-	if e.slashKeys(ev) || e.wikiKeys(ev) || e.completeKeys(ev) {
+	if e.slashKeys(ev) || e.linkCompleteKeys(ev) || e.completeKeys(ev) {
 		return true
 	}
 	if e.blockKeys(ev, write) {
@@ -707,7 +689,6 @@ func (e *Editor) key(ev canvasinput.Event, read func() string, write func(string
 			e.emitActivity(ActivityEnter)
 		}
 		e.UnmarkText()
-		e.FlushNoteSection()
 		if p, ok := e.pendingImagePair(); ok && e.Anchor == e.Caret && p.end == e.Caret {
 			e.compileTypedImage(p.end + 1)
 		}
@@ -830,7 +811,7 @@ func (e *Editor) tab(shift bool) {
 	a, z := min(e.Anchor, e.Caret), max(e.Anchor, e.Caret)
 	first := e.Engine.LeafAt(a)
 	last := e.Engine.LeafAt(z)
-	if (first.Block.Kind == "code" || first.Block.Kind == "raw") && first.Block.ID == last.Block.ID && !isWhiteboardBlock(first.Block) {
+	if (first.Block.Kind == "code" || first.Block.Kind == "raw") && first.Block.ID == last.Block.ID {
 		if shift || (a < z && strings.ContainsRune(e.slice(a, z), '\n')) {
 			if e.Engine.IndentCode(shift) {
 				e.sync()
@@ -908,7 +889,7 @@ func (e *Editor) selectAll() {
 	last := e.Engine.LeafAt(sel.End)
 	if first.Block.ID == last.Block.ID && first.Start < first.End {
 		b := first.Block
-		editable := !isWhiteboardBlock(b) && !isWhiteboardEmbed(b) && !isPDFEmbed(b) && !isBookEmbed(b) && !isDatabaseBlock(b) && !(b.Kind == "image" && !e.captionVisible(b)) && !(e.ReadOnly && (b.Kind == "math" || isMermaidBlock(b)))
+		editable := !(b.Kind == "image" && !e.captionVisible(b)) && !(e.ReadOnly && (b.Kind == "math" || isMermaidBlock(b)))
 		if editable {
 			candidates = append(candidates, ui.TextInputRange{Start: first.Start, End: first.End})
 		}
@@ -1061,7 +1042,7 @@ func (e *Editor) moveVertical(position, dir int, page bool) (int, bool) {
 	}
 	cur := e.ensureRow(idx)
 	opaque := func(row *row) bool {
-		return (row.picture != nil && !e.captionVisible(row.leaf.Block)) || row.mermaidHidden || isWhiteboardBlock(row.leaf.Block) || row.boardEmbed
+		return (row.picture != nil && !e.captionVisible(row.leaf.Block)) || row.mermaidHidden
 	}
 	if !opaque(cur) && cur.layout != nil {
 		lines := cur.layout.Lines()

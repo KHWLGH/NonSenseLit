@@ -157,8 +157,6 @@ func CodeLanguageLabel(name string) string {
 		return "Markdown"
 	case "mermaid":
 		return "Mermaid"
-	case "excalidraw", "whiteboard":
-		return "Excalidraw"
 	default:
 		if lbl := languageLabel(trimmed); lbl != "" {
 			return lbl

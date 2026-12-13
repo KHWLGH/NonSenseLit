@@ -13,16 +13,15 @@ import (
 )
 
 const (
-	cacheMagic          = "ARCMSCH\x01"
-	cacheVersion uint32 = 4
+	cacheMagic          = "NSLSCH\x01\x00"
+	cacheVersion uint32 = 1
 	cacheHeadLen        = len(cacheMagic) + 4 + 8 + 4 // magic(8) + ver(4) + gen(8) + count(4)
-	cacheMinRec         = 4*4 + 4 + 4 + 4 + 20 + 4    // 4 strs + linksCount + tagsCount + codeSpansCount + size/mod + textLen
+	cacheMinRec         = 3*4 + 20 + 4                // 3 strs + size/mod(20) + textLen(4)
 )
 
 // inlineTextBudget caps how many bytes of extracted document text an Index
-// keeps directly in RAM when backed by a disk cache file. Workspaces above this
-// budget keep metadata, icons, links, and tags in RAM and stream document text
-// on demand from search-cache.bin.
+// keeps directly in RAM when backed by a disk cache file. Large projects keep
+// compact metadata in RAM and stream document text on demand from disk.
 var inlineTextBudget int64 = 4 << 20
 
 var (
@@ -249,60 +248,15 @@ func (cw *cacheWriter) writeStr(s string) error {
 	return err
 }
 
-func (cw *cacheWriter) writeStrSlice(items []string) error {
-	if uint64(len(items)) > uint64(^uint32(0)) {
-		return errors.New("search: cache slice too large")
-	}
-	if err := cw.writeU32(uint32(len(items))); err != nil {
-		return err
-	}
-	for _, s := range items {
-		if err := cw.writeStr(s); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (cw *cacheWriter) writeSpanSlice(spans [][2]int) error {
-	if uint64(len(spans)) > uint64(^uint32(0)) {
-		return errors.New("search: cache spans too large")
-	}
-	if err := cw.writeU32(uint32(len(spans))); err != nil {
-		return err
-	}
-	for _, sp := range spans {
-		if sp[0] < 0 || sp[1] < sp[0] || uint64(sp[1]) > uint64(^uint32(0)) {
-			return errors.New("search: invalid span in cache")
-		}
-		if err := cw.writeU32(uint32(sp[0])); err != nil {
-			return err
-		}
-		if err := cw.writeU32(uint32(sp[1])); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // writeEntry writes one entry record and returns the byte offset and length of
 // its text payload inside the cache file. When e.diskBacked is true, text bytes
 // are streamed directly from src without allocating a Go string.
 func (cw *cacheWriter) writeEntry(e *entry, text string, src *cacheReader) (textOff int64, textLen uint32, err error) {
 	if e == nil {
-		for range 4 {
+		for range 3 {
 			if err := cw.writeStr(""); err != nil {
 				return 0, 0, err
 			}
-		}
-		if err := cw.writeU32(0); err != nil {
-			return 0, 0, err
-		}
-		if err := cw.writeU32(0); err != nil {
-			return 0, 0, err
-		}
-		if err := cw.writeU32(0); err != nil {
-			return 0, 0, err
 		}
 		if err := cw.writeU64(0); err != nil {
 			return 0, 0, err
@@ -318,23 +272,10 @@ func (cw *cacheWriter) writeEntry(e *entry, text string, src *cacheReader) (text
 		}
 		return cw.pos, 0, nil
 	}
-	for _, s := range []string{e.space, e.path, e.file, e.icon} {
+	for _, s := range []string{e.space, e.path, e.file} {
 		if err := cw.writeStr(s); err != nil {
 			return 0, 0, err
 		}
-	}
-	links, tags := e.links, e.tags
-	if !e.metaReady && !e.diskBacked {
-		links, tags = extractEntryMeta(text, e.codeSpans)
-	}
-	if err := cw.writeStrSlice(links); err != nil {
-		return 0, 0, err
-	}
-	if err := cw.writeStrSlice(tags); err != nil {
-		return 0, 0, err
-	}
-	if err := cw.writeSpanSlice(e.codeSpans); err != nil {
-		return 0, 0, err
 	}
 	if err := cw.writeU64(uint64(e.size)); err != nil {
 		return 0, 0, err
@@ -477,7 +418,7 @@ func SaveCache(path string, ix *Index) error {
 // LoadCache reads a previously saved disk index snapshot. Corrupt, symlinked,
 // missing, or incompatible caches return an error so callers rebuild safely.
 // For caches exceeding inlineTextBudget, extracted text stays on disk and is
-// streamed on demand so large workspaces keep only compact metadata in RAM.
+// streamed on demand so large projects keep only compact metadata in RAM.
 func LoadCache(path string) (*Index, error) {
 	if path == "" {
 		return nil, errInvalidCache
@@ -579,53 +520,6 @@ func LoadCache(path string) (*Index, error) {
 		}
 		return string(dst), true
 	}
-	readStrSlice := func() ([]string, bool) {
-		if !readInto(fixedBuf[:4]) {
-			return nil, false
-		}
-		n := binary.LittleEndian.Uint32(fixedBuf[:4])
-		if n == 0 {
-			return nil, true
-		}
-		if uint64(n)*4 > uint64(size-read) {
-			return nil, false
-		}
-		out := make([]string, n)
-		for i := range out {
-			s, ok := readStr()
-			if !ok {
-				return nil, false
-			}
-			out[i] = s
-		}
-		return out, true
-	}
-
-	readSpanSlice := func() ([][2]int, bool) {
-		if !readInto(fixedBuf[:4]) {
-			return nil, false
-		}
-		n := binary.LittleEndian.Uint32(fixedBuf[:4])
-		if n == 0 {
-			return nil, true
-		}
-		if uint64(n)*8 > uint64(size-read) {
-			return nil, false
-		}
-		out := make([][2]int, n)
-		for i := range out {
-			if !readInto(fixedBuf[:8]) {
-				return nil, false
-			}
-			a := binary.LittleEndian.Uint32(fixedBuf[:4])
-			z := binary.LittleEndian.Uint32(fixedBuf[4:8])
-			if z < a {
-				return nil, false
-			}
-			out[i] = [2]int{int(a), int(z)}
-		}
-		return out, true
-	}
 
 	diskMode := size > inlineTextBudget
 	ix := &Index{
@@ -640,12 +534,8 @@ func LoadCache(path string) (*Index, error) {
 		space, ok1 := readStr()
 		relPath, ok2 := readStr()
 		file, ok3 := readStr()
-		icon, ok4 := readStr()
-		links, ok5 := readStrSlice()
-		tags, ok6 := readStrSlice()
-		codeSpans, ok7 := readSpanSlice()
 		okMeta := readInto(fixedBuf[:20])
-		if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !okMeta {
+		if !ok1 || !ok2 || !ok3 || !okMeta {
 			return nil, errInvalidCache
 		}
 		entrySize := int64(binary.LittleEndian.Uint64(fixedBuf[:8]))
@@ -679,7 +569,7 @@ func LoadCache(path string) (*Index, error) {
 			}
 			text = string(dst)
 		}
-		if space == "" || relPath == "" {
+		if relPath == "" {
 			continue
 		}
 		k := key{space, relPath}
@@ -689,12 +579,7 @@ func LoadCache(path string) (*Index, error) {
 		e := &entry{
 			file:       file,
 			text:       text,
-			icon:       icon,
-			links:      links,
-			tags:       tags,
-			codeSpans:  codeSpans,
 			diskBacked: diskMode,
-			metaReady:  true,
 			textOff:    textOff,
 			textLen:    textLen,
 			size:       entrySize,

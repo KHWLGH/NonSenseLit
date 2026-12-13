@@ -7,9 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/pdf"
-	"github.com/Ciao1019/ArcMD/internal/wiki"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/pdf"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -1503,14 +1502,14 @@ func TestReviewCommentInvariantsRegression(t *testing.T) {
 	if got := ExportMarkdown(eng.Doc); got != "#x <!-- keep -->\n\n#x <!-- mid --> #x\n" {
 		t.Fatalf("MapProse misaligned comments after tag shorten: got %q", got)
 	}
-	// MapText shortening a wiki link before a comment also keeps Validate/Encode healthy.
-	linkDoc := ImportMarkdown("[[Very Long Linked Document]] <!-- note -->\n")
+	// MapText shortening a linked label before a comment also keeps Validate/Encode healthy.
+	linkDoc := ImportMarkdown("[Very Long Linked Document](./long.md) <!-- note -->\n")
 	eng2 := document.NewEngine(linkDoc)
 	eng2.MapText(func(s string) string { return strings.ReplaceAll(s, "Very Long Linked Document", "A") })
 	if err := eng2.Doc.Validate(); err != nil {
 		t.Fatalf("Validate failed after MapText shorten: %v", err)
 	}
-	if got := ExportMarkdown(eng2.Doc); got != "[[A]] <!-- note -->\n" {
+	if got := ExportMarkdown(eng2.Doc); got != "[A](./long.md) <!-- note -->\n" {
 		t.Fatalf("MapText misaligned comment: got %q", got)
 	}
 
@@ -1677,21 +1676,12 @@ func TestPostMergePR28Remediation(t *testing.T) {
 	}
 
 	// 4 & 5. Standalone HTML comment cards reserve header space above text and
-	// stay excluded from tags, wiki links, word count, and mind map nodes.
+	// stay excluded from word count.
 	{
-		e, tt := newTester("正文两字\n\n<!-- " + strings.Repeat("长单行注释内容 ", 12) + "#secret-tag [[SecretDoc]] -->\n")
+		e, tt := newTester("正文两字\n\n<!-- " + strings.Repeat("长单行注释内容 ", 12) + "#secret-tag -->\n")
 		tt.Frame()
 		if got := e.wordCount(); got != 4 {
 			t.Fatalf("standalone HTML comment counted toward words: got %d, want 4", got)
-		}
-		if tags := wiki.Tags(e.Doc.PlainText()); len(tags) != 0 {
-			t.Fatalf("standalone HTML comment leaked tags: %+v", tags)
-		}
-		if links := wiki.Links(e.Doc.PlainText()); len(links) != 0 {
-			t.Fatalf("standalone HTML comment leaked wiki links: %+v", links)
-		}
-		if !shouldSkipMapBlock(e.Doc.Blocks[1]) {
-			t.Fatal("standalone HTML comment block should be skipped in mind map")
 		}
 		if len(e.rows) < 2 || len(e.decorations) == 0 {
 			t.Fatalf("expected laid out comment row and decoration: rows=%d decs=%d", len(e.rows), len(e.decorations))
@@ -1702,7 +1692,7 @@ func TestPostMergePR28Remediation(t *testing.T) {
 	}
 
 	// 6. Edge cases: <kbd>`Ctrl`</kbd> mutual exclusion, <div align="center"> skipping
-	// code/math/rule, MindMap truncateMapRuns with Style.Kbd '$', and overlapping box+kbd padding.
+	// code/math/rule, and overlapping box+kbd padding.
 	{
 		kbdCode := ImportMarkdown("<kbd>`Ctrl`</kbd>\n")
 		if r := kbdCode.Blocks[0].Runs[0]; !r.Style.Kbd || r.Style.Code {
@@ -1711,15 +1701,6 @@ func TestPostMergePR28Remediation(t *testing.T) {
 		aligned := ImportMarkdown("<div align=\"center\">\n\n# Title\n\n```go\nfmt.Println(1)\n```\n\n$$\nx=1\n$$\n\n</div>\n")
 		if len(aligned.Blocks) != 3 || aligned.Blocks[0].Align != "center" || aligned.Blocks[1].Align != "" || aligned.Blocks[2].Align != "" {
 			t.Fatalf("code/math inside <div align=center> should remain unaligned: %+v", aligned.Blocks)
-		}
-		runs := []document.Run{
-			{Text: "按 "},
-			{Text: "$", Style: document.Style{Kbd: true}},
-			{Text: " 触发公式，" + strings.Repeat("后文内容", 85)},
-		}
-		kept, clipped := truncateMapRuns(runs, mapMaxProseRunes, mapMaxProseLines)
-		if !clipped || len(kept) < 3 || !strings.Contains(kept[2].Text, "后文内容") {
-			t.Fatalf("truncateMapRuns truncated at <kbd>$</kbd>: %+v", kept)
 		}
 		both := []document.Run{{Text: "Ctrl", Style: document.Style{Kbd: true, Annotation: "box"}}}
 		if pad := trailingPadAt(both, 4, 16); pad != 0.4*16 {

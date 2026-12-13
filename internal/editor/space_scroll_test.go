@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
 	"github.com/egoist/mygo/ui"
 )
 

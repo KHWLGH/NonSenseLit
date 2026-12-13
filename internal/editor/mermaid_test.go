@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -285,15 +285,9 @@ func TestMermaidStateDiagramPreviewExportAndWhiteboard(t *testing.T) {
 	if !ok || !strings.Contains(svg, `aria-label="状态图"`) || !strings.Contains(svg, `>已捕获原消息</text>`) {
 		t.Fatalf("mermaidSVG failed for stateDiagram-v2: ok=%v", ok)
 	}
-
-	// Whiteboard conversion should create editable nodes and bound arrows.
-	elems, err := ConvertMermaidToWhiteboard(stateSrc, 0, 0)
-	if err != nil || len(elems) < 10 {
-		t.Fatalf("ConvertMermaidToWhiteboard failed for stateDiagram-v2: elems=%d err=%v", len(elems), err)
-	}
 }
 
-func TestMermaidTimelinePreviewExportAndWhiteboard(t *testing.T) {
+func TestMermaidTimelinePreviewAndExport(t *testing.T) {
 	timelineSrc := "timeline\n" +
 		"    title 项目迭代流程\n" +
 		" B版本 : 模式继承至 A\n" +
@@ -324,11 +318,6 @@ func TestMermaidTimelinePreviewExportAndWhiteboard(t *testing.T) {
 	svg, ok := mermaidSVG(timelineSrc, testHTMLTheme())
 	if !ok || !strings.Contains(svg, `aria-label="时间线图"`) || !strings.Contains(svg, `>项目迭代流程</text>`) || !strings.Contains(svg, `>增加通话功能</text>`) {
 		t.Fatalf("mermaidSVG failed for timeline: ok=%v", ok)
-	}
-
-	elems, err := ConvertMermaidToWhiteboard(timelineSrc, 0, 0)
-	if err != nil || len(elems) < 10 {
-		t.Fatalf("ConvertMermaidToWhiteboard failed for timeline: elems=%d err=%v", len(elems), err)
 	}
 }
 

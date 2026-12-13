@@ -1,4 +1,4 @@
-// Package document owns ArcMD's versioned rich document model and editing
+// Package document owns NonSenseLit's versioned rich document model and editing
 // transactions. It has no dependency on the window or drawing toolkit.
 package document
 
@@ -20,7 +20,7 @@ import (
 	"unicode/utf8"
 )
 
-// CurrentVersion is the format this ArcMD writes. Version 2 added the color
+// CurrentVersion is the format this version of NonSenseLit writes. Version 2 added the color
 // of callouts, version 3 the color and highlight of text, version 4 folded
 // headings and list items, cell backgrounds, merged cells and callout
 // emoji, version 5 the page's icon and cover, version 6 scripts, image widths
@@ -143,13 +143,6 @@ func InlineImageRun(img InlineImage, style Style) Run {
 	return Run{Text: InlineImagePlaceholder, Style: style, Image: img}
 }
 
-// ListPlacement retains view-only Markdown container information when the
-// editor flattens a list. Native documents retain the original ImportSource.
-type ListPlacement struct {
-	Depth int
-	Item  bool // an otherwise empty item represented by its content block
-}
-
 // InlineComment preserves an inline HTML comment ("<!-- ... -->") hidden from
 // rendered prose at UTF-16 Offset within a leaf block's text so edits elsewhere
 // in the block never drop the comment on Markdown export (version 9).
@@ -159,7 +152,6 @@ type InlineComment struct {
 }
 
 type Block struct {
-	MapList     *ListPlacement  `json:"-"`
 	RawSpacer   bool            `json:"-"`                     // Transient import provenance for standalone HTML spacers (e.g. <br>).
 	ImageWidth  float32         `json:"imageWidth,omitempty"`  // Preferred DIP width; zero is natural.
 	ImageHeight float32         `json:"imageHeight,omitempty"` // Preferred DIP height; zero is natural (version 11).
@@ -209,7 +201,7 @@ type Document struct {
 	// HeadingNumbering enables generated section numbers in the editor.
 	HeadingNumbering bool `json:"headingNumbering,omitempty"`
 	// Frontmatter holds user YAML frontmatter keys preserved across Markdown
-	// round-trips outside ArcMD's own page metadata.
+	// round-trips outside NonSenseLit's own page metadata.
 	Frontmatter string `json:"frontmatter,omitempty"`
 	// ImportSource preserves the original interchange file for recovery.
 	ImportSource string `json:"importSource,omitempty"`
@@ -364,7 +356,7 @@ func (d *Document) RestoreLegacyChapterHeadings() {
 }
 
 // linkFiles turns the file blocks older documents may hold into
-// paragraphs with a link to the file, as Markdown writes them: ArcMD no
+// paragraphs with a link to the file, as Markdown writes them: NonSenseLit no
 // longer has attachments other than images.
 func (d *Document) linkFiles() {
 	var walk func([]*Block)

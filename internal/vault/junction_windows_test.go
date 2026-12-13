@@ -23,63 +23,62 @@ func makeJunction(t *testing.T, link, target string) {
 func TestWindowsJunctionAncestorAndRoot(t *testing.T) {
 	base := t.TempDir()
 	realUsers := filepath.Join(base, "RealUsers")
-	if err := os.MkdirAll(filepath.Join(realUsers, "Alice", ".arcmd", "spaces", "Personal"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(realUsers, "Alice", "Notes", "Personal"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	usersLink := filepath.Join(base, "UsersLink")
 	makeJunction(t, usersLink, realUsers)
 
-	spaceRoot := filepath.Join(usersLink, "Alice", ".arcmd", "spaces", "Personal")
+	projectRoot := filepath.Join(usersLink, "Alice", "Notes", "Personal")
 
 	// Under the module's default godebug winsymlink=0, stdlib EvalSymlinks itself
 	// should also traverse junctions cleanly (skipped when re-invoked with
 	// GODEBUG=winsymlink=1 to test vault's defense-in-depth fallback).
 	if !strings.Contains(os.Getenv("GODEBUG"), "winsymlink=1") {
-		gotEval, err := filepath.EvalSymlinks(spaceRoot)
+		gotEval, err := filepath.EvalSymlinks(projectRoot)
 		if err != nil {
 			t.Fatalf("filepath.EvalSymlinks through junction failed (expected godebug winsymlink=0): %v", err)
 		}
-		wantReal, _ := filepath.EvalSymlinks(filepath.Join(realUsers, "Alice", ".arcmd", "spaces", "Personal"))
+		wantReal, _ := filepath.EvalSymlinks(filepath.Join(realUsers, "Alice", "Notes", "Personal"))
 		if !strings.EqualFold(gotEval, wantReal) {
 			t.Fatalf("filepath.EvalSymlinks = %q; want %q", gotEval, wantReal)
 		}
 	}
 
-	// Reproduces issue #130: first-run writes Welcome.md and Journal/Ideas.md
-	// under a Space whose ancestor (C:\Users) is an NTFS junction.
-	if err := Write(spaceRoot, "Welcome.md", "# Welcome\n"); err != nil {
+	// Verify writing and reading under a project whose ancestor (e.g. C:\Users) is an NTFS junction.
+	if err := Write(projectRoot, "Welcome.md", "# Welcome\n"); err != nil {
 		t.Fatalf("Write Welcome.md through ancestor junction: %v", err)
 	}
-	if err := Write(spaceRoot, "Journal/Ideas.md", "# Ideas\n"); err != nil {
+	if err := Write(projectRoot, "Journal/Ideas.md", "# Ideas\n"); err != nil {
 		t.Fatalf("Write Journal/Ideas.md through ancestor junction: %v", err)
 	}
-	if got, err := Read(spaceRoot, "Welcome.md"); err != nil || got != "# Welcome\n" {
+	if got, err := Read(projectRoot, "Welcome.md"); err != nil || got != "# Welcome\n" {
 		t.Fatalf("Read Welcome.md = %q, %v", got, err)
 	}
-	created, err := CreateFile(spaceRoot, "Journal", "Note", ".md", "# Note\n")
+	created, err := CreateFile(projectRoot, "Journal", "Note", ".md", "# Note\n")
 	if err != nil || created != "Journal/Note.md" {
 		t.Fatalf("CreateFile = %q, %v", created, err)
 	}
-	docs, err := List(spaceRoot)
+	docs, err := List(projectRoot)
 	if err != nil || len(docs) != 3 {
 		t.Fatalf("List through ancestor junction = %v, err=%v; want 3 docs", docs, err)
 	}
-	nodes, err := Tree(spaceRoot)
+	nodes, err := Tree(projectRoot)
 	if err != nil || Find(nodes, "Journal/Ideas.md") == nil {
 		t.Fatalf("Tree through ancestor junction missed Journal/Ideas.md: err=%v", err)
 	}
-	renamed, err := Rename(spaceRoot, "Journal/Note.md", "Renamed")
+	renamed, err := Rename(projectRoot, "Journal/Note.md", "Renamed")
 	if err != nil || renamed != "Journal/Renamed.md" {
 		t.Fatalf("Rename through ancestor junction = %q, %v", renamed, err)
 	}
-	moved, err := Move(spaceRoot, "Journal/Renamed.md", "")
+	moved, err := Move(projectRoot, "Journal/Renamed.md", "")
 	if err != nil || moved != "Renamed.md" {
 		t.Fatalf("Move through ancestor junction = %q, %v", moved, err)
 	}
 
-	// A Space rooted directly at a junction must work identically.
-	directLink := filepath.Join(base, "DirectSpace")
-	makeJunction(t, directLink, filepath.Join(realUsers, "Alice", ".arcmd", "spaces", "Personal"))
+	// A project rooted directly at a junction must work identically.
+	directLink := filepath.Join(base, "DirectProject")
+	makeJunction(t, directLink, filepath.Join(realUsers, "Alice", "Notes", "Personal"))
 	if err := Write(directLink, "Direct.md", "# Direct\n"); err != nil {
 		t.Fatalf("Write into direct junction root: %v", err)
 	}

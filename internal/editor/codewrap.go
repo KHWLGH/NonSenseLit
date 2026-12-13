@@ -4,9 +4,9 @@ import (
 	"math"
 	"strings"
 
-	"github.com/Ciao1019/ArcMD/internal/canvasinput"
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/i18n"
+	"github.com/KHWLGH/NonSenseLit/internal/canvasinput"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,7 +17,7 @@ func isMermaidBlock(b *document.Block) bool {
 // isCodeNoWrap reports whether code block b disables soft line wrapping.
 // Printing and Mermaid diagrams always wrap normally.
 func (e *Editor) isCodeNoWrap(b *document.Block) bool {
-	if b == nil || b.Kind != "code" || e.printing || isMermaidBlock(b) || isWhiteboardBlock(b) {
+	if b == nil || b.Kind != "code" || e.printing || isMermaidBlock(b) {
 		return false
 	}
 	if ov, ok := e.codeWrapOverride[b.ID]; ok {
@@ -30,7 +30,7 @@ func (e *Editor) isCodeNoWrap(b *document.Block) bool {
 // current editing session without modifying the underlying Markdown file.
 func (e *Editor) ToggleCodeWrap(id string) {
 	b := e.blockByID(id)
-	if b == nil || b.Kind != "code" || isMermaidBlock(b) || isWhiteboardBlock(b) {
+	if b == nil || b.Kind != "code" || isMermaidBlock(b) {
 		return
 	}
 	if e.codeWrapOverride == nil {

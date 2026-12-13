@@ -3,16 +3,14 @@ package editor
 import (
 	"strings"
 	"testing"
-
-	"github.com/Ciao1019/ArcMD/internal/wiki"
 )
 
 func TestExtractMarkdownTextFastPathSemantics(t *testing.T) {
 	src := "\xef\xbb\xbf---\nicon: \"📘\"\ntitle: 元数据标题\n---\n\n" +
 		"# 一级标题 ###\n\n" +
 		"包含 **粗体**、*斜体*、~~删除线~~、`行内代码`、[链接文字](https://example.com/path) 与 ![图注](assets/a.png)。\n\n" +
-		"双链 [[目标笔记|显示名]]、嵌入 ![[其他#章节]] 与标签 #工作/2026 #Perf。\n\n" +
-		"<!-- [[注释中忽略]] #IgnoredTag -->\n\n" +
+		"相对链接 [目标文档](./notes/target.md) 与 [章节](./other.md#section)、字面 [[方括号]] 与 #工作/2026 #Perf。\n\n" +
+		"<!-- [注释中忽略](./ignored.md) #IgnoredTag -->\n\n" +
 		"> [!NOTE]\n> 提示正文内容\n\n" +
 		"- [x] 完成任务\n" +
 		"1. 有序条目\n\n" +
@@ -34,8 +32,9 @@ func TestExtractMarkdownTextFastPathSemantics(t *testing.T) {
 		"行内代码",
 		"链接文字",
 		"图注",
-		"[[目标笔记|显示名]]",
-		"![[其他#章节]]",
+		"目标文档",
+		"章节",
+		"[[方括号]]",
 		"#工作/2026",
 		"#Perf",
 		"提示正文内容",
@@ -55,6 +54,8 @@ func TestExtractMarkdownTextFastPathSemantics(t *testing.T) {
 	}
 	for _, unwanted := range []string{
 		"https://example.com/path",
+		"./notes/target.md",
+		"./other.md#section",
 		"assets/a.png",
 		"注释中忽略",
 		"IgnoredTag",
@@ -65,14 +66,6 @@ func TestExtractMarkdownTextFastPathSemantics(t *testing.T) {
 		if strings.Contains(plain, unwanted) {
 			t.Fatalf("ExtractMarkdownText unexpectedly kept %q in:\n%s", unwanted, plain)
 		}
-	}
-	links := wiki.Links(plain)
-	if len(links) != 1 || links[0].Target != "目标笔记" {
-		t.Fatalf("wiki.Links(plain) = %+v, want single 目标笔记", links)
-	}
-	tags := wiki.TagNames(plain)
-	if len(tags) != 2 || tags[0] != "工作/2026" || tags[1] != "Perf" {
-		t.Fatalf("wiki.TagNames(plain) = %+v", tags)
 	}
 }
 
@@ -112,19 +105,26 @@ func TestExtractMarkdownTextAndCodeSpans(t *testing.T) {
 		}
 	}
 
-	gotTags := wiki.TagNamesExcluding(plain, codeSpans)
-	wantTags := []string{"quote-tag", "after", "before", "性能优化"}
-	if len(gotTags) != len(wantTags) {
-		t.Fatalf("TagNamesExcluding = %q, want %q\nplain:\n%s\nspans:%v", gotTags, wantTags, plain, codeSpans)
+	inCode := func(token string) bool {
+		idx := strings.Index(plain, token)
+		if idx < 0 {
+			return false
+		}
+		for _, sp := range codeSpans {
+			if idx >= sp[0] && idx+len(token) <= sp[1] {
+				return true
+			}
+		}
+		return false
 	}
-	for i := range wantTags {
-		if gotTags[i] != wantTags[i] {
-			t.Fatalf("TagNamesExcluding = %q, want %q", gotTags, wantTags)
+	for _, tok := range []string{"#include", "#define FOO", "#shortcut", "#pragma once", "#shell-tag", "#math-block", "#inline-math"} {
+		if !inCode(tok) {
+			t.Fatalf("expected %q to fall inside codeSpans %v", tok, codeSpans)
 		}
 	}
-
-	gotLinks := wiki.LinksExcluding(plain, codeSpans)
-	if len(gotLinks) != 1 || gotLinks[0].Target != "RealLink" {
-		t.Fatalf("LinksExcluding = %+v, want [RealLink]", gotLinks)
+	for _, tok := range []string{"#quote-tag", "#性能优化"} {
+		if inCode(tok) {
+			t.Fatalf("expected prose token %q outside codeSpans %v", tok, codeSpans)
+		}
 	}
 }

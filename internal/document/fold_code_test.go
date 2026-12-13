@@ -60,8 +60,8 @@ func TestCodeBlockFoldNeverHidesSiblings(t *testing.T) {
 	}
 }
 
-func TestMermaidAndWhiteboardCodeBlocksDoNotFold(t *testing.T) {
-	for _, lang := range []string{"mermaid", "Mermaid", "excalidraw", "whiteboard"} {
+func TestMermaidCodeBlocksDoNotFold(t *testing.T) {
+	for _, lang := range []string{"mermaid", "Mermaid"} {
 		d := New()
 		b := NewBlock("code", "graph TD\nA-->B")
 		b.Language = lang

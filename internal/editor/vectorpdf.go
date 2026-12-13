@@ -9,11 +9,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
-	"github.com/Ciao1019/ArcMD/internal/mermaid"
-	"github.com/Ciao1019/ArcMD/internal/pdf"
-	"github.com/Ciao1019/ArcMD/internal/tex"
-	"github.com/Ciao1019/ArcMD/internal/textlayout"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/mermaid"
+	"github.com/KHWLGH/NonSenseLit/internal/pdf"
+	"github.com/KHWLGH/NonSenseLit/internal/tex"
+	"github.com/KHWLGH/NonSenseLit/internal/textlayout"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -445,10 +445,6 @@ func (e *Editor) exportVectorRows(
 		if r.leaf.Block != nil && r.leaf.Block.Kind == "raw" && isHTMLCommentBlock(r.leaf.Block.Text()) {
 			continue
 		}
-		if r.noteSection != nil {
-			e.exportVectorNoteSection(vp, t, pg, r, top, bottom, tops, paperH, paperMargin, originX, sx, sy, sc, px, py, pw, ph)
-			continue
-		}
 		if r.picture != nil {
 			e.exportVectorImage(vp, o, t, pg, r, sx, sy, sc, px, py, pw, ph)
 			if !e.captionVisible(r.leaf.Block) {
@@ -486,43 +482,6 @@ func (e *Editor) exportVectorRows(
 			}
 		}
 
-		if isWhiteboardBlock(r.leaf.Block) || r.boardEmbed {
-			if r.boardError != nil {
-				ew, _ := r.boardError.Size()
-				vp.DrawText(r.boardErr, px(r.boardRect.X+(r.boardRect.W-ew)/2), py(r.boardRect.Y+20), pw(ew), 13*sy, pdf.TextStyle{Family: pdf.FontSans}, pdfRGBA(t.Danger))
-			} else if r.boardScene != nil {
-				ExportWhiteboardPDF(vp, r.boardScene, pg, t, px(r.boardRect.X), py(r.boardRect.Y), pw(r.boardRect.W), ph(r.boardRect.H), sc)
-			}
-			continue
-		}
-
-		if r.pdfEmbed {
-			if r.pdfError != nil {
-				ew, _ := r.pdfError.Size()
-				vp.DrawText(r.pdfErr, px(r.pdfRect.X+(r.pdfRect.W-ew)/2), py(r.pdfRect.Y+24), pw(ew), 13*sy, pdf.TextStyle{Family: pdf.FontSans}, pdfRGBA(t.Danger))
-			} else if r.pdfDoc != nil {
-				pageIdx := e.pdfCurrentPageForBlock(r.leaf.Block, r.pdfDoc)
-				ExportPDFEmbedToVectorPage(vp, r.pdfDoc, pageIdx, pg, t, px(r.pdfRect.X), py(r.pdfRect.Y), pw(r.pdfRect.W), ph(r.pdfRect.H), sc)
-			}
-			continue
-		}
-
-		if r.bookEmbed {
-			if r.bookError != nil {
-				ew, _ := r.bookError.Size()
-				vp.DrawText(r.bookErr, px(r.bookRect.X+(r.bookRect.W-ew)/2), py(r.bookRect.Y+24), pw(ew), 13*sy, pdf.TextStyle{Family: pdf.FontSans}, pdfRGBA(t.Danger))
-			} else if r.bookDoc != nil {
-				chIdx := e.bookCurrentChapterForBlock(r.leaf.Block, r.bookDoc)
-				ExportBookEmbedToVectorPage(vp, r.bookDoc, chIdx, pg, t, px(r.bookRect.X), py(r.bookRect.Y), pw(r.bookRect.W), ph(r.bookRect.H), sc)
-			}
-			continue
-		}
-
-		if r.dbEmbed {
-			ExportDatabaseEmbedToVectorPage(vp, r.dbPrintTitle, r.dbPrintRows, pg, t, px(r.dbRect.X), py(r.dbRect.Y), pw(r.dbRect.W), ph(r.dbRect.H), sc)
-			continue
-		}
-
 		if r.layout == nil {
 			continue
 		}
@@ -532,54 +491,12 @@ func (e *Editor) exportVectorRows(
 	}
 }
 
-func (e *Editor) exportVectorNoteSection(
-	vp *pdf.VectorPage, t *ui.Theme, pg Page, r row,
-	top, bottom float32, tops []float32, paperH, paperMargin, originX float32,
-	sx, sy, sc float64, px, py, pw, ph func(float32) float64,
-) {
-	box := r.rect
-	box.H -= 8
-	vp.FillRect(px(box.X), py(box.Y), pw(box.W), ph(box.H), 10*sc, pdfRGBA(t.Background))
-	vp.PushClip(px(box.X), py(box.Y), pw(box.W), ph(box.H), 10*sc)
-	if pg.CodeCard.HeaderFill.A > 0 {
-		vp.FillRect(px(box.X), py(box.Y), pw(box.W), ph(36), 0, pdfRGBA(pg.CodeCard.HeaderFill))
-	}
-	vp.Line(px(box.X), py(box.Y+35.5), px(box.X+box.W), py(box.Y+35.5), 1*sc, pdfRGBA(pg.CodeBorder), false)
-	vp.DrawText(r.leaf.Block.URL, px(box.X+14), py(box.Y+22), 0, 12*sy, pdf.TextStyle{Family: pdf.FontSans}, pdfRGBA(t.TextMuted))
-	section := r.noteSection
-	if section.err != "" {
-		vp.DrawText(section.err, px(box.X+14), py(box.Y+56), 0, 13*sy, pdf.TextStyle{Family: pdf.FontSans}, pdfRGBA(t.TextMuted))
-		vp.PopClip()
-		vp.StrokeRect(px(box.X), py(box.Y), pw(box.W), ph(box.H), 10*sc, 1*sc, pdfRGBA(pg.CodeBorder), false)
-		return
-	}
-	child := section.editor
-	if child == nil {
-		vp.PopClip()
-		vp.StrokeRect(px(box.X), py(box.Y), pw(box.W), ph(box.H), 10*sc, 1*sc, pdfRGBA(pg.CodeBorder), false)
-		return
-	}
-	offsetY := box.Y + 36
-	childTop, childBottom := top-offsetY, bottom-offsetY
-	childTops := make([]float32, len(tops))
-	for index, pageTop := range tops {
-		childTops[index] = pageTop - offsetY
-	}
-	childPX := func(x float32) float64 { return px(x + box.X) }
-	childPY := func(y float32) float64 { return py(y + offsetY) }
-	child.exportVectorHeader(vp, section.options, childTop, childBottom, sx, sy, sc, childPX, childPY, pw, ph)
-	child.exportVectorDecorations(vp, t, child.page, childTop, childBottom, sx, sy, sc, childPX, childPY, pw, ph)
-	child.exportVectorRows(vp, section.options, t, child.page, childTop, childBottom, childTops, paperH, paperMargin, originX+box.X, sx, sy, sc, childPX, childPY, pw, ph)
-	vp.PopClip()
-	vp.StrokeRect(px(box.X), py(box.Y), pw(box.W), ph(box.H), 10*sc, 1*sc, pdfRGBA(pg.CodeBorder), false)
-}
-
 func i18nErrorText(_ *textlayout.TextLayout, msg string) string { return msg }
 
 func (e *Editor) isCommentRawID(id string) bool {
 	if idx, ok := e.rowIDs[id]; ok {
 		if b := e.indexedRow(idx).leaf.Block; b != nil && b.Kind == "raw" {
-			return !isDatabaseBlock(b) && isHTMLCommentBlock(b.Text())
+			return isHTMLCommentBlock(b.Text())
 		}
 	}
 	return false

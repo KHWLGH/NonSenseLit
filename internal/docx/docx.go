@@ -1,4 +1,4 @@
-// Package docx exports ArcMD's structured document model to ISO/IEC 29500
+// Package docx exports NonSenseLit's structured document model to ISO/IEC 29500
 // Strict/Transitional Office Open XML (.docx) archives in pure Go without cgo
 // or UI toolkit dependencies.
 package docx
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ciao1019/ArcMD/internal/document"
+	"github.com/KHWLGH/NonSenseLit/internal/document"
 )
 
 // CodeToken represents a syntax-highlighted span within a single line of code.
@@ -64,17 +64,14 @@ type Options struct {
 	// EastAsiaLang is the BCP 47 tag Word reads East Asian text as, as
 	// "zh-TW"; empty means "zh-CN". It also picks the Chinese font:
 	// PingFang TC for Traditional, PingFang SC otherwise.
-	EastAsiaLang        string
-	Cancelled           func() bool
-	MathOMML            func(src string, display bool) (string, error)
-	RenderMathPNG       func(src string, display bool) (*RenderedMedia, error)
-	RenderMermaidPNG    func(src string) (*RenderedMedia, error)
-	RenderWhiteboardPNG func(raw string, isURL bool) (*RenderedMedia, error)
-	RenderPDFPreviewPNG func(url string) (*RenderedMedia, string, error)
-	LoadImage           func(url string) (*RenderedMedia, error)
-	LoadCoverPNG        func(cover string, coverY float64) (*RenderedMedia, error)
-	LoadNoteSection     func(ref string) (*document.Document, string, error)
-	LexCode             func(code, lang string) [][]CodeToken
+	EastAsiaLang     string
+	Cancelled        func() bool
+	MathOMML         func(src string, display bool) (string, error)
+	RenderMathPNG    func(src string, display bool) (*RenderedMedia, error)
+	RenderMermaidPNG func(src string) (*RenderedMedia, error)
+	LoadImage        func(url string) (*RenderedMedia, error)
+	LoadCoverPNG     func(cover string, coverY float64) (*RenderedMedia, error)
+	LexCode          func(code, lang string) [][]CodeToken
 }
 
 // ErrCancelled is returned when Options.Cancelled reports true during export.
@@ -95,7 +92,7 @@ const (
 	emuPerDxa        = 635
 )
 
-// DefaultLightPalette returns ArcMD's Feishu-inspired light paper palette.
+// DefaultLightPalette returns NonSenseLit's light paper palette.
 func DefaultLightPalette() Palette {
 	return Palette{
 		Dark:        false,
@@ -384,9 +381,6 @@ type exporter struct {
 	nextFootnoteID int
 	footnotesBuf   bytes.Buffer
 
-	visitedNotes map[string]bool
-	noteDepth    int
-
 	bodyBuf bytes.Buffer
 }
 
@@ -407,7 +401,6 @@ func newExporter(doc *document.Document, opts Options) *exporter {
 		usedBookmarks:  make(map[string]int),
 		footnoteDefs:   make(map[string]*document.Block),
 		footnoteRefSet: make(map[string]bool),
-		visitedNotes:   make(map[string]bool),
 	}
 	e.collectFootnotes(doc.Blocks)
 	return e

@@ -10,7 +10,7 @@ import (
 )
 
 func TestExclusiveAtomicPublication(t *testing.T) {
-	name := filepath.Join(t.TempDir(), "note.arcmd")
+	name := filepath.Join(t.TempDir(), "note.md")
 	var wg sync.WaitGroup
 	results := make(chan error, 12)
 	for range 12 {
@@ -132,7 +132,7 @@ func TestCreateFileAtomicLinkFallbackAndErrExist(t *testing.T) {
 	linkFile = func(oldname, newname string) error {
 		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: errors.New("operation not supported")}
 	}
-	name := filepath.Join(dir, "exfat.arcmd")
+	name := filepath.Join(dir, "exfat.md")
 	var wg sync.WaitGroup
 	results := make(chan error, 12)
 	for range 12 {

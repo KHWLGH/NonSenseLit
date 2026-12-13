@@ -14,10 +14,10 @@ func isListKind(kind string) bool {
 }
 
 // IsFoldableCodeLanguage reports whether a code block with fence language lang
-// supports code-card folding (diagrams and whiteboards manage their own views).
+// supports code-card folding (diagrams manage their own views).
 func IsFoldableCodeLanguage(lang string) bool {
 	switch strings.ToLower(strings.TrimSpace(lang)) {
-	case "mermaid", "excalidraw", "whiteboard":
+	case "mermaid":
 		return false
 	default:
 		return true

@@ -42,7 +42,7 @@ func NewWriter(out io.Writer, title string) *Writer {
 		alphaGS: map[uint16]int{},
 	}
 	w.write([]byte("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"))
-	w.object(3, fmt.Sprintf("<< /Title %s /Producer (ArcMD) >>", textString(title)), nil)
+	w.object(3, fmt.Sprintf("<< /Title %s /Producer (NonSenseLit) >>", textString(title)), nil)
 	return w
 }
 

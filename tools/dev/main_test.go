@@ -7,24 +7,24 @@ import (
 )
 
 func TestDevEnvDefaultsAndOverrides(t *testing.T) {
-	root := filepath.Join("repo", "ArcMD")
+	root := filepath.Join("repo", "NonSenseLit")
 	wantDefault := filepath.Join(root, ".mygo", "data")
 
 	home, env := devEnv(root, []string{"PATH=/usr/bin", "CGO_ENABLED=1"})
 	if home != wantDefault {
 		t.Fatalf("home = %q, want %q", home, wantDefault)
 	}
-	if !slices.Contains(env, "ARCMD_HOME="+wantDefault) {
-		t.Fatalf("missing default ARCMD_HOME in %q", env)
+	if !slices.Contains(env, "NONSENSELIT_HOME="+wantDefault) {
+		t.Fatalf("missing default NONSENSELIT_HOME in %q", env)
 	}
 	if !slices.Contains(env, "CGO_ENABLED=0") || slices.Contains(env, "CGO_ENABLED=1") {
 		t.Fatalf("CGO_ENABLED not forced to 0: %q", env)
 	}
 
 	custom := filepath.Join("tmp", "custom-home")
-	home, env = devEnv(root, []string{"ARCMD_HOME=" + custom})
-	if home != custom || !slices.Contains(env, "ARCMD_HOME="+custom) {
-		t.Fatalf("custom ARCMD_HOME not preserved: home=%q env=%q", home, env)
+	home, env = devEnv(root, []string{"NONSENSELIT_HOME=" + custom})
+	if home != custom || !slices.Contains(env, "NONSENSELIT_HOME="+custom) {
+		t.Fatalf("custom NONSENSELIT_HOME not preserved: home=%q env=%q", home, env)
 	}
 }
 

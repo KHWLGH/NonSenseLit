@@ -1,5 +1,5 @@
-// Package vault reads and writes the document files of a space's folder.
-// Files on disk are the source of truth: ArcMD keeps no copy of their
+// Package vault reads and writes the Markdown files of a project folder.
+// Files on disk are the source of truth: NonSenseLit keeps no copy of their
 // content elsewhere, so any other editor, Git or a sync service can work on
 // the same folder.
 //
@@ -19,24 +19,14 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Ciao1019/ArcMD/internal/fsutil"
+	"github.com/KHWLGH/NonSenseLit/internal/fsutil"
 )
 
-// Extensions are the file extensions the vault lists, lowercase.
+// Extensions are the Markdown file extensions the vault lists, lowercase.
 var Extensions = []string{".md", ".markdown", ".mdx"}
 
-// Compound, raw whiteboard, database, PDF, HTML, EPUB, and MDZip extensions.
-const (
-	ExtWhiteboard    = ".excalidraw.svg"
-	ExtWhiteboardRaw = ".excalidraw"
-	ExtDatabase      = ".db.md"
-	ExtPDF           = ".pdf"
-	ExtHTML          = ".html"
-	ExtHTM           = ".htm"
-	ExtEPUB          = ".epub"
-	ExtMDZ           = ".mdz"
-	AssetsSuffix     = ".assets"
-)
+// AssetsSuffix is the Typora-style per-document attachment folder suffix.
+const AssetsSuffix = ".assets"
 
 // IsAssetsDirName reports whether a folder name is a shared "assets" directory
 // or a Typora-style per-document "<stem>.assets" directory (excluding ".assets"
@@ -213,85 +203,23 @@ func ExclusiveDocAssets(root, docRel string, ignoreBase ...string) (assetsRel, a
 	return assetsRel, assetsFull, true
 }
 
-// FileExt returns the document extension of name, recognizing compound
-// ".excalidraw.svg" and ".db.md" files before falling back to path.Ext.
+// FileExt returns the file extension of name (for example ".md").
 func FileExt(name string) string {
 	base := path.Base(filepath.ToSlash(name))
-	if len(base) > len(ExtWhiteboard) && strings.EqualFold(base[len(base)-len(ExtWhiteboard):], ExtWhiteboard) {
-		return base[len(base)-len(ExtWhiteboard):]
-	}
-	if len(base) > len(ExtDatabase) && strings.EqualFold(base[len(base)-len(ExtDatabase):], ExtDatabase) {
-		return base[len(base)-len(ExtDatabase):]
-	}
 	return path.Ext(base)
 }
 
-// IsDocument includes native rich documents, Markdown sources, databases, whiteboards, PDFs, HTML, EPUBs, and MDZip archives.
+// IsDocument reports whether name is a recognized Markdown document file.
 func IsDocument(name string) bool {
-	return strings.EqualFold(FileExt(name), ".arcmd") || IsMarkdown(name) || IsDatabase(name) || IsWhiteboard(name) || IsPDF(name) || IsBook(name) || IsMDZ(name)
+	return IsMarkdown(name)
 }
 
-// IsMDZ reports whether name is an MDZip archive (.mdz).
-func IsMDZ(name string) bool {
-	base := path.Base(filepath.ToSlash(name))
-	ext := strings.ToLower(FileExt(base))
-	return len(base) > len(ext) && ext == ExtMDZ
-}
-
-// IsDatabase reports whether name is an amphibious database document (.db.md).
-func IsDatabase(name string) bool {
-	base := path.Base(filepath.ToSlash(name))
-	return len(base) > len(ExtDatabase) && strings.EqualFold(FileExt(base), ExtDatabase)
-}
-
-// IsPDF reports whether name is a PDF document.
-func IsPDF(name string) bool {
-	base := path.Base(filepath.ToSlash(name))
-	ext := strings.ToLower(FileExt(base))
-	return len(base) > len(ext) && ext == ExtPDF
-}
-
-// IsHTML reports whether name is an HTML document (.html or .htm).
-func IsHTML(name string) bool {
-	base := path.Base(filepath.ToSlash(name))
-	ext := strings.ToLower(FileExt(base))
-	return len(base) > len(ext) && (ext == ExtHTML || ext == ExtHTM)
-}
-
-// IsEPUB reports whether name is an EPUB e-book (.epub).
-func IsEPUB(name string) bool {
-	base := path.Base(filepath.ToSlash(name))
-	ext := strings.ToLower(FileExt(base))
-	return len(base) > len(ext) && ext == ExtEPUB
-}
-
-// IsBook reports whether name is a read-only HTML or EPUB document.
-func IsBook(name string) bool {
-	return IsHTML(name) || IsEPUB(name)
-}
-
-// IsWhiteboard reports whether name is an Excalidraw whiteboard document
-// (either amphibious .excalidraw.svg or raw .excalidraw JSON).
-func IsWhiteboard(name string) bool {
-	base := path.Base(filepath.ToSlash(name))
-	ext := strings.ToLower(FileExt(base))
-	return len(base) > len(ext) && (ext == ExtWhiteboard || ext == ExtWhiteboardRaw)
-}
-
-// IsWhiteboardSVG reports whether name is an amphibious .excalidraw.svg file.
-func IsWhiteboardSVG(name string) bool {
-	base := path.Base(filepath.ToSlash(name))
-	return len(base) > len(ExtWhiteboard) && strings.EqualFold(FileExt(base), ExtWhiteboard)
-}
-
-// IsMarkdown reports whether name has one of Extensions, excluding compound
-// database documents (.db.md).
+// IsMarkdown reports whether name has one of Extensions (.md, .markdown, .mdx)
+// with a non-empty stem.
 func IsMarkdown(name string) bool {
 	base := path.Base(filepath.ToSlash(name))
-	if len(base) >= len(ExtDatabase) && strings.EqualFold(base[len(base)-len(ExtDatabase):], ExtDatabase) {
-		return false
-	}
-	return slices.Contains(Extensions, strings.ToLower(path.Ext(base)))
+	ext := strings.ToLower(path.Ext(base))
+	return len(base) > len(ext) && slices.Contains(Extensions, ext)
 }
 
 // Doc is a Markdown file of the vault.
@@ -313,12 +241,12 @@ func (d Doc) Title() string { return Title(d.Path) }
 
 // Title returns the name of the file at rel without its extension.
 func Title(rel string) string {
-	base := path.Base(rel)
+	base := path.Base(filepath.ToSlash(rel))
 	return strings.TrimSuffix(base, FileExt(base))
 }
 
 // ErrOutside reports a path that leaves the root.
-var ErrOutside = errors.New("vault: path is outside the space folder")
+var ErrOutside = errors.New("vault: path is outside the project folder")
 
 // Resolve returns the path of rel under root. Existing symbolic links must
 // resolve within the root, including when the final file does not exist yet.
@@ -409,8 +337,8 @@ func ExistingPath(name string) (string, error) {
 	}
 }
 
-// skipDir reports whether the walk leaves out a directory: hidden ones (as
-// .git and ArcMD's own .arcmd) and dependency folders.
+// skipDir reports whether the walk leaves out a directory: hidden ones (such
+// as .git) and dependency folders.
 func skipDir(name string) bool {
 	return strings.HasPrefix(name, ".") || name == "node_modules"
 }
@@ -458,7 +386,7 @@ func listDocs(root string, wantStat bool) ([]DocStat, error) {
 			return nil // unreadable entries are left out, not fatal
 		}
 		if d.IsDir() {
-			if p != walkRoot && skipDir(d.Name()) {
+			if p != walkRoot && (skipDir(d.Name()) || IsAssetsDirName(d.Name())) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -503,9 +431,9 @@ func listDocs(root string, wantStat bool) ([]DocStat, error) {
 	return docs, err
 }
 
-// CreateFile atomically chooses an unused document name and writes its content.
+// CreateFile atomically chooses an unused Markdown document name and writes its content.
 func CreateFile(root, dir, title, extension, text string) (string, error) {
-	if extension != ".arcmd" && extension != ".md" && extension != ExtWhiteboardRaw && extension != ExtWhiteboard && extension != ExtDatabase {
+	if !slices.Contains(Extensions, strings.ToLower(extension)) {
 		return "", errors.New("vault: unsupported document extension")
 	}
 	title = sanitize(title)
