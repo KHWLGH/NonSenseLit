@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -45,6 +46,8 @@ type zinePalette struct {
 	accentText    style.Color
 	danger        style.Color
 	dangerSoft    style.Color
+	dangerFill    style.Color
+	dangerText    style.Color
 	success       style.Color
 	warning       style.Color
 	selection     style.Color
@@ -68,8 +71,8 @@ type themeSpec struct {
 func themePalette(id string) zinePalette {
 	switch prefs.NormalizeTheme(id) {
 	case prefs.ThemeMidnight:
-		// Deep ink-black dark mode with electric cobalt accents.
-		acc := style.Hex("#4D75F5")
+		// Deep ink-black dark mode with electric cobalt accents (WCAG AA >= 4.5:1 with white text).
+		acc := style.Hex("#426AEF")
 		return zinePalette{
 			id:            prefs.ThemeMidnight,
 			dark:          true,
@@ -90,6 +93,8 @@ func themePalette(id string) zinePalette {
 			accentText:    white,
 			danger:        style.Hex("#F26868"),
 			dangerSoft:    style.Hex("#EF4444").Alpha(0.16),
+			dangerFill:    style.Hex("#C42B1C"),
+			dangerText:    white,
 			success:       style.Hex("#4AD388"),
 			warning:       style.Hex("#F4BC41"),
 			selection:     acc.Alpha(0.28),
@@ -124,6 +129,8 @@ func themePalette(id string) zinePalette {
 			accentText:    white,
 			danger:        style.Hex("#C53030"),
 			dangerSoft:    style.Hex("#DC2626").Alpha(0.10),
+			dangerFill:    style.Hex("#C53030"),
+			dangerText:    white,
 			success:       style.Hex("#2A7B52"),
 			warning:       style.Hex("#B27218"),
 			selection:     acc.Alpha(0.20),
@@ -158,6 +165,8 @@ func themePalette(id string) zinePalette {
 			accentText:    style.Hex("#111215"),
 			danger:        style.Hex("#EC7070"),
 			dangerSoft:    style.Hex("#EF4444").Alpha(0.15),
+			dangerFill:    style.Hex("#C42B1C"),
+			dangerText:    white,
 			success:       style.Hex("#63CF95"),
 			warning:       style.Hex("#EBC058"),
 			selection:     acc.Alpha(0.22),
@@ -192,6 +201,8 @@ func themePalette(id string) zinePalette {
 			accentText:    white,
 			danger:        style.Hex("#C82829"),
 			dangerSoft:    style.Hex("#DC2626").Alpha(0.10),
+			dangerFill:    style.Hex("#C82829"),
+			dangerText:    white,
 			success:       style.Hex("#1A7F4B"),
 			warning:       style.Hex("#B86B00"),
 			selection:     acc.Alpha(0.17),
@@ -228,15 +239,39 @@ func hoverFill(t *ui.Theme) style.Color {
 	return black.Alpha(0.05)
 }
 
+// relativeLuminance returns the WCAG 2.1 sRGB relative luminance (0..1) of c.
+func relativeLuminance(c style.Color) float64 {
+	lin := func(ch uint8) float64 {
+		v := float64(ch) / 255.0
+		if v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
+}
+
+// contrastOn picks crisp dark ink or pure white to guarantee legible contrast on bg.
+func contrastOn(bg style.Color) style.Color {
+	if relativeLuminance(bg) > 0.42 {
+		return style.Hex("#111215")
+	}
+	return white
+}
+
+func primaryHoverBg(pal zinePalette) style.Color {
+	return pal.accent.Mix(black, 0.12)
+}
+
 func captionCloseColors(t *ui.Theme, pressed bool) (bg, fg style.Color) {
-	danger := style.Hex("#C81E1E")
-	if t != nil && t.Danger.A > 0 {
-		danger = t.Danger
+	fill := style.Hex("#C82829")
+	if t != nil && t.Dark {
+		fill = style.Hex("#C42B1C")
 	}
 	if pressed {
-		return danger.Alpha(0.84), white
+		return fill.Mix(black, 0.14), white
 	}
-	return danger, white
+	return fill, white
 }
 
 func styleColor(raw string) (style.Color, bool) {
@@ -266,8 +301,8 @@ func buildUITheme(themeID string, cfg *prefs.StyleConfig) *ui.Theme {
 	t.Text = pal.text
 	t.TextMuted = pal.textMuted
 	t.Accent = pal.accent
-	t.AccentHover = pal.accent.Mix(white, 0.12)
-	t.AccentPressed = pal.accent.Mix(black, 0.14)
+	t.AccentHover = primaryHoverBg(pal)
+	t.AccentPressed = pal.accent.Mix(black, 0.18)
 	t.AccentText = pal.accentText
 	t.Danger = pal.danger
 	t.Warning = pal.warning
@@ -293,8 +328,9 @@ func buildUITheme(themeID string, cfg *prefs.StyleConfig) *ui.Theme {
 		}
 		if col, ok := styleColor(sc.Accent); ok {
 			t.Accent = col
-			t.AccentHover = col.Mix(white, 0.12)
-			t.AccentPressed = col.Mix(black, 0.14)
+			t.AccentHover = col.Mix(black, 0.12)
+			t.AccentPressed = col.Mix(black, 0.18)
+			t.AccentText = contrastOn(col)
 			t.Focus = col.Alpha(0.55)
 			t.Selection = col.Alpha(selAlpha)
 		}

@@ -785,17 +785,14 @@ func (a *App) aboutUpdateBtn(key string, icon *ui.SVG, label string, primary boo
 	if primary {
 		bg = pal.accent
 		fg = pal.accentText
-		hoverBg = pal.accent.Mix(white, 0.12)
-		if pal.dark && pal.id == "graphite" {
-			hoverBg = pal.accent.Mix(black, 0.12)
-		}
+		hoverBg = primaryHoverBg(pal)
 	}
 	el := ui.Row().Key(key).Style(
 		s.Shrink(0), s.Height(28), s.PaddingX(11), s.Radius(6),
 		s.Align(s.Center), s.Justify(s.Center), s.Gap(6),
-		s.Background(bg),
+		s.Background(bg), s.TextColor(fg),
 		s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(hoverBg)),
+		s.Hover(s.Background(hoverBg), s.TextColor(fg)),
 		s.Pressed(s.Scale(0.97)),
 		controlTransition,
 	)
@@ -806,9 +803,9 @@ func (a *App) aboutUpdateBtn(key string, icon *ui.SVG, label string, primary boo
 	el.OnClick(onClick)
 	el.Children(func() {
 		if icon != nil {
-			iconView(icon, 12.5, fg)
+			ui.Icon(icon).Style(s.Size(12.5))
 		}
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(550), s.TextColor(fg))
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(550))
 	})
 	return el
 }

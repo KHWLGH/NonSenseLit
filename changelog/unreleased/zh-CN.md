@@ -38,6 +38,7 @@
 - **修复多张并排图片错误纵向堆叠的问题**：新增 `InlineImage.WidthPercent` 支持，实现纯多图行的水平排版（无显式尺寸照片等高对齐、显式宽度按比例排布，同时保留小徽章自然换行），并支持 HTML flex/grid/普通 `div` 图片容器。
 - **真实文档渲染、源码模式与响应式信号修复**：修复真实 Markdown 与 Mermaid 文档渲染边界、下标与行内代码裁切、源码模式行号栏与滚动条对齐，以及 `internal/editor` 中多处未追踪信号读取问题。
 - **文件打开时序、更新器磁盘探测与便携包清理修复**：修复 `OnReady` 前到达的 `OnOpenFile` 队列接管与 `Manager.OpenPath` 对 `file://` URI 的解码；缓存 `mygo.Updater.Enabled()` 探测结果避免每次重绘「设置 → 关于」反复在安装目录创建临时目录；在签名更新清单返回 HTTP 404 时平滑降级至 GitHub Releases 检测；在 `dist/CHANGELOG.updates.md` 汇总时降级正文内二级标题避免 MyGo 截断更新说明；并在 Windows 便携版 ZIP 中排除 `.mygo-files` 与 `install.ps1`。
+- **修复危险/强调色悬停下的文字与图标对比度问题**：移除 `zineDangerBtn`（「不保存」）、窗口右上角 `X` 关闭按钮及各类图标/主按钮子节点上覆盖父级 `s.Hover(s.TextColor(...))` 的显式前景色，拆分高对比 `dangerFill`/`dangerText`（深浅主题均达 WCAG AA ≥ 4.5:1），同步微调 `Midnight` 强调蓝（`#426AEF`）与 `style.json` 自定义强调色/`Graphite` 菜单自适应前景色计算。
 
 ## 性能与维护
 

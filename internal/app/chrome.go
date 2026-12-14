@@ -721,7 +721,9 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 	ctrl.Children(func() {
 		minBtn := ui.Row().Key("win-minimize").Style(
 			s.Align(s.Center), s.Justify(s.Center), s.Width(30), s.Height(26), s.Radius(5),
-			s.Cursor(s.CursorPointer), s.Hover(s.Background(pal.surfaceHover)),
+			s.TextColor(pal.textMuted),
+			s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(pal.surfaceHover), s.TextColor(pal.text)),
 			controlTransition,
 		)
 		minBtn.OnClick(func() {
@@ -730,12 +732,14 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 			}
 		})
 		minBtn.Children(func() {
-			iconView(iconMinus, 13, pal.textMuted)
+			ui.Icon(iconMinus).Style(s.Size(13))
 		})
 
 		maxBtn := ui.Row().Key("win-maximize").Style(
 			s.Align(s.Center), s.Justify(s.Center), s.Width(30), s.Height(26), s.Radius(5),
-			s.Cursor(s.CursorPointer), s.Hover(s.Background(pal.surfaceHover)),
+			s.TextColor(pal.textMuted),
+			s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(pal.surfaceHover), s.TextColor(pal.text)),
 			controlTransition,
 		)
 		maxBtn.MaximizeButton()
@@ -745,23 +749,25 @@ func (a *App) windowButtonsView(th *ui.Theme, pal zinePalette) {
 			}
 		})
 		maxBtn.Children(func() {
-			iconView(iconSquare, 11.5, pal.textMuted)
+			ui.Icon(iconSquare).Style(s.Size(11.5))
 		})
 
 		closeBg, closeFg := captionCloseColors(th, false)
 		closePressedBg, _ := captionCloseColors(th, true)
 		closeBtn := ui.Row().Key("win-close").Style(
 			s.Align(s.Center), s.Justify(s.Center), s.Width(30), s.Height(26), s.Radius(5),
+			s.TextColor(pal.textMuted),
 			s.Cursor(s.CursorPointer),
 			s.Hover(s.Background(closeBg), s.TextColor(closeFg)),
 			s.Pressed(s.Background(closePressedBg), s.TextColor(closeFg)),
 			controlTransition,
 		)
+		closeBtn.Role(ui.RoleButton).Label(tr("关闭窗口", "Close Window"))
 		closeBtn.OnClick(func() {
 			a.closeWindowAction()
 		})
 		closeBtn.Children(func() {
-			iconView(iconX, 13, pal.textMuted)
+			ui.Icon(iconX).Style(s.Size(13))
 		})
 	})
 }
@@ -1221,17 +1227,19 @@ func (a *App) openDroppedFolder(p string) error {
 func (a *App) zineIconBtn(key string, icon *ui.SVG, label string, active bool, tip string, onClick func()) ui.Element {
 	pal := a.palette()
 	fg := pal.textMuted
+	hoverFg := pal.text
 	bg := s.Color{}
 	if active {
 		fg = pal.accent
+		hoverFg = pal.accent
 		bg = pal.accentSoft
 	}
 	el := ui.Row().Key(key).Style(
 		s.Align(s.Center), s.Justify(s.Center), s.MinWidth(28), s.Height(26), s.PaddingX(6), s.Radius(5),
-		s.Background(bg),
+		s.Background(bg), s.TextColor(fg),
 		s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(pal.surfaceHover)),
-		s.Pressed(s.Background(pal.surfaceActive), s.Scale(0.95)),
+		s.Hover(s.Background(pal.surfaceHover), s.TextColor(hoverFg)),
+		s.Pressed(s.Background(pal.surfaceActive), s.TextColor(hoverFg), s.Scale(0.95)),
 		controlTransition,
 	)
 	if tip != "" {
@@ -1243,10 +1251,10 @@ func (a *App) zineIconBtn(key string, icon *ui.SVG, label string, active bool, t
 	el.OnClick(onClick)
 	el.Children(func() {
 		if icon != nil {
-			iconView(icon, 14.5, fg)
+			ui.Icon(icon).Style(s.Size(14.5))
 		}
 		if label != "" {
-			ui.Text(label).Style(s.FontSize(12), s.FontWeight(550), s.TextColor(fg))
+			ui.Text(label).Style(s.FontSize(12), s.FontWeight(550))
 		}
 	})
 	return el
@@ -1260,22 +1268,20 @@ func (a *App) zineSmallBtn(key, label string, primary bool, onClick func()) ui.E
 	if primary {
 		bg = pal.accent
 		fg = pal.accentText
-		hoverBg = pal.accent.Mix(white, 0.12)
-		if pal.dark && pal.id == "graphite" {
-			hoverBg = pal.accent.Mix(black, 0.12)
-		}
+		hoverBg = primaryHoverBg(pal)
 	}
 	el := ui.Row().Key(key).Style(
 		s.Align(s.Center), s.Justify(s.Center), s.Height(28), s.PaddingX(12), s.Radius(6),
-		s.Background(bg),
+		s.Background(bg), s.TextColor(fg),
 		s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(hoverBg)),
+		s.Hover(s.Background(hoverBg), s.TextColor(fg)),
 		s.Pressed(s.Scale(0.97)),
 		controlTransition,
 	)
+	el.Role(ui.RoleButton).Label(label)
 	el.OnClick(onClick)
 	el.Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(550), s.TextColor(fg))
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(550))
 	})
 	return el
 }
@@ -1284,14 +1290,16 @@ func (a *App) zineDangerBtn(key, label string, onClick func()) ui.Element {
 	pal := a.palette()
 	el := ui.Row().Key(key).Style(
 		s.Align(s.Center), s.Justify(s.Center), s.Height(28), s.PaddingX(12), s.Radius(6),
-		s.Background(pal.dangerSoft),
+		s.Background(pal.dangerSoft), s.TextColor(pal.danger),
 		s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(pal.danger), s.TextColor(white)),
+		s.Hover(s.Background(pal.dangerFill), s.TextColor(pal.dangerText)),
+		s.Pressed(s.Background(pal.dangerFill.Mix(black, 0.12)), s.TextColor(pal.dangerText), s.Scale(0.97)),
 		controlTransition,
 	)
+	el.Role(ui.RoleButton).Label(label)
 	el.OnClick(onClick)
 	el.Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.FontWeight(550), s.TextColor(pal.danger))
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(550))
 	})
 	return el
 }

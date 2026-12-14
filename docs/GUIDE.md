@@ -173,7 +173,7 @@ Open **Settings** with `Ctrl+,` (macOS: `Cmd+,`) to configure five sections:
 2. **Appearance**:
    - **Four Curated Editorial Themes (2 Light + 2 Dark, remembering your preferred light/dark pair)**:
      - **Bungaku** (default light) — cool white paper (`#FAFBFC`), carbon ink (`#101114`), cobalt-blue accent (`#264BD9`)
-     - **Midnight** (dark) — deep ink-black (`#0D0E11`), crisp cool white (`#EFEFF3`), electric blue (`#4D75F5`)
+     - **Midnight** (dark) — deep ink-black (`#0D0E11`), crisp cool white (`#EFEFF3`), electric blue (`#426AEF`)
      - **Newsprint** (low-glare light, legacy `sepia` auto-migrates) — dry ash-newsprint (`#EFECE3`), charcoal ink (`#1E1D1A`), proofreader crimson (`#B83428`)
      - **Graphite** (matte monochrome dark, legacy `mono` auto-migrates) — pencil-graphite slate (`#1D1E22`), ash-silver ink (`#E2E4E9`), pure achromatic silver inversion (`#E6E8EE`)
    - Body typeface (**Sans**, **Serif**, **Kai**, **Mono**), page width (**Narrow** / **Medium** / **Wide** / **Full**), font size (`12`–`26` px in UI, `12`–`28` px in `prefs.json`), hand-drawn annotation animation, code line wrap, and **`style.json` Open / Reload**.

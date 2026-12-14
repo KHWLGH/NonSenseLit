@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -58,6 +59,20 @@ type glassMenuPalette struct {
 	ringColor        s.Color
 }
 
+func menuContrastInk(bg s.Color) s.Color {
+	lin := func(ch uint8) float64 {
+		v := float64(ch) / 255.0
+		if v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	if 0.2126*lin(bg.R)+0.7152*lin(bg.G)+0.0722*lin(bg.B) > 0.42 {
+		return s.Hex("#111215")
+	}
+	return s.RGB(255, 255, 255)
+}
+
 func glassMenuColors(t *ui.Theme, pg Page) glassMenuPalette {
 	white := s.RGB(255, 255, 255)
 	black := s.RGB(0, 0, 0)
@@ -67,10 +82,11 @@ func glassMenuColors(t *ui.Theme, pg Page) glassMenuPalette {
 	}
 	onAccent := pg.OnMarker
 	if onAccent.A == 0 || (t.Dark && onAccent == t.Background) {
-		onAccent = white
+		onAccent = menuContrastInk(accent)
 	}
 	if pg.MenuAccent.A != 0 {
-		accent, onAccent = pg.MenuAccent, white
+		accent = pg.MenuAccent
+		onAccent = menuContrastInk(accent)
 	}
 	dangerFill := s.RGB(220, 38, 38)
 	dangerInk := t.Danger

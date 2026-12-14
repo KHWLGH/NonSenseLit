@@ -391,17 +391,18 @@ func (a *App) conflictChoiceBtn(key, label string, active bool, onClick func()) 
 	if active {
 		bg = pal.accent
 		fg = pal.accentText
-		hoverBg = pal.accent.Mix(white, 0.12)
+		hoverBg = primaryHoverBg(pal)
 	}
 	el := ui.Row().Key(key).Style(
 		s.Align(s.Center), s.Justify(s.Center), s.Height(24), s.PaddingX(9), s.Radius(5),
-		s.Background(bg), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(hoverBg)),
+		s.Background(bg), s.TextColor(fg), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(hoverBg), s.TextColor(fg)),
 		controlTransition,
 	)
+	el.Role(ui.RoleButton).Label(label)
 	el.OnClick(onClick)
 	el.Children(func() {
-		ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(550), s.TextColor(fg))
+		ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(550))
 	})
 }
 
