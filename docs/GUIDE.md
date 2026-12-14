@@ -50,7 +50,7 @@ NONSENSELIT_HOME=/tmp/nonsenselit-work nonsenselit
 - **In-Memory Untitled Drafts**: Launching NonSenseLit or pressing `Ctrl+N` creates an untitled buffer purely in memory — nothing is written to disk until you save (`Ctrl+S`).
 - **Seamless Window Reuse**: Opening a file while focused on a clean, empty untitled window loads the document right in that window instead of leaving stray blank windows behind.
 - **Live Cross-Window Sync**: Changing theme, UI language, shortcuts, preferences, or editing `style.json` propagates live to every open window without `prefs.json` write races.
-- **File Associations & Drag-Drop**: Dropping `.md`/`.markdown`/`.mdx` files onto the window opens them; dropping images inserts them according to your [Dual Image Management Policy](#dual-image-management-policy--floating-lightbox).
+- **File Associations & Drag-Drop**: Packaged installers register `.md`/`.markdown`/`.mdx` associations automatically across Windows, macOS, and Linux. On Windows (including portable ZIP builds), you can also register user-level Default Apps entries and open Windows Default Apps directly from **Settings → General → File Associations**. Dropping `.md`/`.markdown`/`.mdx` files onto the window opens them; dropping images inserts them according to your [Dual Image Management Policy](#dual-image-management-policy--floating-lightbox).
 
 ---
 
@@ -169,7 +169,7 @@ NonSenseLit is engineered to coexist safely with AI coding agents, Git checkouts
 
 Open **Settings** with `Ctrl+,` (macOS: `Cmd+,`) to configure five sections:
 
-1. **General**: UI language (`Follow System` / `简体中文` / `繁體中文` / `English`), startup action (`New Blank File` / `Reopen Last File`), autosave toggle (`700ms` debounce), default line ending (`Auto` / `LF` / `CRLF`), CJK-Latin auto-spacing, bracket/quote auto-pairing, status bar visibility, and copy-as-plain-text.
+1. **General**: UI language (`Follow System` / `简体中文` / `繁體中文` / `English`), startup action (`New Blank File` / `Reopen Last File`), autosave toggle (`700ms` debounce), default line ending (`Auto` / `LF` / `CRLF`), CJK-Latin auto-spacing, bracket/quote auto-pairing, status bar visibility, copy-as-plain-text, and (on Windows) a **File Associations** shortcut (**Set as Default** / **Unregister**) that writes user-level `HKCU` Default Apps registration for `.md` / `.markdown` / `.mdx` (for both installer and portable builds) and opens `ms-settings:defaultapps`.
 2. **Appearance**:
    - **Four Curated Editorial Themes (2 Light + 2 Dark, remembering your preferred light/dark pair)**:
      - **Bungaku** (default light) — cool white paper (`#FAFBFC`), carbon ink (`#101114`), cobalt-blue accent (`#264BD9`)

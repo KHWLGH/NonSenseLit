@@ -181,27 +181,16 @@ In [`.github/workflows/build.yml`](../.github/workflows/build.yml), pushing a `v
 2. 5-target `package` matrix (plus Linux case-sensitive `internal/vault` test and Windows full test run).
 3. `release` job that verifies all five `SHA256SUMS-*.txt` manifests, merges them into `SHA256SUMS.txt`, uploads to a draft GitHub Release, and publishes only after every upload succeeds.
 
-### Enabling Signed Delta Auto-Updates (`mygo keygen`)
+### Signed Delta Auto-Updates (`mygo keygen`)
 
-Without a signing key configured in [`mygo.json`](../mygo.json), the app automatically falls back to checking GitHub Releases via `internal/updatecheck` and opening the download page. To enable MyGo's signed in-app delta updates, automatic crash rollback, and multi-version aggregated release notes:
+[`mygo.json`](../mygo.json) is configured with the repository's Ed25519 `updates.publicKey`, `github: "KHWLGH/NonSenseLit"`, `changelog: "dist/CHANGELOG.updates.md"`, and `deltas: 3`:
 
-1. Generate an update key pair once on a trusted machine (never commit the private key):
-   ```sh
-   CGO_ENABLED=0 go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 keygen
-   # Optional post-quantum hybrid key (e.g. ML-DSA-65):
-   # CGO_ENABLED=0 go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 keygen -algorithm ml-dsa-65
-   ```
-2. Add the public key and changelog bridge to [`mygo.json`](../mygo.json):
-   ```json
-   "updates": {
-     "publicKey": "<contents of mygo-update.pub>",
-     "github": "KHWLGH/NonSenseLit",
-     "changelog": "dist/CHANGELOG.updates.md",
-     "deltas": 3
-   }
-   ```
-   `tools/ci build` automatically synthesizes `dist/CHANGELOG.updates.md` from `changelog/<version>/en-US.md` (falling back to `changelog/unreleased/en-US.md` for pre-release builds), so `mygo build` embeds full release history without modifying root [`CHANGELOG.md`](../CHANGELOG.md).
-3. Store the private key (`mygo-update.key`) in GitHub repository Secrets as `MYGO_UPDATER_PRIVATE_KEY` (and optional `MYGO_UPDATER_PRIVATE_KEY_ML_DSA_65` / `MYGO_UPDATER_PRIVATE_KEY_SLH_DSA_SHA2_128S`). [`.github/workflows/build.yml`](../.github/workflows/build.yml) passes these secrets and `GH_TOKEN` directly to `tools/ci build`, which collects `update-<target>.json`, signed `.tar.gz` archives, and `*.delta` patches automatically.
+- **Private key storage (never committed to Git)**: Keep `mygo-update.key` strictly outside the repository (e.g., `%APPDATA%\NonSenseLit\update-keys\mygo-update.key` on Windows, backed up in a password manager) and store its contents in GitHub repository Secrets as `MYGO_UPDATER_PRIVATE_KEY` (plus optional `MYGO_UPDATER_PRIVATE_KEY_ML_DSA_65` / `MYGO_UPDATER_PRIVATE_KEY_SLH_DSA_SHA2_128S` if hybrid post-quantum keys are added later).
+- **CI & local builds**: [`.github/workflows/build.yml`](../.github/workflows/build.yml) forwards `MYGO_UPDATER_PRIVATE_KEY*` and `GH_TOKEN` to `tools/ci build`, which automatically synthesizes `dist/CHANGELOG.updates.md` (demoting version-internal `##` headings to `###` so MyGo captures the full release notes) and collects `update-<target>.json`, signed `.tar.gz` archives, and `*.delta` patches. Local or PR builds without `MYGO_UPDATER_PRIVATE_KEY` still compile cleanly without signing, and at runtime the app automatically falls back to `internal/updatecheck` GitHub Releases checks whenever signed updates are unavailable or no manifest has been published yet.
+- **Key rotation / regeneration** (only if intentionally migrating signing keys; losing the active private key strands previously installed apps):
+  ```sh
+  CGO_ENABLED=0 go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 keygen -o <private-key-dir>
+  ```
 
 ---
 

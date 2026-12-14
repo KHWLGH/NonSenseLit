@@ -59,14 +59,32 @@ try {
         $zipPath = Join-Path $releaseDir $zipName
         if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 
-        $sevenZip = Get-Command '7z' -ErrorAction SilentlyContinue
-        if ($sevenZip) {
-            Write-Host "==> Packing portable ZIP via $($sevenZip.Source)..."
-            & $sevenZip.Source a -tzip -mx=9 -bso0 -bsp0 $zipPath (Join-Path $targetDir '*')
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        } else {
-            Write-Host '==> Packing portable ZIP via Compress-Archive...'
-            Compress-Archive -Path (Join-Path $targetDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
+        $stageDir = Join-Path $releaseDir '_portable-stage'
+        if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+        try {
+            Get-ChildItem -LiteralPath $targetDir -Force | Where-Object {
+                $_.Name -notlike '.mygo*' -and
+                $_.Name -ne 'install.ps1' -and
+                $_.Name -notlike '*-setup-*.exe' -and
+                $_.Name -notlike 'update-*.json' -and
+                $_.Name -notlike '*.tar.gz' -and
+                $_.Name -notlike '*.delta'
+            } | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $stageDir $_.Name) -Recurse -Force
+            }
+
+            $sevenZip = Get-Command '7z' -ErrorAction SilentlyContinue
+            if ($sevenZip) {
+                Write-Host "==> Packing portable ZIP via $($sevenZip.Source)..."
+                & $sevenZip.Source a -tzip -mx=9 -bso0 -bsp0 $zipPath (Join-Path $stageDir '*')
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } else {
+                Write-Host '==> Packing portable ZIP via Compress-Archive...'
+                Compress-Archive -Path (Join-Path $stageDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
+            }
+        } finally {
+            if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
         }
 
         $zipHash = Get-FileSha256Hex $zipPath

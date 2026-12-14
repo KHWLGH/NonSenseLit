@@ -130,6 +130,7 @@ func (a *App) openSettings(tab int) {
 	a.settingsTab = tab
 	a.recording = ""
 	a.modal = modalSettings
+	a.refreshFileAssocStatus()
 	a.modelChanged()
 }
 
@@ -942,6 +943,63 @@ func (a *App) settingsGeneralTab(pal zinePalette) {
 			a.savePrefs()
 		})
 	})
+
+	if fa := a.fileAssocBackend(); fa != nil && fa.Supported() {
+		registered := fa.IsRegistered()
+		desc := tr(
+			"注册 .md / .markdown / .mdx 并打开 Windows 默认应用设置（支持便携版）",
+			"Register .md / .markdown / .mdx and open Windows Default Apps (works for portable builds)",
+		)
+		if registered {
+			desc = tr(
+				"已注册 .md / .markdown / .mdx（支持安装版与便携版），可在系统设置中设为默认",
+				"Registered for .md / .markdown / .mdx (installer & portable); pick NonSenseLit in Default Apps",
+			)
+		}
+		a.settingsRow(tr("文件关联", "File Associations"), desc, pal, func() {
+			controls := ui.Row().Key("set-fileassoc-actions").Style(
+				s.Shrink(0), s.Align(s.Center), s.Gap(6),
+			)
+			controls.Children(func() {
+				if registered {
+					unregBtn := ui.Row().Key("set-fileassoc-unregister").Style(
+						s.Shrink(0), s.Height(28), s.PaddingX(9), s.Radius(6),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(pal.surfaceHover)),
+						s.Pressed(s.Scale(0.97)),
+						controlTransition,
+					)
+					unregBtn.Role(ui.RoleButton).Label(tr("取消注册", "Unregister"))
+					unregBtn.OnClick(a.unregisterFileAssociations)
+					unregBtn.Children(func() {
+						ui.Text(tr("取消注册", "Unregister")).Style(
+							s.FontSize(11.5), s.FontWeight(500), s.TextColor(pal.textMuted),
+						)
+					})
+				}
+
+				defBtn := ui.Row().Key("set-fileassoc-default").Style(
+					s.Shrink(0), s.Height(28), s.PaddingX(10), s.Radius(6),
+					s.Align(s.Center), s.Justify(s.Center), s.Gap(5),
+					s.Background(pal.surface),
+					s.BorderWidth(1), s.BorderColor(pal.hairline),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(pal.accentSoft), s.BorderColor(pal.accent.Alpha(0.35))),
+					s.Pressed(s.Scale(0.97)),
+					controlTransition,
+				)
+				defBtn.Role(ui.RoleButton).Label(tr("设为默认应用", "Set as Default"))
+				defBtn.OnClick(a.registerAndOpenDefaultApps)
+				defBtn.Children(func() {
+					ui.Text(tr("设为默认应用", "Set as Default")).Style(
+						s.FontSize(12), s.FontWeight(550), s.TextColor(pal.text),
+					)
+					iconView(iconExternalLink, 11, pal.textSubtle)
+				})
+			})
+		})
+	}
 }
 
 func (a *App) settingsAppearanceTab(pal zinePalette) {

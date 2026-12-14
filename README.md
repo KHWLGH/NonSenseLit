@@ -134,7 +134,7 @@ flowchart LR
 | Layer | Selection | Rationale |
 | --- | --- | --- |
 | Language & toolchain | Go 1.27+ (`CGO_ENABLED=0`) | Single pure-Go binary cross-compiling cleanly across macOS, Windows, and Linux with zero C/C++ toolchain dependency |
-| Native UI & rendering | [`egoist/mygo`](https://github.com/egoist/mygo) `v1.0.0-beta.9` | Native GPU rendering, text shaping (`go-text/typesetting`), file watching, dialogs, and OS window frames without WebView/Electron |
+| Native UI & rendering | [`egoist/mygo`](https://github.com/egoist/mygo) `v1.0.0-beta.13` | Native GPU rendering, text shaping (`go-text/typesetting`), file watching, dialogs, signed delta updates, and OS window frames without WebView/Electron |
 | Editor & document model | Custom `internal/document` + `internal/editor` | Full ownership of Markdown lossless round-tripping (`ImportSource`), passive YAML frontmatter, UTF-16 IME, and bidirectional source sync |
 | Conflict protection | Pure-Go `internal/merge` | Line-level Myers diff + diff3 three-way merge with LF normalization and pre-write CAS verification |
 | Authoring & exports | `internal/tex`, `mermaid`, `pdf`, `docx` | Zero external binaries or headless browsers required for LaTeX math, Mermaid diagrams, vector PDF, standalone HTML5, or Word `.docx` |

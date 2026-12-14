@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -368,4 +369,49 @@ func TestAboutUpdateRateLimitAndRollbackNotice(t *testing.T) {
 	if _, ok := tt.Find("GitHub API 请求过于频繁，请稍后再试。"); !ok {
 		t.Fatal("expected localized rate-limit error inside About page")
 	}
+}
+
+func TestAboutUpdateSelf404FallsBackToGitHubReleases(t *testing.T) {
+	// 1. When signed updater gets HTTP 404 (no manifest yet), fallback returns up-to-date cleanly.
+	backend := &fakeUpdateBackend{
+		selfEnabled: true,
+		selfErr:     errors.New("mygo: checking for updates: GET https://github.com/KHWLGH/NonSenseLit/releases/latest/download/update-windows-amd64.json: 404 Not Found"),
+		fallbackRes: nil,
+	}
+
+	a, mainQ, drain := newAboutTestApp(t, backend)
+	a.checkForUpdatesManual()
+	waitMainEvent(t, mainQ, drain, func() bool {
+		return a.updateCtrl().snapshot().Status == updateStatusUpToDate
+	})
+
+	// 2. When signed manifest is 404 but an unsigned GitHub release exists, fallback offers download link.
+	backend.mu.Lock()
+	backend.fallbackRes = &updateAvailable{
+		Version:     "0.2.0",
+		Notes:       "Unsigned release",
+		URL:         "https://github.com/KHWLGH/NonSenseLit/releases/tag/v0.2.0",
+		SelfInstall: false,
+	}
+	backend.mu.Unlock()
+
+	a.checkForUpdatesManual()
+	waitMainEvent(t, mainQ, drain, func() bool {
+		snap := a.updateCtrl().snapshot()
+		return snap.Status == updateStatusAvailable && snap.Available != nil && snap.Available.Version == "0.2.0" && !snap.Available.SelfInstall
+	})
+
+	// 3. Non-404 errors (e.g. TLS or signature error) must still surface as errors.
+	backend.mu.Lock()
+	backend.selfErr = errors.New("mygo: checking for updates: bad signature")
+	backend.mu.Unlock()
+	a.updateCtrl().mu.Lock()
+	a.updateCtrl().status = updateStatusIdle
+	a.updateCtrl().available = nil
+	a.updateCtrl().mu.Unlock()
+
+	a.checkForUpdatesManual()
+	waitMainEvent(t, mainQ, drain, func() bool {
+		return a.updateCtrl().snapshot().Status == updateStatusError
+	})
 }

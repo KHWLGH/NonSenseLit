@@ -185,7 +185,7 @@ func portableZIP(source, target string, excluded []string) (err error) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if entry.IsDir() || slices.Contains(excluded, entry.Name()) {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".mygo") || entry.Name() == "install.ps1" || slices.Contains(excluded, entry.Name()) {
 			return nil
 		}
 		info, err := entry.Info()
@@ -379,7 +379,21 @@ func readReleaseBody(path string) (string, bool) {
 		}
 		break
 	}
-	body := strings.TrimSpace(strings.Join(lines[start:], "\n"))
+	var bodyLines []string
+	inFence := false
+	for _, line := range lines[start:] {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+		}
+		if !inFence && strings.HasPrefix(line, "##") {
+			// Demote H2+ headings inside a version body by one level so MyGo's
+			// "## <version>" section splitter does not truncate at "## Added".
+			line = "#" + line
+		}
+		bodyLines = append(bodyLines, line)
+	}
+	body := strings.TrimSpace(strings.Join(bodyLines, "\n"))
 	if body == "" {
 		return "", false
 	}

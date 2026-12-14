@@ -134,7 +134,7 @@ flowchart LR
 | 技术层 | 选型 | 说明 |
 | --- | --- | --- |
 | 语言与编译 | Go 1.27+（`CGO_ENABLED=0`） | 零 C/C++ 工具链依赖，纯 Go 单文件跨 macOS / Windows / Linux 干净交叉编译 |
-| 原生界面与渲染 | [`egoist/mygo`](https://github.com/egoist/mygo) `v1.0.0-beta.9` | 原生 GPU 渲染、跨平台字形塑形（`go-text/typesetting`）、文件监听、系统对话框与原生窗口边框 |
+| 原生界面与渲染 | [`egoist/mygo`](https://github.com/egoist/mygo) `v1.0.0-beta.13` | 原生 GPU 渲染、跨平台字形塑形（`go-text/typesetting`）、文件监听、系统对话框、签名增量更新与原生窗口边框 |
 | 编辑器与文档核心 | 自研 `internal/document` + `internal/editor` | 完整掌控 Markdown 未改块无损保真（`ImportSource`）、被动 YAML Frontmatter、UTF-16 IME 与源码双向锚点同步 |
 | 外部并发合并 | 纯 Go `internal/merge` | 行级 Myers Diff + diff3 三方合并，自动归一 LF 换行并配合写盘前 CAS 哈希校验 |
 | 排版与导出管线 | `internal/tex`、`mermaid`、`pdf`、`docx` | 无需无头浏览器或外部命令行，纯 Go 完成公式、图表、矢量 PDF、独立 HTML5 与 Word `.docx` 生成 |

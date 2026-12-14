@@ -477,3 +477,46 @@ func TestCascadeWindowGeometryAndArgsParsing(t *testing.T) {
 		t.Fatalf("parseInstanceArgs = %v, want single deduped %q", paths, note)
 	}
 }
+
+func TestManagerOpenPathFileURIAndPreReadyQueue(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "笔记 space.md")
+	if err := os.WriteFile(note, []byte("# 笔记\n\nBody.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	uriPath := filepath.ToSlash(note)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	fileURI := (&url.URL{Scheme: "file", Path: uriPath}).String()
+
+	// 1. Pre-ready HandleOpenFile queues path so OpenInitial opens it directly without an extra blank window.
+	m, err := NewManager(Config{ConfigDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.disableWatch = true
+	m.disableNativeDialog = true
+	m.HandleOpenFile(fileURI)
+	if len(m.pendingOpenFiles) != 1 {
+		t.Fatalf("pendingOpenFiles = %v, want 1 queued path before OnReady", m.pendingOpenFiles)
+	}
+	m.headless = true
+	m.ready = true
+	m.OpenInitial()
+	if len(m.Windows()) != 1 {
+		t.Fatalf("expected exactly 1 window from queued pre-ready OnOpenFile, got %d", len(m.Windows()))
+	}
+	if !sameDiskFile(m.Windows()[0].docDiskPath(m.Windows()[0].doc), note) {
+		t.Fatalf("opened doc = %q, want %q", m.Windows()[0].docDiskPath(m.Windows()[0].doc), note)
+	}
+
+	// 2. Direct OpenPath with a percent-encoded file:// URI deduplicates and focuses the existing window.
+	w2, err := m.OpenPath(fileURI, nil)
+	if err != nil {
+		t.Fatalf("OpenPath(fileURI): %v", err)
+	}
+	if w2 != m.Windows()[0] || len(m.Windows()) != 1 {
+		t.Fatalf("expected OpenPath(fileURI) to focus existing window; len=%d", len(m.Windows()))
+	}
+}

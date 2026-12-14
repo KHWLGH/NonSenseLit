@@ -3201,4 +3201,15 @@ var zhHant = map[string]string{
 	"检查更新失败：%s":                "檢查更新失敗：%s",
 	"更新安装失败：%s":                "更新安裝失敗：%s",
 	"尚未检查":                     "尚未檢查",
+
+	// Windows file associations shortcut.
+	"文件关联":   "檔案關聯",
+	"设为默认应用": "設為預設應用程式",
+	"注册 .md / .markdown / .mdx 并打开 Windows 默认应用设置（支持便携版）": "註冊 .md / .markdown / .mdx 並開啟 Windows 預設應用程式設定（支援可攜版）",
+	"已注册 .md / .markdown / .mdx（支持安装版与便携版），可在系统设置中设为默认":   "已註冊 .md / .markdown / .mdx（支援安裝版與可攜版），可在系統設定中設為預設",
+	"注册文件关联失败：%s":   "註冊檔案關聯失敗：%s",
+	"取消注册文件关联失败：%s": "取消註冊檔案關聯失敗：%s",
+	"已注册 .md / .markdown / .mdx 文件关联，请前往系统「默认应用」选择 NonSenseLit": "已註冊 .md / .markdown / .mdx 檔案關聯，請前往系統「預設應用程式」選擇 NonSenseLit",
+	"已注册文件关联并打开默认应用设置，请在列表中选择 NonSenseLit":                      "已註冊檔案關聯並開啟預設應用程式設定，請在清單中選擇 NonSenseLit",
+	"已取消当前用户的 NonSenseLit 文件关联注册":                               "已取消目前使用者的 NonSenseLit 檔案關聯註冊",
 }

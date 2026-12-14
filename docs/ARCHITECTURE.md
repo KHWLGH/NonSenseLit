@@ -158,6 +158,7 @@ flowchart TD
 ## Platform Integration & Storage Boundaries
 
 - **Window Frames (`windowframe_*.go`)**: Adapts native titlebar insets and caption controls per OS (`darwin`, `windows`, `linux`).
+- **Windows File Association Shortcut (`fileassoc_*.go`)**: Provides a user-level (`HKCU`) Default Apps & `OpenWithProgids` registration helper (`RegisteredApplications` + `Capabilities\FileAssociations` + `SHChangeNotify`) and `ms-settings:defaultapps` launcher in **Settings → General**, supporting both installer and portable ZIP builds without requiring administrator privileges.
 - **Filesystem Safety (`internal/vault` & `internal/fsutil`)**:
   - `vault` restricts document discovery strictly to `.md`, `.markdown`, and `.mdx`, resolves symlinks and Windows junctions safely (`evalsymlinks_windows.go`, `junction_windows_test.go`), and ignores hidden directories (`.git`, etc.) and `node_modules`.
   - `fsutil.WriteFileAtomic` writes temporary files and performs OS-safe atomic replacement (`rename_windows.go`, `rename_other.go`) to prevent partial writes of Markdown files or `prefs.json`.

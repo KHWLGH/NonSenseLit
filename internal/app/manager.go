@@ -37,12 +37,14 @@ type Manager struct {
 	prefsStore prefs.Store
 	prefs      *prefs.Prefs
 
-	windows       []*App
-	active        *App
-	quittingAll   bool
-	sessionEnding bool
-	menuSignature string
-	updater       *updateController
+	windows          []*App
+	active           *App
+	ready            bool
+	pendingOpenFiles []string
+	quittingAll      bool
+	sessionEnding    bool
+	menuSignature    string
+	updater          *updateController
 
 	// Headless / testability hooks (zero overhead in production).
 	headless            bool
@@ -100,9 +102,7 @@ func (m *Manager) Run() error {
 	mygo.App.SetOpenFileExtensions("md", "markdown", "mdx")
 
 	mygo.App.OnOpenFile(func(path string) {
-		m.onMain(func() {
-			_, _ = m.OpenPath(path, m.activeWindow())
-		})
+		m.HandleOpenFile(path)
 	})
 
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
@@ -148,6 +148,7 @@ func (m *Manager) Run() error {
 	})
 
 	mygo.App.OnReady(func() {
+		m.ready = true
 		m.installPlatformTaskbarAndDock()
 		m.OpenInitial()
 		m.refreshAllMenus()
@@ -179,10 +180,27 @@ func (m *Manager) applyLanguage() {
 	i18n.SetLanguage(lang)
 }
 
+// HandleOpenFile routes OS file-association opens (Explorer/Finder/Dock/xdg).
+// If the event arrives before OnReady completes, the path is queued and
+// consumed by OpenInitial so cold launches never spawn an extra blank window.
+func (m *Manager) HandleOpenFile(path string) {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return
+	}
+	if !m.headless && !m.ready {
+		m.pendingOpenFiles = append(m.pendingOpenFiles, p)
+		return
+	}
+	m.onMain(func() {
+		_, _ = m.OpenPath(p, m.activeWindow())
+	})
+}
+
 // OpenInitial opens the initial document window(s) on launch:
-// explicit OpenPath / CLI args (multiple files open in separate windows),
-// else Typora default blank untitled draft (or LastFile when StartupReopenLast
-// is configured).
+// explicit OpenPath / CLI args / pre-ready OnOpenFile events (multiple files
+// open in separate windows), else Typora default blank untitled draft (or
+// LastFile when StartupReopenLast is configured).
 func (m *Manager) OpenInitial() {
 	var targets []string
 	forceNewWindow := false
@@ -190,6 +208,21 @@ func (m *Manager) OpenInitial() {
 		targets = []string{raw}
 	} else if m.cfg.StartupGuard {
 		targets, forceNewWindow = parseInstanceArgs(os.Args[1:], "")
+	}
+	if len(m.pendingOpenFiles) > 0 {
+		queued, _ := parseInstanceArgs(m.pendingOpenFiles, "")
+		m.pendingOpenFiles = nil
+		seen := make(map[string]bool, len(targets))
+		for _, t := range targets {
+			seen[canonicalFileKey(t)] = true
+		}
+		for _, q := range queued {
+			key := canonicalFileKey(q)
+			if !seen[key] {
+				seen[key] = true
+				targets = append(targets, q)
+			}
+		}
 	}
 
 	if len(targets) > 0 {
@@ -247,7 +280,11 @@ func (m *Manager) OpenPaths(paths []string, requester *App) {
 // file is already open), reuses a clean empty untitled window if available, or
 // spawns a brand-new window.
 func (m *Manager) OpenPath(raw string, requester *App) (*App, error) {
-	abs, err := filepath.Abs(strings.TrimSpace(raw))
+	cleaned := normalizeFileArg(raw)
+	if cleaned == "" {
+		return nil, fmt.Errorf("empty file path")
+	}
+	abs, err := filepath.Abs(cleaned)
 	if err != nil {
 		return nil, err
 	}
@@ -1245,6 +1282,26 @@ func sameDiskFile(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
+func normalizeFileArg(raw string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(p), "file://") {
+		if u, err := url.Parse(p); err == nil && strings.EqualFold(u.Scheme, "file") {
+			decoded := u.Path
+			if unesc, err := url.PathUnescape(decoded); err == nil {
+				decoded = unesc
+			}
+			if runtime.GOOS == "windows" && len(decoded) >= 3 && decoded[0] == '/' && decoded[2] == ':' {
+				decoded = decoded[1:]
+			}
+			p = filepath.FromSlash(decoded)
+		}
+	}
+	return p
+}
+
 func parseInstanceArgs(args []string, workingDir string) (paths []string, newWindow bool) {
 	seen := make(map[string]bool)
 	for _, raw := range args {
@@ -1258,18 +1315,9 @@ func parseInstanceArgs(args []string, workingDir string) (paths []string, newWin
 		if strings.HasPrefix(raw, "-") {
 			continue
 		}
-		p := raw
-		if strings.HasPrefix(strings.ToLower(p), "file://") {
-			if u, err := url.Parse(p); err == nil && u.Scheme == "file" {
-				decoded := u.Path
-				if unesc, err := url.PathUnescape(decoded); err == nil {
-					decoded = unesc
-				}
-				if runtime.GOOS == "windows" && len(decoded) >= 3 && decoded[0] == '/' && decoded[2] == ':' {
-					decoded = decoded[1:]
-				}
-				p = filepath.FromSlash(decoded)
-			}
+		p := normalizeFileArg(raw)
+		if p == "" {
+			continue
 		}
 		if !filepath.IsAbs(p) && workingDir != "" {
 			p = filepath.Join(workingDir, p)

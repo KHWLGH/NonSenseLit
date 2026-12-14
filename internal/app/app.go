@@ -182,6 +182,9 @@ type App struct {
 	// Software updates controller (shared via Manager in multi-window mode).
 	updater *updateController
 
+	// Platform file association backend (Windows Default Apps shortcut).
+	fileAssoc fileAssocBackend
+
 	// File watcher.
 	watchMu         sync.Mutex
 	watchCancel     context.CancelFunc
@@ -340,6 +343,7 @@ func (a *App) Run() error {
 		cfg:                 a.cfg,
 		prefsStore:          a.prefsStore,
 		prefs:               a.prefs,
+		updater:             a.updateCtrl(),
 		disableWatch:        a.disableWatch,
 		disableNativeDialog: a.disableNativeDialog,
 	}
@@ -350,9 +354,7 @@ func (a *App) Run() error {
 	mygo.App.SetOpenFileExtensions("md", "markdown", "mdx")
 
 	mygo.App.OnOpenFile(func(path string) {
-		m.onMain(func() {
-			_, _ = m.OpenPath(path, m.activeWindow())
-		})
+		m.HandleOpenFile(path)
 	})
 
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
@@ -372,6 +374,9 @@ func (a *App) Run() error {
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if e != nil && e.SessionEnding {
 			m.sessionEnding = true
+			if m.updater != nil {
+				m.updater.stop()
+			}
 			for _, w := range append([]*App(nil), m.windows...) {
 				w.flushPendingSave()
 				w.persistSession()
@@ -385,6 +390,9 @@ func (a *App) Run() error {
 
 	mygo.App.OnWindowAllClosed(func() {
 		if runtime.GOOS != "darwin" {
+			if m.updater != nil {
+				m.updater.stop()
+			}
 			mygo.App.Quit()
 			return
 		}
@@ -392,17 +400,24 @@ func (a *App) Run() error {
 	})
 
 	mygo.App.OnReady(func() {
+		m.ready = true
 		m.installPlatformTaskbarAndDock()
 		opts := m.windowOptionsFor(nil, a)
 		a.attachWindow(opts)
 		m.windows = append(m.windows, a)
 		m.active = a
+		if len(m.pendingOpenFiles) > 0 {
+			queued, _ := parseInstanceArgs(m.pendingOpenFiles, "")
+			m.pendingOpenFiles = nil
+			m.OpenPaths(queued, a)
+		}
 		if a.cfg.StartupGuard {
 			if extra, _ := parseInstanceArgs(os.Args[1:], ""); len(extra) > 1 {
 				m.OpenPaths(extra[1:], nil)
 			}
 		}
 		m.refreshAllMenus()
+		m.initUpdatesOnReady()
 	})
 
 	return mygo.App.Run()

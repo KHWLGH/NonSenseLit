@@ -61,21 +61,27 @@ type updateBackend interface {
 	Relaunch()
 }
 
-type defaultUpdateBackend struct{}
-
-func (defaultUpdateBackend) SelfUpdateEnabled() bool {
-	return mygo.Updater.Enabled()
+type defaultUpdateBackend struct {
+	enabledOnce sync.Once
+	selfEnabled bool
 }
 
-func (defaultUpdateBackend) SetPrereleases(on bool) {
+func (b *defaultUpdateBackend) SelfUpdateEnabled() bool {
+	b.enabledOnce.Do(func() {
+		b.selfEnabled = mygo.Updater.Enabled()
+	})
+	return b.selfEnabled
+}
+
+func (*defaultUpdateBackend) SetPrereleases(on bool) {
 	mygo.Updater.SetPrereleases(on)
 }
 
-func (defaultUpdateBackend) RolledBack() string {
+func (*defaultUpdateBackend) RolledBack() string {
 	return strings.TrimSpace(mygo.Updater.RolledBack())
 }
 
-func (defaultUpdateBackend) CheckSelf(ctx context.Context) (*updateAvailable, error) {
+func (*defaultUpdateBackend) CheckSelf(ctx context.Context) (*updateAvailable, error) {
 	up, err := mygo.Updater.Check(ctx)
 	if err != nil || up == nil {
 		return nil, err
@@ -92,7 +98,7 @@ func (defaultUpdateBackend) CheckSelf(ctx context.Context) (*updateAvailable, er
 	}, nil
 }
 
-func (defaultUpdateBackend) CheckFallback(ctx context.Context, currentVersion string, prereleases bool) (*updateAvailable, error) {
+func (*defaultUpdateBackend) CheckFallback(ctx context.Context, currentVersion string, prereleases bool) (*updateAvailable, error) {
 	transport := netproxy.Transport().Clone()
 	cli := &updatecheck.Client{
 		HTTPClient: &http.Client{
@@ -115,7 +121,7 @@ func (defaultUpdateBackend) CheckFallback(ctx context.Context, currentVersion st
 	}, nil
 }
 
-func (defaultUpdateBackend) Relaunch() {
+func (*defaultUpdateBackend) Relaunch() {
 	mygo.App.Relaunch()
 }
 
@@ -141,7 +147,7 @@ type updateController struct {
 
 func newUpdateController(backend updateBackend) *updateController {
 	if backend == nil {
-		backend = defaultUpdateBackend{}
+		backend = &defaultUpdateBackend{}
 	}
 	return &updateController{
 		backend: backend,
@@ -170,7 +176,7 @@ func (u *updateController) snapshot() updateSnapshot {
 
 func (u *updateController) setBackend(backend updateBackend) {
 	if backend == nil {
-		backend = defaultUpdateBackend{}
+		backend = &defaultUpdateBackend{}
 	}
 	u.mu.Lock()
 	u.backend = backend
@@ -308,7 +314,7 @@ func (a *App) runUpdateCheck(manual bool) {
 		var err error
 		if backend.SelfUpdateEnabled() {
 			avail, err = backend.CheckSelf(ctx)
-			if errors.Is(err, mygo.ErrUpdatesDisabled) {
+			if errors.Is(err, mygo.ErrUpdatesDisabled) || isUpdateManifestMissing(err) {
 				avail, err = backend.CheckFallback(ctx, Version, includePre)
 			}
 		} else {
@@ -579,6 +585,14 @@ func (m *Manager) notifyAllWindowsChanged() {
 			win.modelChanged()
 		})
 	}
+}
+
+func isUpdateManifestMissing(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, ": 404 ") || strings.HasSuffix(msg, ": 404")
 }
 
 func formatUpdateCheckError(err error) string {

@@ -10,6 +10,12 @@
   "out": "dist",
   "resources": ["LICENSE", "third_party"],
   "resourcesExclude": ["icon.icns", "icon.png"],
+  "updates": {
+    "publicKey": "nH0f9UjDA5r03XaSbHzSHCuSCo/GGftqwFTWC6izKM0=",
+    "github": "KHWLGH/NonSenseLit",
+    "changelog": "dist/CHANGELOG.updates.md",
+    "deltas": 3
+  },
   "fileAssociations": [
     {
       "ext": ["md", "markdown", "mdx"],

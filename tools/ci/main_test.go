@@ -73,7 +73,15 @@ func TestMissingInstaller(t *testing.T) {
 }
 func TestPortableResources(t *testing.T) {
 	root := t.TempDir()
-	files := map[string]string{"NonSenseLit.exe": "app", "LICENSE": "notice", "third_party/katex/OFL.txt": "third-party notice", "runtime.dll": "resource", "nonsenselit-setup-0.1.0-amd64.exe": "installer"}
+	files := map[string]string{
+		"NonSenseLit.exe":                   "app",
+		"LICENSE":                           "notice",
+		"third_party/katex/OFL.txt":         "third-party notice",
+		"runtime.dll":                       "resource",
+		".mygo-files":                       "LICENSE\nNonSenseLit.exe\n",
+		"install.ps1":                       "# installer script",
+		"nonsenselit-setup-0.1.0-amd64.exe": "installer",
+	}
 	for name, text := range files {
 		write(t, root, "dist/windows-amd64/"+name, text)
 	}
@@ -190,8 +198,8 @@ func TestSyncUpdateChangelog(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	idx020 := strings.Index(text, "## 0.2.0\n\n## Added\n- Delta updates")
-	idx010 := strings.Index(text, "## 0.1.0\n\n## Added\n- Initial release")
+	idx020 := strings.Index(text, "## 0.2.0\n\n### Added\n- Delta updates")
+	idx010 := strings.Index(text, "## 0.1.0\n\n### Added\n- Initial release")
 	if idx020 < 0 || idx010 < 0 || idx020 > idx010 {
 		t.Fatalf("unexpected synthesized changelog:\n%s", text)
 	}

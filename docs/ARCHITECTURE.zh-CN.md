@@ -158,6 +158,7 @@ flowchart TD
 ## 平台集成与存储安全边界
 
 - **跨平台原生窗口边框（`windowframe_*.go`）**：按 `darwin`、`windows`、`linux` 分别适配标题栏安全区与窗口控制按钮。
+- **Windows 文件关联快捷入口（`fileassoc_*.go`）**：在「设置 → 通用」中提供纯 Go 用户级（`HKCU`，无需管理员权限）的 `OpenWithProgids` + `RegisteredApplications` / `Capabilities\FileAssociations` 注册、卸载与 `SHChangeNotify` 刷新，并一键打开 `ms-settings:defaultapps`，同时兼容安装版与便携 ZIP 版。
 - **文件系统安全（`internal/vault` 与 `internal/fsutil`）**：
   - `vault` 仅索引 `.md`、`.markdown`、`.mdx`，在各平台严格校验符号链接与 Windows Junction 目录边界（`evalsymlinks_windows.go`、`junction_windows_test.go`），自动跳过隐藏目录（如 `.git`）与 `node_modules`。
   - `fsutil.WriteFileAtomic` 采用临时文件落盘 + 跨平台原子替换（`rename_windows.go`、`rename_other.go`），避免异常断电或中断导致 Markdown 文件或 `prefs.json` 损坏。

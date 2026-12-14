@@ -17,6 +17,7 @@
 
 # Update signing keys belong outside the repository.
 mygo-update.key
+mygo-update-*.key
 *.private-key
 
 # Local benchmark binaries and generated promo/video scripts
