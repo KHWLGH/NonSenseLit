@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.6.0.schema.json
+PackageIdentifier: NonSenseLit.NonSenseLit
+PackageVersion: 0.1.0
+PackageLocale: zh-CN
+Publisher: NonSenseLit
+PublisherUrl: https://github.com/KHWLGH/NonSenseLit
+PublisherSupportUrl: https://github.com/KHWLGH/NonSenseLit/issues
+Author: KHWLGH
+PackageName: NonSenseLit
+PackageUrl: https://github.com/KHWLGH/NonSenseLit
+License: MIT
+LicenseUrl: https://github.com/KHWLGH/NonSenseLit/blob/main/LICENSE
+ShortDescription: 零 WebView 的纯 Go 原生 Typora 风格 Markdown 编辑器。
+Description: >-
+  NonSenseLit 是一款基于纯 Go (CGO_ENABLED=0) 与 MyGo Native UI 构建的原生 Markdown 编辑器。
+  提供无页眉纯纸画布、纯目次书脊侧栏、协同多窗口与内存草稿、所见即所得/源码/分屏实时预览、标准相对链接、
+  双模式图片管理、原生 KaTeX 数学公式与 Mermaid 图表、外部修改三方合并，以及纯 Go 矢量 PDF、HTML 与 DOCX 导出。
+Tags:
+  - markdown
+  - 编辑器
+  - 写作
+  - 笔记
+  - 公式
+  - mermaid
+ReleaseNotesUrl: https://github.com/KHWLGH/NonSenseLit/releases/tag/v0.1.0
+ManifestType: locale
+ManifestVersion: 1.6.0

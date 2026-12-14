@@ -139,6 +139,13 @@ $$
 		aLight.closeModal()
 		tLight.Advance(180 * time.Millisecond)
 		tLight.Frame()
+		aLight.toggleSourceSplit()
+		tLight.Advance(220 * time.Millisecond)
+		tLight.Frame()
+		savePNG(t, filepath.Join(outDir, "nonsenselit-split-preview.png"), tLight.Image())
+		aLight.toggleSourceSplit()
+		tLight.Advance(220 * time.Millisecond)
+		tLight.Frame()
 	}
 	assertZeroProjectPollution(t, projLight)
 

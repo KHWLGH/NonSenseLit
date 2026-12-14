@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: NonSenseLit.NonSenseLit
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: NonSenseLit
+PublisherUrl: https://github.com/KHWLGH/NonSenseLit
+PublisherSupportUrl: https://github.com/KHWLGH/NonSenseLit/issues
+Author: KHWLGH
+PackageName: NonSenseLit
+PackageUrl: https://github.com/KHWLGH/NonSenseLit
+License: MIT
+LicenseUrl: https://github.com/KHWLGH/NonSenseLit/blob/main/LICENSE
+Copyright: Copyright (c) 2026 NonSenseLit contributors; portions Copyright (c) 2026 ArcMD contributors
+ShortDescription: Pure-Go, native, Typora-style Markdown editor with zero WebView or Electron.
+Description: >-
+  NonSenseLit is a pure-Go (CGO_ENABLED=0) native Markdown editor built with MyGo Native UI.
+  Features a headerless pure-paper canvas, Outline-only book-spine sidebar, coordinated multi-window
+  editing, WYSIWYG/Source/Split live preview, standard relative Markdown links, dual image management
+  policies, native LaTeX math (KaTeX OFL), native Mermaid diagrams, three-way external-edit merge,
+  and pure-Go PDF, HTML, and DOCX exports.
+Tags:
+  - markdown
+  - markdown-editor
+  - notes
+  - writing
+  - typora
+  - latex
+  - mermaid
+ReleaseNotesUrl: https://github.com/KHWLGH/NonSenseLit/releases/tag/v0.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
