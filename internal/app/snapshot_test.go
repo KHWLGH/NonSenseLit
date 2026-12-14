@@ -15,7 +15,7 @@ import (
 func TestVisualSnapshotsBungakuAndMidnight(t *testing.T) {
 	bungakuDoc := `# ナンセンス文学 — Editorial Notes
 
-NonSenseLit is a <span data-mark="wavy" data-mark-color="red">pure-Go native Markdown editor</span> designed around a calm, flat Typora-style paper canvas with <span data-mark="highlight" data-mark-color="yellow">zero hidden project pollution</span>.
+NonSenseLit is a <span data-mark="wavy" data-mark-color="blue">pure-Go native Markdown editor</span> designed around a crisp monochrome paper-and-ink canvas with <span data-mark="highlight" data-mark-color="blue">zero hidden project pollution</span>.
 
 > "Write on clean paper. Keep every file plain Markdown, every link relative, and every pixel intentional."
 
@@ -43,7 +43,7 @@ See also [Typography Guide](./typography.md) and [Math Notes](./essays/math-note
 
 	midnightDoc := `# Midnight Drafting Desk
 
-Switching to <span data-mark="circle" data-mark-color="red">Midnight</span> pairs deep sumi-charcoal surfaces with warm parchment ink and sharp vermilion focus markers.
+Switching to <span data-mark="circle" data-mark-color="blue">Midnight</span> pairs inverted ink-black surfaces with crisp white typography and luminous blueprint-cobalt focus lines.
 
 ## Heading Outline Navigation
 

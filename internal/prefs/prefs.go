@@ -58,12 +58,16 @@ const (
 	DefaultSidebarWidth float32 = 230
 )
 
-// Built-in NonSenseLit Zine theme identifiers.
+// Built-in NonSenseLit theme identifiers (2 light + 2 dark, zero overlap).
+// Legacy IDs ("sepia", "mono") are retained as migration aliases via NormalizeTheme.
 const (
-	ThemeBungaku  = "bungaku"  // default light warm paper-ink
-	ThemeMidnight = "midnight" // dark
-	ThemeSepia    = "sepia"    // warm vintage paper
-	ThemeMono     = "mono"     // crisp monochrome paper-ink
+	ThemeBungaku   = "bungaku"   // default light: cool white paper + carbon ink + cobalt accent
+	ThemeMidnight  = "midnight"  // dark: ink-black + cool white + electric blue
+	ThemeNewsprint = "newsprint" // light low-glare: dry ash-newsprint + charcoal + crimson
+	ThemeGraphite  = "graphite"  // dark matte: pencil graphite slate + pure monochrome inversion
+
+	ThemeSepia = "sepia" // legacy alias -> ThemeNewsprint
+	ThemeMono  = "mono"  // legacy alias -> ThemeGraphite
 )
 
 // Startup action values when NonSenseLit launches without a file argument.
@@ -207,14 +211,15 @@ type Prefs struct {
 	// draft) or "reopen-last" (reopen LastFile if it exists).
 	StartupAction string `json:"startupAction,omitempty"`
 
-	// NonSenseLit Typora UI preferences.
+	// NonSenseLit editorial UI preferences.
 	// Theme selects the active visual theme: "bungaku" (default), "midnight",
-	// "sepia", or "mono".
+	// "newsprint", or "graphite" (legacy "sepia"/"mono" migrate automatically).
 	Theme string `json:"theme,omitempty"`
-	// LastLightTheme remembers the preferred light paper theme ("bungaku",
-	// "sepia", or "mono") so the topbar light/dark toggle switches cleanly
-	// between that light theme and "midnight".
+	// LastLightTheme remembers the preferred light theme ("bungaku" or "newsprint")
+	// and LastDarkTheme remembers the preferred dark theme ("midnight" or "graphite")
+	// so the top-bar Light/Dark toggle flips cleanly between the user's chosen pair.
 	LastLightTheme string `json:"lastLightTheme,omitempty"`
+	LastDarkTheme  string `json:"lastDarkTheme,omitempty"`
 	// SidebarOpen controls whether the left Files/Outline sidebar is open in
 	// project mode (defaults to true via Default/Load).
 	SidebarOpen bool `json:"sidebarOpen"`
@@ -313,22 +318,41 @@ func (s Store) Save(p *Prefs) error {
 	return fsutil.WriteFileAtomic(s.Path, append(data, '\n'), 0o644)
 }
 
-// EffectiveTheme returns the active theme name, defaulting to ThemeBungaku.
+// NormalizeTheme maps canonical and legacy theme IDs ("sepia" -> "newsprint",
+// "mono" -> "graphite") to a canonical theme identifier, or "" if unknown.
+func NormalizeTheme(id string) string {
+	switch id {
+	case ThemeBungaku, ThemeMidnight, ThemeNewsprint, ThemeGraphite:
+		return id
+	case ThemeSepia:
+		return ThemeNewsprint
+	case ThemeMono:
+		return ThemeGraphite
+	default:
+		return ""
+	}
+}
+
+// EffectiveTheme returns the active canonical theme name, defaulting to ThemeBungaku.
 func (p *Prefs) EffectiveTheme() string {
-	if p != nil && IsValidTheme(p.Theme) {
-		return p.Theme
+	if p != nil {
+		if norm := NormalizeTheme(p.Theme); norm != "" {
+			return norm
+		}
 	}
 	return ThemeBungaku
 }
 
-// IsValidTheme reports whether id is a supported NonSenseLit theme name.
+// IsValidTheme reports whether id is a supported NonSenseLit theme name
+// (including legacy migration aliases).
 func IsValidTheme(id string) bool {
-	return slices.Contains(Themes, id)
+	return NormalizeTheme(id) != ""
 }
 
 // IsDarkTheme reports whether theme is a dark appearance theme.
 func IsDarkTheme(theme string) bool {
-	return theme == ThemeMidnight
+	norm := NormalizeTheme(theme)
+	return norm == ThemeMidnight || norm == ThemeGraphite
 }
 
 // EffectiveStartupAction returns StartupReopenLast when explicitly configured,
@@ -547,7 +571,7 @@ var (
 	Pages                   = []string{"narrow", "", "wide", "full"}
 	SidebarDensities        = []string{"compact", "", "comfortable"}
 	LineEndings             = []string{"", "lf", "crlf"}
-	Themes                  = []string{ThemeBungaku, ThemeMidnight, ThemeSepia, ThemeMono}
+	Themes                  = []string{ThemeBungaku, ThemeMidnight, ThemeNewsprint, ThemeGraphite}
 	SidebarTabs             = []string{SidebarTabFiles, SidebarTabOutline}
 	ImageInsertModes        = []string{ImageInsertInPlace, ImageInsertAssets}
 	ImageAssetsStyles       = []string{ImageAssetsSubdir, ImageAssetsFilename, ImageAssetsRoot}
@@ -639,11 +663,14 @@ func (p *Prefs) normalize() {
 	if p.SidebarDensity != "compact" && p.SidebarDensity != "comfortable" {
 		p.SidebarDensity = ""
 	}
-	if !IsValidTheme(p.Theme) {
-		p.Theme = ""
-	}
-	if !IsValidTheme(p.LastLightTheme) || IsDarkTheme(p.LastLightTheme) {
+	p.Theme = NormalizeTheme(p.Theme)
+	p.LastLightTheme = NormalizeTheme(p.LastLightTheme)
+	if p.LastLightTheme == "" || IsDarkTheme(p.LastLightTheme) {
 		p.LastLightTheme = ""
+	}
+	p.LastDarkTheme = NormalizeTheme(p.LastDarkTheme)
+	if p.LastDarkTheme == "" || !IsDarkTheme(p.LastDarkTheme) {
+		p.LastDarkTheme = ""
 	}
 	if p.StartupAction != StartupReopenLast {
 		p.StartupAction = StartupNewFile
@@ -703,10 +730,22 @@ func (p *Prefs) normalize() {
 
 // EffectiveLightTheme returns the preferred light theme for light/dark toggling.
 func (p *Prefs) EffectiveLightTheme() string {
-	if p != nil && IsValidTheme(p.LastLightTheme) && !IsDarkTheme(p.LastLightTheme) {
-		return p.LastLightTheme
+	if p != nil {
+		if norm := NormalizeTheme(p.LastLightTheme); norm != "" && !IsDarkTheme(norm) {
+			return norm
+		}
 	}
 	return ThemeBungaku
+}
+
+// EffectiveDarkTheme returns the preferred dark theme for light/dark toggling.
+func (p *Prefs) EffectiveDarkTheme() string {
+	if p != nil {
+		if norm := NormalizeTheme(p.LastDarkTheme); norm != "" && IsDarkTheme(norm) {
+			return norm
+		}
+	}
+	return ThemeMidnight
 }
 
 // AddRecentFile records filePath at the front of RecentFiles, deduplicating

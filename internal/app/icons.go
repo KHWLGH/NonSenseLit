@@ -8,10 +8,19 @@ import "github.com/egoist/mygo/ui"
 // Lucide Contributors 2022.
 
 func lucide(body string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+}
+
+func brandSVG(body string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">` + body + `</svg>`))
 }
 
 var (
+	// NonSenseLit minimal geometric 'N' brand mark matching resources/icon.png
+	// (two pure vertical pillars + one diagonal accent ribbon, tinted per layer via ui.Icon).
+	iconBrandPillars = brandSVG(`<rect x="4" y="4.5" width="3.5" height="15" rx="0.8" fill="currentColor"/><rect x="16.5" y="4.5" width="3.5" height="15" rx="0.8" fill="currentColor"/>`)
+	iconBrandSlash   = brandSVG(`<path fill="currentColor" d="M8.75 4.5h2.9c.45 0 .85.27 1.02.69l3.35 13.06c.15.6-.3 1.25-.92 1.25h-2.9a1.1 1.1 0 0 1-1.02-.69L7.83 5.75c-.15-.6.3-1.25.92-1.25Z"/>`)
+
 	iconSidebar          = lucide(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>`)
 	iconOutline          = lucide(`<path d="M3 5h18"/><path d="M3 12h12"/><path d="M3 19h15"/>`)
 	iconBack             = lucide(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`)

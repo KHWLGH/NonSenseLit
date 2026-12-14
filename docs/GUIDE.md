@@ -171,11 +171,11 @@ Open **Settings** with `Ctrl+,` (macOS: `Cmd+,`) to configure five sections:
 
 1. **General**: UI language (`Follow System` / `简体中文` / `繁體中文` / `English`), startup action (`New Blank File` / `Reopen Last File`), autosave toggle (`700ms` debounce), default line ending (`Auto` / `LF` / `CRLF`), CJK-Latin auto-spacing, bracket/quote auto-pairing, status bar visibility, and copy-as-plain-text.
 2. **Appearance**:
-   - **Four Curated Zine Themes**:
-     - **Bungaku** (default) — warm off-white Japanese paper (`#FAF8F4`), sumi ink, vermilion seal accent (`#C93B2B`)
-     - **Midnight** — deep charcoal dark mode (`#16161A`), parchment ink, warm vermilion (`#E85645`)
-     - **Sepia** — vintage warm paper (`#F5EFE0`), umber ink, terracotta accent (`#B84A27`)
-     - **Mono** — crisp pure white (`#FFFFFF`), jet black ink, cobalt accent (`#1D4ED8`)
+   - **Four Curated Editorial Themes (2 Light + 2 Dark, remembering your preferred light/dark pair)**:
+     - **Bungaku** (default light) — cool white paper (`#FAFBFC`), carbon ink (`#101114`), cobalt-blue accent (`#264BD9`)
+     - **Midnight** (dark) — deep ink-black (`#0D0E11`), crisp cool white (`#EFEFF3`), electric blue (`#4D75F5`)
+     - **Newsprint** (low-glare light, legacy `sepia` auto-migrates) — dry ash-newsprint (`#EFECE3`), charcoal ink (`#1E1D1A`), proofreader crimson (`#B83428`)
+     - **Graphite** (matte monochrome dark, legacy `mono` auto-migrates) — pencil-graphite slate (`#1D1E22`), ash-silver ink (`#E2E4E9`), pure achromatic silver inversion (`#E6E8EE`)
    - Body typeface (**Sans**, **Serif**, **Kai**, **Mono**), page width (**Narrow** / **Medium** / **Wide** / **Full**), font size (`12`–`26` px in UI, `12`–`28` px in `prefs.json`), hand-drawn annotation animation, code line wrap, and **`style.json` Open / Reload**.
 3. **Images**: Dual image insertion policy, external image auto-copy, clipboard screenshot destination, and assets directory layout.
 4. **Shortcuts**: Click any command keycap to record a custom shortcut (`Esc` cancels), or reset all bindings to defaults.

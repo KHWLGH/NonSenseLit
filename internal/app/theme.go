@@ -12,9 +12,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// NonSenseLit Zine aesthetic tokens: flat monochrome paper-and-ink surfaces
-// punctuated by a single sharp editorial accent (vermilion hanko red on
-// Bungaku/Midnight/Sepia, crisp cobalt on Mono).
+// NonSenseLit editorial aesthetic tokens: crisp monochrome paper-and-ink
+// surfaces punctuated by cobalt-blue accents, paired with dry ash-newsprint
+// and pure-monochrome matte graphite dark mode.
 
 var (
 	white = style.RGB(255, 255, 255)
@@ -58,155 +58,159 @@ type zinePalette struct {
 }
 
 type themeSpec struct {
-	id    string
-	label string
-	desc  string
-	pal   zinePalette
+	id     string
+	label  string
+	descZH string
+	descEN string
+	pal    zinePalette
 }
 
 func themePalette(id string) zinePalette {
-	switch id {
+	switch prefs.NormalizeTheme(id) {
 	case prefs.ThemeMidnight:
-		acc := style.Hex("#E85645")
+		// Deep ink-black dark mode with electric cobalt accents.
+		acc := style.Hex("#4D75F5")
 		return zinePalette{
 			id:            prefs.ThemeMidnight,
 			dark:          true,
-			paper:         style.Hex("#16161A"),
-			sidebarBg:     style.Hex("#111114"),
-			topBarBg:      style.Hex("#16161A"),
-			statusBarBg:   style.Hex("#16161A"),
-			surface:       style.Hex("#1E1E24"),
-			surfaceHover:  white.Alpha(0.065),
-			surfaceActive: white.Alpha(0.11),
-			border:        style.Hex("#2A2A32"),
-			hairline:      white.Alpha(0.085),
-			text:          style.Hex("#ECEAE4"),
-			textMuted:     style.Hex("#95928A"),
-			textSubtle:    style.Hex("#6C6962"),
+			paper:         style.Hex("#0D0E11"),
+			sidebarBg:     style.Hex("#08090C"),
+			topBarBg:      style.Hex("#0D0E11"),
+			statusBarBg:   style.Hex("#0D0E11"),
+			surface:       style.Hex("#16181E"),
+			surfaceHover:  white.Alpha(0.068),
+			surfaceActive: white.Alpha(0.115),
+			border:        style.Hex("#262933"),
+			hairline:      white.Alpha(0.10),
+			text:          style.Hex("#EFEFF3"),
+			textMuted:     style.Hex("#9397A5"),
+			textSubtle:    style.Hex("#636877"),
 			accent:        acc,
-			accentSoft:    acc.Alpha(0.18),
+			accentSoft:    acc.Alpha(0.17),
 			accentText:    white,
-			danger:        style.Hex("#F87171"),
+			danger:        style.Hex("#F26868"),
 			dangerSoft:    style.Hex("#EF4444").Alpha(0.16),
-			success:       style.Hex("#4ADE80"),
-			warning:       style.Hex("#FBBF24"),
+			success:       style.Hex("#4AD388"),
+			warning:       style.Hex("#F4BC41"),
 			selection:     acc.Alpha(0.28),
-			modalBg:       style.Hex("#1B1B20"),
-			modalShellBg:  style.Hex("#131317"),
-			modalScrim:    black.Alpha(0.58),
-			shadow:        black.Alpha(0.54),
+			modalBg:       style.Hex("#121419"),
+			modalShellBg:  style.Hex("#0A0B0E"),
+			modalScrim:    black.Alpha(0.64),
+			shadow:        black.Alpha(0.58),
 			kbdBg:         white.Alpha(0.08),
-			kbdBorder:     white.Alpha(0.14),
-			switchOffBg:   style.Hex("#32323B"),
+			kbdBorder:     white.Alpha(0.15),
+			switchOffBg:   style.Hex("#2A2E3A"),
 		}
-	case prefs.ThemeSepia:
-		acc := style.Hex("#B84A27")
+	case prefs.ThemeNewsprint:
+		// Dry ash-newsprint low-glare paper with charcoal ink and proofreader's red pencil.
+		acc := style.Hex("#B83428")
 		return zinePalette{
-			id:            prefs.ThemeSepia,
+			id:            prefs.ThemeNewsprint,
 			dark:          false,
-			paper:         style.Hex("#F5EFE0"),
-			sidebarBg:     style.Hex("#ECE4D0"),
-			topBarBg:      style.Hex("#F5EFE0"),
-			statusBarBg:   style.Hex("#F5EFE0"),
-			surface:       style.Hex("#E9E0CB"),
-			surfaceHover:  style.RGBA(59, 49, 36, 0.055),
-			surfaceActive: style.RGBA(59, 49, 36, 0.095),
-			border:        style.Hex("#DDD2BC"),
-			hairline:      style.RGBA(59, 49, 36, 0.11),
-			text:          style.Hex("#352C20"),
-			textMuted:     style.Hex("#786955"),
-			textSubtle:    style.Hex("#9B8B76"),
+			paper:         style.Hex("#EFECE3"),
+			sidebarBg:     style.Hex("#E5E1D6"),
+			topBarBg:      style.Hex("#EFECE3"),
+			statusBarBg:   style.Hex("#EFECE3"),
+			surface:       style.Hex("#E2DDD1"),
+			surfaceHover:  style.RGBA(30, 29, 26, 0.055),
+			surfaceActive: style.RGBA(30, 29, 26, 0.095),
+			border:        style.Hex("#CECAC0"),
+			hairline:      style.RGBA(30, 29, 26, 0.12),
+			text:          style.Hex("#1E1D1A"),
+			textMuted:     style.Hex("#666259"),
+			textSubtle:    style.Hex("#8D887D"),
 			accent:        acc,
-			accentSoft:    acc.Alpha(0.12),
+			accentSoft:    acc.Alpha(0.11),
 			accentText:    white,
 			danger:        style.Hex("#C53030"),
 			dangerSoft:    style.Hex("#DC2626").Alpha(0.10),
-			success:       style.Hex("#2F855A"),
-			warning:       style.Hex("#B7791F"),
+			success:       style.Hex("#2A7B52"),
+			warning:       style.Hex("#B27218"),
 			selection:     acc.Alpha(0.20),
-			modalBg:       style.Hex("#FBF7EC"),
-			modalShellBg:  style.Hex("#EFE7D4"),
-			modalScrim:    style.RGBA(32, 26, 18, 0.30),
-			shadow:        style.RGBA(32, 26, 18, 0.18),
-			kbdBg:         style.Hex("#ECE3CE"),
-			kbdBorder:     style.Hex("#D5C8AF"),
-			switchOffBg:   style.Hex("#D4C8B2"),
+			modalBg:       style.Hex("#F5F2EA"),
+			modalShellBg:  style.Hex("#EAE6DB"),
+			modalScrim:    style.RGBA(24, 22, 18, 0.34),
+			shadow:        style.RGBA(24, 22, 18, 0.18),
+			kbdBg:         style.Hex("#E6E1D4"),
+			kbdBorder:     style.Hex("#CBC5B6"),
+			switchOffBg:   style.Hex("#C9C3B6"),
 		}
-	case prefs.ThemeMono:
-		acc := style.Hex("#1D4ED8")
+	case prefs.ThemeGraphite:
+		// Matte pencil-graphite dark monochrome (achromatic silver inversion, zero hue).
+		acc := style.Hex("#E6E8EE")
 		return zinePalette{
-			id:            prefs.ThemeMono,
-			dark:          false,
-			paper:         style.Hex("#FFFFFF"),
-			sidebarBg:     style.Hex("#F6F6F7"),
-			topBarBg:      style.Hex("#FFFFFF"),
-			statusBarBg:   style.Hex("#FFFFFF"),
-			surface:       style.Hex("#F2F2F4"),
-			surfaceHover:  black.Alpha(0.045),
-			surfaceActive: black.Alpha(0.08),
-			border:        style.Hex("#E4E4E7"),
-			hairline:      black.Alpha(0.085),
-			text:          style.Hex("#111113"),
-			textMuted:     style.Hex("#63636B"),
-			textSubtle:    style.Hex("#8E8E96"),
+			id:            prefs.ThemeGraphite,
+			dark:          true,
+			paper:         style.Hex("#1D1E22"),
+			sidebarBg:     style.Hex("#16171B"),
+			topBarBg:      style.Hex("#1D1E22"),
+			statusBarBg:   style.Hex("#1D1E22"),
+			surface:       style.Hex("#26282E"),
+			surfaceHover:  white.Alpha(0.065),
+			surfaceActive: white.Alpha(0.115),
+			border:        style.Hex("#343740"),
+			hairline:      white.Alpha(0.105),
+			text:          style.Hex("#E2E4E9"),
+			textMuted:     style.Hex("#969AA5"),
+			textSubtle:    style.Hex("#6C707C"),
 			accent:        acc,
-			accentSoft:    acc.Alpha(0.11),
-			accentText:    white,
-			danger:        style.Hex("#DC2626"),
-			dangerSoft:    style.Hex("#DC2626").Alpha(0.10),
-			success:       style.Hex("#15803D"),
-			warning:       style.Hex("#B45309"),
-			selection:     acc.Alpha(0.18),
-			modalBg:       white,
-			modalShellBg:  style.Hex("#F4F4F5"),
-			modalScrim:    black.Alpha(0.28),
-			shadow:        black.Alpha(0.15),
-			kbdBg:         style.Hex("#F4F4F5"),
-			kbdBorder:     style.Hex("#D4D4D8"),
-			switchOffBg:   style.Hex("#D4D4D8"),
+			accentSoft:    acc.Alpha(0.13),
+			accentText:    style.Hex("#111215"),
+			danger:        style.Hex("#EC7070"),
+			dangerSoft:    style.Hex("#EF4444").Alpha(0.15),
+			success:       style.Hex("#63CF95"),
+			warning:       style.Hex("#EBC058"),
+			selection:     acc.Alpha(0.22),
+			modalBg:       style.Hex("#222429"),
+			modalShellBg:  style.Hex("#18191D"),
+			modalScrim:    black.Alpha(0.56),
+			shadow:        black.Alpha(0.48),
+			kbdBg:         white.Alpha(0.08),
+			kbdBorder:     white.Alpha(0.16),
+			switchOffBg:   style.Hex("#393C46"),
 		}
 	default:
-		// Bungaku (default): warm off-white Japanese paper + sumi ink + vermilion seal red.
-		acc := style.Hex("#C93B2B")
+		// Bungaku (default): crisp cool-white paper + carbon ink + cobalt-blue accent.
+		acc := style.Hex("#264BD9")
 		return zinePalette{
 			id:            prefs.ThemeBungaku,
 			dark:          false,
-			paper:         style.Hex("#FAF8F4"),
-			sidebarBg:     style.Hex("#F3F0E9"),
-			topBarBg:      style.Hex("#FAF8F4"),
-			statusBarBg:   style.Hex("#FAF8F4"),
-			surface:       style.Hex("#EFECE5"),
-			surfaceHover:  style.RGBA(28, 26, 23, 0.05),
-			surfaceActive: style.RGBA(28, 26, 23, 0.085),
-			border:        style.Hex("#E3DED4"),
-			hairline:      style.RGBA(28, 26, 23, 0.095),
-			text:          style.Hex("#1C1A17"),
-			textMuted:     style.Hex("#6F6A61"),
-			textSubtle:    style.Hex("#979186"),
+			paper:         style.Hex("#FAFBFC"),
+			sidebarBg:     style.Hex("#F2F3F6"),
+			topBarBg:      style.Hex("#FAFBFC"),
+			statusBarBg:   style.Hex("#FAFBFC"),
+			surface:       style.Hex("#EAECEF"),
+			surfaceHover:  style.RGBA(16, 17, 20, 0.055),
+			surfaceActive: style.RGBA(16, 17, 20, 0.095),
+			border:        style.Hex("#D8DCE4"),
+			hairline:      style.RGBA(16, 17, 20, 0.115),
+			text:          style.Hex("#101114"),
+			textMuted:     style.Hex("#5C606B"),
+			textSubtle:    style.Hex("#8B909E"),
 			accent:        acc,
-			accentSoft:    acc.Alpha(0.11),
+			accentSoft:    acc.Alpha(0.10),
 			accentText:    white,
-			danger:        style.Hex("#C81E1E"),
+			danger:        style.Hex("#C82829"),
 			dangerSoft:    style.Hex("#DC2626").Alpha(0.10),
-			success:       style.Hex("#1D7A46"),
-			warning:       style.Hex("#B45309"),
-			selection:     acc.Alpha(0.18),
-			modalBg:       style.Hex("#FCFBF8"),
-			modalShellBg:  style.Hex("#F2EFE9"),
-			modalScrim:    style.RGBA(20, 19, 17, 0.28),
-			shadow:        style.RGBA(20, 19, 17, 0.16),
-			kbdBg:         style.Hex("#EFECE4"),
-			kbdBorder:     style.Hex("#DBD6CB"),
-			switchOffBg:   style.Hex("#D8D3C9"),
+			success:       style.Hex("#1A7F4B"),
+			warning:       style.Hex("#B86B00"),
+			selection:     acc.Alpha(0.17),
+			modalBg:       white,
+			modalShellBg:  style.Hex("#F3F4F7"),
+			modalScrim:    style.RGBA(11, 12, 16, 0.34),
+			shadow:        style.RGBA(11, 12, 16, 0.18),
+			kbdBg:         style.Hex("#ECEEF2"),
+			kbdBorder:     style.Hex("#CFD4DD"),
+			switchOffBg:   style.Hex("#CDD1DB"),
 		}
 	}
 }
 
 var themeSpecs = []themeSpec{
-	{id: prefs.ThemeBungaku, label: "Bungaku", desc: "暖纸墨韵 · 朱红点缀", pal: themePalette(prefs.ThemeBungaku)},
-	{id: prefs.ThemeMidnight, label: "Midnight", desc: "深夜墨黑 · 柔和护眼", pal: themePalette(prefs.ThemeMidnight)},
-	{id: prefs.ThemeSepia, label: "Sepia", desc: "复古宣纸 · 温润棕墨", pal: themePalette(prefs.ThemeSepia)},
-	{id: prefs.ThemeMono, label: "Mono", desc: "极简纯白 · 钴蓝强调", pal: themePalette(prefs.ThemeMono)},
+	{id: prefs.ThemeBungaku, label: "Bungaku", descZH: "冷白纸墨 · 钴蓝点缀", descEN: "Cool White · Cobalt Ink", pal: themePalette(prefs.ThemeBungaku)},
+	{id: prefs.ThemeMidnight, label: "Midnight", descZH: "反色暗幕 · 电光蓝", descEN: "Ink Black · Electric Blue", pal: themePalette(prefs.ThemeMidnight)},
+	{id: prefs.ThemeNewsprint, label: "Newsprint", descZH: "旧刊新闻纸 · 校对红", descEN: "Ash Newsprint · Crimson", pal: themePalette(prefs.ThemeNewsprint)},
+	{id: prefs.ThemeGraphite, label: "Graphite", descZH: "石墨铅灰 · 纯粹黑白", descEN: "Matte Graphite · Monochrome", pal: themePalette(prefs.ThemeGraphite)},
 }
 
 // separator is used by windowframe_linux.go and throughout chrome hairlines.
@@ -449,7 +453,7 @@ func lightPageStyle(pal zinePalette) editor.Page {
 		Placeholder: pal.textSubtle,
 		TaskBorder:  pal.text.Alpha(0.32),
 		TaskDone:    pal.textMuted.Alpha(0.75),
-		QuoteBar:    pal.accent.Alpha(0.42),
+		QuoteBar:    pal.accent.Alpha(0.68),
 		Rule:        pal.border,
 		CodeFill:    codeBg,
 		CodeBorder:  codeBdr,
@@ -502,15 +506,15 @@ func lightPageStyle(pal zinePalette) editor.Page {
 		FindMatch:   style.Hex("#FFE866B8"),
 		FindCurrent: style.Hex("#F59E0B"),
 		TextColors: map[string]style.Color{
-			"gray": style.Hex("#82828A"), "red": style.Hex("#C93B2B"), "orange": style.Hex("#D97706"), "yellow": style.Hex("#CA8A04"),
-			"green": style.Hex("#1D7A46"), "blue": style.Hex("#1D4ED8"), "purple": style.Hex("#6D28D9"),
+			"gray": style.Hex("#7E8390"), "red": style.Hex("#C22F28"), "orange": style.Hex("#D46B08"), "yellow": style.Hex("#B8860B"),
+			"green": style.Hex("#1A7F4B"), "blue": style.Hex("#264BD9"), "purple": style.Hex("#6333D6"),
 		},
 		Highlights: map[string]style.Color{
 			"light-gray": style.Hex("#ECEBE7"), "light-red": style.Hex("#FBBFBC"), "light-orange": style.Hex("#FED4A4CC"),
 			"light-yellow": style.Hex("#FFF37ACC"), "light-green": style.Hex("#B7EDB1CC"), "light-blue": style.Hex("#BACEFDB3"),
 			"light-purple": style.Hex("#CDB2FAB3"), "medium-gray": style.Hex("#DEE0E3CC"), "gray": style.Hex("#BBBFC4"),
 			"red": style.Hex("#F76964"), "orange": style.Hex("#FFA53D"), "yellow": style.Hex("#FFE928"), "green": style.Hex("#62D256"),
-			"blue": style.Hex("#4E83FD8C"), "purple": style.Hex("#935AF68C"),
+			"blue": style.Hex("#4B7BFF52"), "purple": style.Hex("#935AF658"),
 		},
 		Popover: pal.modalBg,
 		Tints: map[string]style.Color{
@@ -518,15 +522,15 @@ func lightPageStyle(pal zinePalette) editor.Page {
 			"orange": style.Hex("#EA580C"), "teal": style.Hex("#0D9488"), "yellow": style.Hex("#CA8A04"), "wathet": style.Hex("#0284C7"),
 		},
 		Tokens: editor.CodeTokens{
-			Comment:   style.Hex("#848D97"),
-			Keyword:   style.Hex("#C93B2B"),
-			String:    style.Hex("#146C43"),
-			Number:    style.Hex("#6D28D9"),
-			Type:      style.Hex("#0F4C81"),
-			Function:  style.Hex("#7C3AED"),
-			Constant:  style.Hex("#B45309"),
-			Decorator: style.Hex("#BE185D"),
-			Operator:  style.Hex("#57606A"),
+			Comment:   style.Hex("#7E8591"),
+			Keyword:   pal.accent,
+			String:    style.Hex("#196E47"),
+			Number:    style.Hex("#6333D6"),
+			Type:      style.Hex("#1D3F73"),
+			Function:  style.Hex("#5B34B8"),
+			Constant:  style.Hex("#A8590C"),
+			Decorator: style.Hex("#B2235D"),
+			Operator:  style.Hex("#525866"),
 		},
 		Callouts: map[string]editor.Callout{
 			"":       {Fill: style.Hex("#F0F4FF"), Border: style.Hex("#BACEFD"), Icon: style.Hex("#1D4ED8")},
@@ -539,6 +543,33 @@ func lightPageStyle(pal zinePalette) editor.Page {
 }
 
 func darkPageStyle(pal zinePalette) editor.Page {
+	codeFill := pal.paper.Mix(black, 0.24)
+	codeHdr := pal.paper.Mix(white, 0.032)
+	codeBdr := pal.border
+	tokens := editor.CodeTokens{
+		Comment:   style.Hex("#6E7484"),
+		Keyword:   style.Hex("#799BFF"),
+		String:    style.Hex("#6EE0A8"),
+		Number:    style.Hex("#C9A6FF"),
+		Type:      style.Hex("#8CC2FF"),
+		Function:  style.Hex("#B69CFF"),
+		Constant:  style.Hex("#F5B06B"),
+		Decorator: style.Hex("#F27DB4"),
+		Operator:  style.Hex("#9EA4B4"),
+	}
+	if pal.id == prefs.ThemeGraphite {
+		tokens = editor.CodeTokens{
+			Comment:   style.Hex("#747885"),
+			Keyword:   style.Hex("#ECEEF4"),
+			String:    style.Hex("#93C9A8"),
+			Number:    style.Hex("#C2B8E0"),
+			Type:      style.Hex("#A8BEE0"),
+			Function:  style.Hex("#D4D7E2"),
+			Constant:  style.Hex("#DFBA8A"),
+			Decorator: style.Hex("#D69FB8"),
+			Operator:  style.Hex("#9FA3B0"),
+		}
+	}
 	return editor.Page{
 		VellumMenu:  true,
 		ImageShadow: style.Hex("#00000033"),
@@ -549,49 +580,49 @@ func darkPageStyle(pal zinePalette) editor.Page {
 		Placeholder: pal.textSubtle,
 		TaskBorder:  white.Alpha(0.32),
 		TaskDone:    pal.textMuted,
-		QuoteBar:    pal.accent.Alpha(0.55),
+		QuoteBar:    pal.accent.Alpha(0.72),
 		Rule:        white.Alpha(0.14),
-		CodeFill:    style.Hex("#121216"),
-		CodeBorder:  style.Hex("#282830"),
-		CodeText:    style.Hex("#E6E4DD"),
+		CodeFill:    codeFill,
+		CodeBorder:  codeBdr,
+		CodeText:    pal.text,
 		CodeHover:   pal.accent,
 		CodeCard: editor.CodeCardStyle{
 			HideWindowDots: true,
 			Shadow:         style.Hex("#00000036"),
 			InnerRim:       white.Alpha(0.06),
-			BorderHover:    style.Hex("#3E3E4B"),
-			HeaderFill:     style.Hex("#1A1A20"),
-			HeaderDivider:  style.Hex("#26262E"),
-			HeaderInk:      style.Hex("#CCCAC2"),
-			HeaderMuted:    style.Hex("#8B8982"),
+			BorderHover:    codeBdr.Mix(white, 0.16),
+			HeaderFill:     codeHdr,
+			HeaderDivider:  pal.hairline,
+			HeaderInk:      pal.text.Alpha(0.84),
+			HeaderMuted:    pal.textMuted,
 			PillFill:       white.Alpha(0.05),
 			PillHover:      white.Alpha(0.10),
-			ActivePillFill: pal.accent.Alpha(0.22),
+			ActivePillFill: pal.accent.Alpha(0.20),
 			ActivePillInk:  pal.accent,
 			BadgeFill:      white.Alpha(0.08),
 			CopiedFill:     style.Hex("#22C55E24"),
 			CopiedInk:      style.Hex("#4ADE80"),
-			DotRest:        style.Hex("#35353F"),
+			DotRest:        codeBdr.Mix(white, 0.12),
 			DotClose:       style.Hex("#FF5F56"),
 			DotMinimize:    style.Hex("#FFBD2E"),
 			DotExpand:      style.Hex("#27C93F"),
 			DotRim:         white.Alpha(0.10),
-			LineNumber:     style.Hex("#5B5B66"),
+			LineNumber:     pal.textSubtle,
 			PreviewHover:   white.Alpha(0.05),
 		},
-		InlineFill:   style.Hex("#25252C"),
-		InlineText:   style.Hex("#E2E0D8"),
+		InlineFill:   pal.surface,
+		InlineText:   pal.text,
 		TableLine:    pal.border,
-		TableHeader:  style.Hex("#1E1E24"),
+		TableHeader:  pal.surface,
 		Hover:        pal.surfaceHover,
 		TurnActive:   pal.accentSoft,
-		BarFill:      style.Hex("#24242B"),
-		BarHover:     style.Hex("#32323B"),
-		BarSelected:  pal.accent.Alpha(0.38),
+		BarFill:      pal.surface,
+		BarHover:     pal.border,
+		BarSelected:  pal.accent.Alpha(0.36),
 		CellSelected: pal.accent.Alpha(0.18),
 		Danger:       pal.danger,
 		DangerCell:   style.Hex("#4A2627"),
-		OnMarker:     white,
+		OnMarker:     pal.accentText,
 		CellFills: map[string]style.Color{
 			"light-gray": white.Alpha(0.05), "light-red": style.Hex("#3B2527"), "light-orange": style.Hex("#3B2D21"),
 			"light-yellow": style.Hex("#37341F"), "light-green": style.Hex("#22342A"), "light-blue": style.Hex("#222D44"),
@@ -602,8 +633,8 @@ func darkPageStyle(pal zinePalette) editor.Page {
 		FindMatch:   style.Hex("#FFE92859"),
 		FindCurrent: style.Hex("#D97706"),
 		TextColors: map[string]style.Color{
-			"gray": style.Hex("#9A9891"), "red": style.Hex("#F87171"), "orange": style.Hex("#FB923C"), "yellow": style.Hex("#FACC15"),
-			"green": style.Hex("#4ADE80"), "blue": style.Hex("#60A5FA"), "purple": style.Hex("#C084FC"),
+			"gray": style.Hex("#9A9CA8"), "red": style.Hex("#F87171"), "orange": style.Hex("#FB923C"), "yellow": style.Hex("#FACC15"),
+			"green": style.Hex("#4ADE80"), "blue": style.Hex("#6B91FF"), "purple": style.Hex("#C084FC"),
 		},
 		Highlights: map[string]style.Color{
 			"light-gray": white.Alpha(0.10), "light-red": style.Hex("#F7696440"), "light-orange": style.Hex("#FFA53D40"),
@@ -614,26 +645,16 @@ func darkPageStyle(pal zinePalette) editor.Page {
 		},
 		Popover: pal.modalBg,
 		Tints: map[string]style.Color{
-			"blue": style.Hex("#60A5FA"), "indigo": style.Hex("#818CF8"), "green": style.Hex("#4ADE80"),
+			"blue": style.Hex("#6B91FF"), "indigo": style.Hex("#818CF8"), "green": style.Hex("#4ADE80"),
 			"orange": style.Hex("#FB923C"), "teal": style.Hex("#2DD4BF"), "yellow": style.Hex("#FACC15"), "wathet": style.Hex("#38BDF8"),
 		},
-		Tokens: editor.CodeTokens{
-			Comment:   style.Hex("#71717A"),
-			Keyword:   style.Hex("#FF7B72"),
-			String:    style.Hex("#7EE787"),
-			Number:    style.Hex("#D2A8FF"),
-			Type:      style.Hex("#79C0FF"),
-			Function:  style.Hex("#C084FC"),
-			Constant:  style.Hex("#FFA657"),
-			Decorator: style.Hex("#F472B6"),
-			Operator:  style.Hex("#A1A1AA"),
-		},
+		Tokens: tokens,
 		Callouts: map[string]editor.Callout{
-			"":       {Fill: style.Hex("#1E283D"), Border: style.Hex("#2E4475"), Icon: style.Hex("#60A5FA")},
-			"green":  {Fill: style.Hex("#1E3125"), Border: style.Hex("#2C5638"), Icon: style.Hex("#4ADE80")},
-			"purple": {Fill: style.Hex("#2B233C"), Border: style.Hex("#49386E"), Icon: style.Hex("#C084FC")},
-			"yellow": {Fill: style.Hex("#35281C"), Border: style.Hex("#624423"), Icon: style.Hex("#FB923C")},
-			"red":    {Fill: style.Hex("#382123"), Border: style.Hex("#663134"), Icon: style.Hex("#F87171")},
+			"":       {Fill: style.Hex("#1A2338"), Border: style.Hex("#2D4270"), Icon: style.Hex("#6B91FF")},
+			"green":  {Fill: style.Hex("#1C2F24"), Border: style.Hex("#2B5438"), Icon: style.Hex("#4ADE80")},
+			"purple": {Fill: style.Hex("#282138"), Border: style.Hex("#46366B"), Icon: style.Hex("#C084FC")},
+			"yellow": {Fill: style.Hex("#32261A"), Border: style.Hex("#5F4222"), Icon: style.Hex("#FB923C")},
+			"red":    {Fill: style.Hex("#361F22"), Border: style.Hex("#633034"), Icon: style.Hex("#F87171")},
 		},
 	}
 }
@@ -789,33 +810,37 @@ func (a *App) currentPageStyle() editor.Page {
 }
 
 func (a *App) setTheme(id string) {
-	if !prefs.IsValidTheme(id) || a.prefs == nil {
+	norm := prefs.NormalizeTheme(id)
+	if norm == "" || a.prefs == nil {
 		return
 	}
-	if !prefs.IsDarkTheme(id) {
-		a.prefs.LastLightTheme = id
+	if prefs.IsDarkTheme(norm) {
+		a.prefs.LastDarkTheme = norm
+	} else {
+		a.prefs.LastLightTheme = norm
 	}
-	if a.prefs.EffectiveTheme() == id && a.prefs.Theme == id {
+	if a.prefs.EffectiveTheme() == norm && a.prefs.Theme == norm {
 		return
 	}
-	a.prefs.Theme = id
+	a.prefs.Theme = norm
 	a.styleCfg.cachedTheme = nil
 	a.savePrefs()
 }
 
-// toggleLightDark switches cleanly between Midnight (dark) and the user's
-// preferred light paper theme (Bungaku, Sepia, or Mono).
+// toggleLightDark switches cleanly between the user's preferred dark theme
+// (Midnight or Graphite) and light theme (Bungaku or Newsprint).
 func (a *App) toggleLightDark() {
 	if a.prefs == nil {
 		return
 	}
 	cur := a.activeThemeID()
 	if prefs.IsDarkTheme(cur) {
+		a.prefs.LastDarkTheme = cur
 		a.setTheme(a.prefs.EffectiveLightTheme())
 		return
 	}
 	a.prefs.LastLightTheme = cur
-	a.setTheme(prefs.ThemeMidnight)
+	a.setTheme(a.prefs.EffectiveDarkTheme())
 }
 
 func searchMarkColor(pal zinePalette) style.Color {

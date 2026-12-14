@@ -73,7 +73,7 @@ func TestThemeSidebarStatusBarAndImagePolicyRoundTrip(t *testing.T) {
 	}
 
 	// Explicit false values must persist cleanly across Save -> Load.
-	p.Theme = ThemeSepia
+	p.Theme = ThemeNewsprint
 	p.SidebarOpen = false
 	p.SidebarTab = SidebarTabOutline
 	p.StatusBarHidden = true
@@ -88,8 +88,28 @@ func TestThemeSidebarStatusBarAndImagePolicyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Theme != ThemeSepia || IsDarkTheme(got.EffectiveTheme()) {
+	if got.Theme != ThemeNewsprint || IsDarkTheme(got.EffectiveTheme()) {
 		t.Fatalf("theme roundtrip = %q", got.Theme)
+	}
+	if !IsDarkTheme(ThemeMidnight) || !IsDarkTheme(ThemeGraphite) || IsDarkTheme(ThemeBungaku) || IsDarkTheme(ThemeNewsprint) {
+		t.Fatalf("unexpected IsDarkTheme classification")
+	}
+
+	// Legacy theme aliases ("sepia" -> "newsprint", "mono" -> "graphite") migrate cleanly on load.
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{raw: ThemeSepia, want: ThemeNewsprint},
+		{raw: ThemeMono, want: ThemeGraphite},
+	} {
+		if err := os.WriteFile(s.Path, []byte(`{"version":1,"theme":"`+tc.raw+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		migrated, err := s.Load()
+		if err != nil || migrated.Theme != tc.want || migrated.EffectiveTheme() != tc.want {
+			t.Fatalf("legacy theme %q -> (%q, %v), want %q", tc.raw, migrated.Theme, err, tc.want)
+		}
 	}
 	if got.SidebarOpen || got.SidebarTab != SidebarTabOutline || got.EffectiveSidebarTab() != SidebarTabOutline || !got.StatusBarHidden {
 		t.Fatalf("sidebar/statusbar roundtrip = %+v", got)

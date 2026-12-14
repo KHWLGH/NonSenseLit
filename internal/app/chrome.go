@@ -453,7 +453,7 @@ func (a *App) topBarView(c *ui.Context) {
 
 		ui.Box().Key("topbar-reading-progress").Style(
 			s.Position(s.Absolute), s.Left(0), s.Bottom(0), s.Height(1.5),
-			s.Background(func() s.Color { a.watchModel(); return a.palette().accent.Alpha(0.55) }),
+			s.Background(func() s.Color { a.watchModel(); return a.palette().accent.Alpha(0.82) }),
 			s.Width(func() s.Length {
 				scrolled, frac := a.activeScrollProgress()
 				if !scrolled || frac <= 0 {
@@ -493,9 +493,8 @@ func (a *App) titleSwitcherView(th *ui.Theme, pal zinePalette) {
 			a.watchModel()
 			return a.doc != nil && a.doc.isDirty()
 		}, func() {
-			// Subtle vermilion hanko seal square indicating unsaved ink.
 			ui.Box().Key("dirty-dot").Style(
-				s.Size(5), s.Radius(1.2), s.Background(pal.accent), s.NoShrink(true),
+				s.Size(5.5), s.Radius(999), s.Background(pal.accent), s.NoShrink(true),
 				ui.Animate(&ui.Transition{
 					Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
 					ExitDuration: 120 * time.Millisecond,
@@ -689,7 +688,7 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 			cur := a.activeThemeID()
 			for _, spec := range themeSpecs {
 				id := spec.id
-				editor.GlassChoiceItem(sub, spec.label+" · "+i18n.T(spec.desc), cur == id).OnClick(func() {
+				editor.GlassChoiceItem(sub, spec.label+" · "+tr(spec.descZH, spec.descEN), cur == id).OnClick(func() {
 					a.setTheme(id)
 				})
 			}
@@ -1258,6 +1257,9 @@ func (a *App) zineSmallBtn(key, label string, primary bool, onClick func()) ui.E
 		bg = pal.accent
 		fg = pal.accentText
 		hoverBg = pal.accent.Mix(white, 0.12)
+		if pal.dark && pal.id == "graphite" {
+			hoverBg = pal.accent.Mix(black, 0.12)
+		}
 	}
 	el := ui.Row().Key(key).Style(
 		s.Align(s.Center), s.Justify(s.Center), s.Height(28), s.PaddingX(12), s.Radius(6),
@@ -1293,9 +1295,11 @@ func (a *App) zineDangerBtn(key, label string, onClick func()) ui.Element {
 func (a *App) zineSwitch(key string, on bool, onToggle func()) ui.Element {
 	pal := a.palette()
 	trackBg := pal.switchOffBg
+	knobFg := white
 	knobX := float32(0)
 	if on {
 		trackBg = pal.accent
+		knobFg = pal.accentText
 		knobX = 16
 	}
 	track := ui.Row().Key(key).Style(
@@ -1307,7 +1311,7 @@ func (a *App) zineSwitch(key string, on bool, onToggle func()) ui.Element {
 	track.OnClick(onToggle)
 	track.Children(func() {
 		ui.Box().Key(key+"-knob").Style(
-			s.Size(16), s.Radius(999), s.Background(white),
+			s.Size(16), s.Radius(999), s.Background(knobFg),
 			s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: black.Alpha(0.18)}),
 			s.X(knobX),
 			switchKnobTransition,

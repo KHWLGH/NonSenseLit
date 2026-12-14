@@ -262,8 +262,8 @@ func TestAppThemesLineEndingFocusAndSettings(t *testing.T) {
 	tester := ui.NewTester(a.View, 1280, 800)
 	defer tester.Close()
 
-	// Cycle through all 4 Zine themes cleanly.
-	for _, want := range []string{prefs.ThemeBungaku, prefs.ThemeMidnight, prefs.ThemeSepia, prefs.ThemeMono} {
+	// Cycle through all 4 themes cleanly (2 light + 2 dark).
+	for _, want := range []string{prefs.ThemeBungaku, prefs.ThemeMidnight, prefs.ThemeNewsprint, prefs.ThemeGraphite} {
 		a.setTheme(want)
 		tester.Frame()
 		if a.activeThemeID() != want {
@@ -318,29 +318,39 @@ func TestAppLightDarkToggleAndAboutSettingsTab(t *testing.T) {
 	tester := ui.NewTester(a.View, 1280, 800)
 	defer tester.Close()
 
-	// Select Sepia (a light theme), then toggle Light <-> Dark repeatedly:
-	// main toggle must strictly flip between Midnight and the last light theme (Sepia).
-	a.setTheme(prefs.ThemeSepia)
+	// Select Newsprint (light), then toggle Light <-> Dark repeatedly:
+	// main toggle flips cleanly between LastLightTheme and LastDarkTheme.
+	a.setTheme(prefs.ThemeNewsprint)
 	tester.Frame()
 	a.toggleLightDark()
 	tester.Frame()
 	if a.activeThemeID() != prefs.ThemeMidnight {
-		t.Fatalf("after first toggle from Sepia, theme = %q, want midnight", a.activeThemeID())
+		t.Fatalf("after first toggle from Newsprint, theme = %q, want midnight", a.activeThemeID())
 	}
 	a.toggleLightDark()
 	tester.Frame()
-	if a.activeThemeID() != prefs.ThemeSepia {
-		t.Fatalf("after second toggle from Midnight, theme = %q, want sepia", a.activeThemeID())
+	if a.activeThemeID() != prefs.ThemeNewsprint {
+		t.Fatalf("after second toggle from Midnight, theme = %q, want newsprint", a.activeThemeID())
 	}
-	// Switching to Mono updates LastLightTheme; Dark -> Light returns to Mono.
-	a.setTheme(prefs.ThemeMono)
+	// Switching to Graphite updates LastDarkTheme; Light -> Dark returns to Graphite.
+	a.setTheme(prefs.ThemeGraphite)
 	a.toggleLightDark()
-	if a.activeThemeID() != prefs.ThemeMidnight {
-		t.Fatalf("expected midnight after toggle from mono, got %q", a.activeThemeID())
+	if a.activeThemeID() != prefs.ThemeNewsprint {
+		t.Fatalf("expected newsprint after toggle from graphite, got %q", a.activeThemeID())
 	}
 	a.toggleLightDark()
-	if a.activeThemeID() != prefs.ThemeMono {
-		t.Fatalf("expected mono restored from midnight, got %q", a.activeThemeID())
+	if a.activeThemeID() != prefs.ThemeGraphite {
+		t.Fatalf("expected graphite restored from newsprint, got %q", a.activeThemeID())
+	}
+	// Switching back to Bungaku updates LastLightTheme; Dark -> Light returns to Bungaku.
+	a.setTheme(prefs.ThemeBungaku)
+	a.toggleLightDark()
+	if a.activeThemeID() != prefs.ThemeGraphite {
+		t.Fatalf("expected graphite after toggle from bungaku, got %q", a.activeThemeID())
+	}
+	a.toggleLightDark()
+	if a.activeThemeID() != prefs.ThemeBungaku {
+		t.Fatalf("expected bungaku restored from graphite, got %q", a.activeThemeID())
 	}
 
 	// openAbout opens Settings directly on the dedicated About tab with concise colophon

@@ -35,7 +35,7 @@
 
 **NonSenseLit** is a cross-platform native Markdown editor written in pure **Go (`CGO_ENABLED=0`)** on top of [`egoist/mygo`](https://github.com/egoist/mygo) Native UI — with zero HTML, JavaScript, WebView, or Electron runtime.
 
-NonSenseLit pairs a restrained monochrome paper-and-ink editorial aesthetic with vermilion accents. You write directly on standard `.md` files in a headerless pure-paper canvas: no Notion-style cover/icon chrome, no hidden metadata folders, and coordinated Typora-style multi-window editing with instant source/split preview and three-way external-edit merge protection.
+NonSenseLit pairs a crisp, monochrome paper-and-ink editorial aesthetic with cobalt-blue accents. You write directly on standard `.md` files in a headerless pure-paper canvas: no Notion-style cover/icon chrome, no hidden metadata folders, and coordinated Typora-style multi-window editing with instant source/split preview and three-way external-edit merge protection.
 
 > [!NOTE]
 > - **Zero Project Pollution**: NonSenseLit never creates hidden metadata directories (such as `.nonsenselit` or `.arcmd`) inside your folders. All preferences (`prefs.json`), custom palettes (`style.json`), search caches, and remote image caches live strictly under `UserConfigDir/NonSenseLit` (overridable via `NONSENSELIT_HOME`).
@@ -49,11 +49,11 @@ NonSenseLit pairs a restrained monochrome paper-and-ink editorial aesthetic with
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/nonsenselit-bungaku-light.png" alt="NonSenseLit Bungaku Light Theme" /><br />
-      <sub><strong>Bungaku (Light)</strong> · Headerless paper canvas, Outline spine, KaTeX math, hand-drawn marks &amp; tables</sub>
+      <sub><strong>Bungaku (Light)</strong> · Crisp monochrome paper canvas, Outline spine, KaTeX math, hand-drawn marks &amp; tables</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/nonsenselit-midnight-dark.png" alt="NonSenseLit Midnight Dark Theme" /><br />
-      <sub><strong>Midnight (Dark)</strong> · Sumi-charcoal surfaces, warm parchment ink &amp; vermilion focus markers</sub>
+      <sub><strong>Midnight (Dark)</strong> · Inverted ink-black surfaces, crisp white typography &amp; blueprint-cobalt focus lines</sub>
     </td>
   </tr>
   <tr>
@@ -63,7 +63,7 @@ NonSenseLit pairs a restrained monochrome paper-and-ink editorial aesthetic with
     </td>
     <td width="50%" align="center">
       <img src="docs/images/nonsenselit-settings-appearance.png" alt="NonSenseLit Appearance Settings" /><br />
-      <sub><strong>Appearance &amp; Zine Themes</strong> · Four curated paper themes (Bungaku / Midnight / Sepia / Mono) + <code>style.json</code></sub>
+      <sub><strong>Appearance &amp; Editorial Themes</strong> · Four distinct themes (2 Light: Bungaku / Newsprint · 2 Dark: Midnight / Graphite) + <code>style.json</code></sub>
     </td>
   </tr>
 </table>
@@ -104,9 +104,9 @@ NonSenseLit pairs a restrained monochrome paper-and-ink editorial aesthetic with
       Safe to edit alongside AI agents, Git, or external editors: pre-write SHA-256 compare-and-swap (CAS) guards prevent silent overwrites, non-overlapping external changes auto-merge cleanly via pure-Go Myers/diff3 (<code>internal/merge</code>), and true overlaps open a per-hunk Compare &amp; Merge modal.
     </td>
     <td width="50%" valign="top">
-      <strong>📦 Pure-Go Exports, Zine Themes &amp; Zero Pollution</strong><br />
+      <strong>📦 Pure-Go Exports, Editorial Themes &amp; Zero Pollution</strong><br />
       <sub><code>PDF · HTML · DOCX · STYLE.JSON</code></sub><br /><br />
-      Zero-dependency export to vector PDF (Type 3 glyph subsets, outlines, links), standalone auto light/dark HTML5 with inline SVG, and DOCX (tables + native OMML math). Ships with four Zine themes (<code>Bungaku</code>, <code>Midnight</code>, <code>Sepia</code>, <code>Mono</code>), live light/dark crossfade toggle, hot-reloaded <code>style.json</code>, and zero hidden folder files.
+      Zero-dependency export to vector PDF (Type 3 glyph subsets, outlines, links), standalone auto light/dark HTML5 with inline SVG, and DOCX (tables + native OMML math). Ships with four curated themes (<code>Bungaku</code>, <code>Midnight</code>, <code>Newsprint</code>, <code>Graphite</code>), live light/dark pair crossfade toggle, hot-reloaded <code>style.json</code>, and zero hidden folder files.
     </td>
   </tr>
 </table>

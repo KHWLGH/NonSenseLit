@@ -173,7 +173,7 @@ func (a *App) settingsModalView() {
 	})
 
 	card.Children(func() {
-		// Left cover-toned nav spine (separated by surface tone, no vertical divider line).
+		// Left cover-toned nav spine (separated by surface tone, matching native window softness).
 		nav := ui.Column().Key("settings-nav").Style(
 			s.Width(170), s.Height(s.Fill),
 			s.Background(func() s.Color { a.watchModel(); return a.palette().modalShellBg }),
@@ -321,13 +321,21 @@ func (a *App) settingsAboutTab(pal zinePalette) {
 		s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.PaddingBottom(4),
 	)
 	hero.Children(func() {
-		emblem := ui.Column().Style(
-			s.Size(42), s.Shrink(0), s.Radius(10), s.Background(pal.accent),
-			s.Align(s.Center), s.Justify(s.Center),
-			s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: pal.accent.Alpha(0.24)}),
+		// Minimal 3-stroke geometric 'N' badge matching resources/icon.png directly.
+		badgeBg := s.Hex("#101218")
+		pillarFg := s.Hex("#FAFBFD")
+		slashFg := pal.accent
+		if pal.id == prefs.ThemeBungaku {
+			slashFg = s.Hex("#4B74FF")
+		}
+		emblem := ui.Box().Key("about-emblem").Style(
+			s.Size(42), s.Shrink(0), s.Radius(10), s.Background(badgeBg),
+			s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.10)),
+			s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: pal.shadow.Alpha(0.32)}),
 		)
 		emblem.Children(func() {
-			ui.Text("文").Style(s.FontSize(20), s.FontWeight(650), s.TextColor(pal.accentText))
+			ui.Icon(iconBrandPillars).Style(s.Position(s.Absolute), s.Left(7), s.Top(7), s.Size(26), s.TextColor(pillarFg))
+			ui.Icon(iconBrandSlash).Style(s.Position(s.Absolute), s.Left(7), s.Top(7), s.Size(26), s.TextColor(slashFg))
 		})
 
 		info := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3))
@@ -563,15 +571,17 @@ func (a *App) settingsAppearanceTab(pal zinePalette) {
 			sp := spec
 			selected := curTheme == sp.id
 			bdr := sp.pal.hairline
+			bdrW := float32(1)
 			shadow := s.BoxShadow{Y: 2, Blur: 6, Color: pal.shadow.Alpha(0.32)}
 			if selected {
-				bdr = sp.pal.accent.Alpha(0.65)
-				shadow = s.BoxShadow{Y: 6, Blur: 16, Color: pal.shadow.Alpha(0.70)}
+				bdr = sp.pal.accent.Alpha(0.75)
+				bdrW = 1.5
+				shadow = s.BoxShadow{Y: 6, Blur: 16, Color: pal.shadow.Alpha(0.62)}
 			}
 			card := ui.Column().Key("theme-card-"+sp.id).Style(
 				s.Grow(1), s.MinWidth(0), s.Radius(8), s.Padding(11, 11, 10, 11), s.Gap(5),
 				s.Background(sp.pal.paper),
-				s.BorderWidth(1), s.BorderColor(bdr),
+				s.BorderWidth(bdrW), s.BorderColor(bdr),
 				s.Shadow(shadow),
 				s.Cursor(s.CursorPointer),
 				ui.Animate(&ui.Transition{
@@ -587,21 +597,21 @@ func (a *App) settingsAppearanceTab(pal zinePalette) {
 				a.setTheme(sp.id)
 			})
 			card.Children(func() {
-				// Miniature book-page specimen: centered title bar + prose lines + hanko seal mark.
-				topRow := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.PaddingBottom(2))
+				// Miniature editorial page specimen: centered title bar + prose lines + accent dot.
+				topRow := ui.Row().Style(s.Width(s.Fill), s.Height(8), s.Align(s.Center), s.Justify(s.Center), s.PaddingBottom(2))
 				topRow.Children(func() {
 					ui.Box().Style(s.Width(28), s.Height(3), s.Radius(1.5), s.Background(sp.pal.textMuted.Alpha(0.38)))
 					if selected {
 						ui.Box().Style(
 							s.Position(s.Absolute), s.Right(0), s.Top(0),
-							s.Size(6), s.Radius(1.5), s.Background(sp.pal.accent),
+							s.Size(6), s.Radius(999), s.Background(sp.pal.accent),
 						)
 					}
 				})
-				ui.Box().Style(s.Width(s.Percent(62)), s.Height(5), s.Radius(2), s.Background(sp.pal.text.Alpha(0.78)))
+				ui.Box().Style(s.Width(s.Percent(62)), s.Height(5), s.Radius(2), s.Background(sp.pal.text.Alpha(0.80)))
 				ui.Box().Style(s.Width(s.Percent(88)), s.Height(3.5), s.Radius(1.5), s.Background(sp.pal.textMuted.Alpha(0.34)))
-				ui.Box().Style(s.Width(s.Percent(72)), s.Height(3.5), s.Radius(1.5), s.Background(sp.pal.textMuted.Alpha(0.24)))
-				ui.Text(sp.label).Style(s.FontSize(12), s.FontWeight(650), s.LetterSpacing(0.2), s.TextColor(sp.pal.text), s.PaddingTop(5))
+				ui.Box().Style(s.Width(s.Percent(70)), s.Height(3.5), s.Radius(1.5), s.Background(sp.pal.accent.Alpha(0.65)))
+				ui.Text(sp.label).Style(s.FontSize(12), s.FontWeight(650), s.LetterSpacing(0.2), s.TextColor(sp.pal.text), s.PaddingTop(4))
 			})
 		}
 	})

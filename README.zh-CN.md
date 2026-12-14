@@ -35,7 +35,7 @@
 
 **NonSenseLit** 是一款跨平台纯原生 Markdown 编辑器，使用纯 **Go（`CGO_ENABLED=0`）** 与 [`egoist/mygo`](https://github.com/egoist/mygo) Native UI 构建，完全不依赖 HTML、JavaScript、WebView 或 Electron 运行时。
 
-它采用克制的单色纸墨期刊美学与朱红点缀，让你直接在标准 `.md` 文件上开始无干扰写作——没有 Notion 式的封面、图标与属性悬停条，没有侵入目录的隐藏元数据文件夹，提供 Typora 风格的独立多窗口协同、源码与分屏实时预览，以及面向并发外部修改的三方自动合并与冲突解决保护。
+它采用克制的冷调黑白纸墨美学与钴蓝点缀，让你直接在标准 `.md` 文件上开始无干扰写作——没有 Notion 式的封面、图标与属性悬停条，没有侵入目录的隐藏元数据文件夹，提供 Typora 风格的独立多窗口协同、源码与分屏实时预览，以及面向并发外部修改的三方自动合并与冲突解决保护。
 
 > [!NOTE]
 > - **零项目目录污染**：绝不在用户项目文件夹内创建 `.nonsenselit` 或 `.arcmd` 等隐藏目录。全部偏好配置（`prefs.json`）、自定义配色覆盖（`style.json`）、检索缓存与远程图片缓存均保存在系统配置目录 `UserConfigDir/NonSenseLit`（可通过环境变量 `NONSENSELIT_HOME` 覆写隔离）。
@@ -49,11 +49,11 @@
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/nonsenselit-bungaku-light.png" alt="NonSenseLit Bungaku 浅色主题" /><br />
-      <sub><strong>Bungaku（暖纸墨韵）</strong> · 纯纸画布、纯目次书脊侧栏、原生 KaTeX 公式、手绘批注与表格</sub>
+      <sub><strong>Bungaku（冷白纸墨）</strong> · 纯纸画布、纯目次书脊侧栏、原生 KaTeX 公式、手绘批注与表格</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/nonsenselit-midnight-dark.png" alt="NonSenseLit Midnight 深色主题" /><br />
-      <sub><strong>Midnight（深夜墨黑）</strong> · 墨黑纸面、羊皮纸字色与朱红焦点指示</sub>
+      <sub><strong>Midnight（反色暗幕）</strong> · 漆黑反色画布、冷白墨字与电光蓝焦点指示</sub>
     </td>
   </tr>
   <tr>
@@ -63,7 +63,7 @@
     </td>
     <td width="50%" align="center">
       <img src="docs/images/nonsenselit-settings-appearance.png" alt="NonSenseLit 外观与主题设置" /><br />
-      <sub><strong>外观与四套 Zine 主题</strong> · Bungaku / Midnight / Sepia / Mono 纸面预览与 <code>style.json</code> 覆写</sub>
+      <sub><strong>外观与四套主题</strong> · 两浅两深（Bungaku / Midnight / Newsprint / Graphite）与 <code>style.json</code> 覆写</sub>
     </td>
   </tr>
 </table>
@@ -106,7 +106,7 @@
     <td width="50%" valign="top">
       <strong>📦 纯 Go 多格式导出与高度可定制外观</strong><br />
       <sub><code>PDF · HTML · DOCX · STYLE.JSON</code></sub><br /><br />
-      零外部依赖导出矢量 PDF（Type 3 字形子集、目录书签与可点链接）、自适应浅深色的独立 HTML5（内联 SVG）与 Word <code>.docx</code>（表格与原生 OMML 公式）；内置四套 Zine 主题（<code>Bungaku</code>、<code>Midnight</code>、<code>Sepia</code>、<code>Mono</code>）、一键明暗切换与热重载 <code>style.json</code>。
+      零外部依赖导出矢量 PDF（Type 3 字形子集、目录书签与可点链接）、自适应浅深色的独立 HTML5（内联 SVG）与 Word `.docx`（表格与原生 OMML 公式）；内置两浅两深四套主题（<code>Bungaku</code>、<code>Midnight</code>、<code>Newsprint</code>、<code>Graphite</code>）、一键明暗记忆切换与热重载 <code>style.json</code>。
     </td>
   </tr>
 </table>
