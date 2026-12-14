@@ -8,11 +8,26 @@
   </p>
 
   <p>
-    <a href="#quick-start"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0F172A?style=flat-square&labelColor=1E293B" alt="Platforms: macOS, Windows, Linux" /></a>
-    <a href="docs/DEVELOPMENT.md"><img src="https://img.shields.io/badge/Go-1.27%2B%20(CGO__ENABLED%3D0)-00ADD8?style=flat-square&labelColor=1E293B&logo=go&logoColor=white" alt="Go 1.27+ Pure Go" /></a>
-    <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/UI-egoist%2Fmygo%20Native-0EA5E9?style=flat-square&labelColor=1E293B" alt="egoist/mygo Native UI" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1E293B" alt="MIT License" /></a>
-    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.0--dev-C93B2B?style=flat-square&labelColor=1E293B" alt="Version v0.1.0-dev" /></a>
+    <a href="docs/DEVELOPMENT.md"><img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?style=flat-square&labelColor=1E293B&logo=go&logoColor=white" alt="Go 1.27+" /></a>
+    <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/MyGo-Native%20UI-0EA5E9?style=flat-square&labelColor=1E293B" alt="MyGo Native UI" /></a>
+    <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/Pure%20Go-CGO__ENABLED%3D0-0284C7?style=flat-square&labelColor=1E293B" alt="Pure Go (CGO_ENABLED=0)" /></a>
+    <a href="#core-features"><img src="https://img.shields.io/badge/Markdown-Custom%20WYSIWYG-0F766E?style=flat-square&labelColor=1E293B&logo=markdown&logoColor=white" alt="Custom WYSIWYG Markdown Engine" /></a>
+    <br />
+    <a href="https://github.com/ebitengine/purego"><img src="https://img.shields.io/badge/PureGo-Zero--cgo%20FFI-475569?style=flat-square&labelColor=1E293B" alt="PureGo Zero-cgo FFI" /></a>
+    <a href="https://github.com/go-text/typesetting"><img src="https://img.shields.io/badge/go--text-typesetting-475569?style=flat-square&labelColor=1E293B" alt="go-text/typesetting" /></a>
+    <a href="third_party/README.md"><img src="https://img.shields.io/badge/LaTeX-KaTeX%20OFL-475569?style=flat-square&labelColor=1E293B&logo=latex&logoColor=white" alt="LaTeX Math with KaTeX OFL Fonts" /></a>
+    <a href="#core-features"><img src="https://img.shields.io/badge/Mermaid-5%20Diagrams-475569?style=flat-square&labelColor=1E293B&logo=mermaid&logoColor=white" alt="Native Mermaid Diagrams" /></a>
+  </p>
+
+  <p>
+    <a href="https://github.com/KHWLGH/NonSenseLit/releases"><img src="https://img.shields.io/github/downloads/KHWLGH/NonSenseLit/total?style=flat-square&label=Downloads&labelColor=1E293B&color=059669&logo=github&logoColor=white" alt="GitHub Downloads" /></a>
+    <a href="https://github.com/KHWLGH/NonSenseLit/stargazers"><img src="https://img.shields.io/github/stars/KHWLGH/NonSenseLit?style=flat-square&label=Stars&labelColor=1E293B&color=D97706&logo=github&logoColor=white" alt="GitHub Stars" /></a>
+    <a href="https://github.com/KHWLGH/NonSenseLit/issues"><img src="https://img.shields.io/github/issues/KHWLGH/NonSenseLit?style=flat-square&label=Issues&labelColor=1E293B&color=C93B2B&logo=github&logoColor=white" alt="GitHub Issues" /></a>
+    <a href="https://github.com/KHWLGH/NonSenseLit/forks"><img src="https://img.shields.io/github/forks/KHWLGH/NonSenseLit?style=flat-square&label=Forks&labelColor=1E293B&color=64748B&logo=github&logoColor=white" alt="GitHub Forks" /></a>
+    <br />
+    <a href="#quick-start"><img src="https://img.shields.io/badge/Platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-0F172A?style=flat-square&labelColor=1E293B" alt="Platforms: macOS, Windows, Linux" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/KHWLGH/NonSenseLit?style=flat-square&label=License&labelColor=1E293B&color=334155" alt="MIT License" /></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-v0.1.0--dev-C93B2B?style=flat-square&labelColor=1E293B" alt="Version v0.1.0-dev" /></a>
   </p>
 
   <p>

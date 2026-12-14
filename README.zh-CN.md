@@ -8,11 +8,26 @@
   </p>
 
   <p>
-    <a href="#快速开始"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0F172A?style=flat-square&labelColor=1E293B" alt="支持平台：macOS / Windows / Linux" /></a>
-    <a href="docs/DEVELOPMENT.zh-CN.md"><img src="https://img.shields.io/badge/Go-1.27%2B%20(CGO__ENABLED%3D0)-00ADD8?style=flat-square&labelColor=1E293B&logo=go&logoColor=white" alt="Go 1.27+ 纯 Go" /></a>
-    <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/UI-egoist%2Fmygo%20Native-0EA5E9?style=flat-square&labelColor=1E293B" alt="egoist/mygo 原生界面" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1E293B" alt="MIT 许可证" /></a>
-    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.0--dev-C93B2B?style=flat-square&labelColor=1E293B" alt="版本 v0.1.0-dev" /></a>
+    <a href="docs/DEVELOPMENT.zh-CN.md"><img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?style=flat-square&labelColor=1E293B&logo=go&logoColor=white" alt="Go 1.27+" /></a>
+    <a href="https://github.com/egoist/mygo"><img src="https://img.shields.io/badge/MyGo-Native%20UI-0EA5E9?style=flat-square&labelColor=1E293B" alt="MyGo 原生界面" /></a>
+    <a href="docs/ARCHITECTURE.zh-CN.md"><img src="https://img.shields.io/badge/Pure%20Go-CGO__ENABLED%3D0-0284C7?style=flat-square&labelColor=1E293B" alt="纯 Go（CGO_ENABLED=0）" /></a>
+    <a href="#核心功能"><img src="https://img.shields.io/badge/Markdown-Custom%20WYSIWYG-0F766E?style=flat-square&labelColor=1E293B&logo=markdown&logoColor=white" alt="自研所见即所得 Markdown 引擎" /></a>
+    <br />
+    <a href="https://github.com/ebitengine/purego"><img src="https://img.shields.io/badge/PureGo-Zero--cgo%20FFI-475569?style=flat-square&labelColor=1E293B" alt="PureGo 零 cgo 系统调用" /></a>
+    <a href="https://github.com/go-text/typesetting"><img src="https://img.shields.io/badge/go--text-typesetting-475569?style=flat-square&labelColor=1E293B" alt="go-text/typesetting 文本排版" /></a>
+    <a href="third_party/README.md"><img src="https://img.shields.io/badge/LaTeX-KaTeX%20OFL-475569?style=flat-square&labelColor=1E293B&logo=latex&logoColor=white" alt="原生 LaTeX 公式与 KaTeX OFL 字体" /></a>
+    <a href="#核心功能"><img src="https://img.shields.io/badge/Mermaid-5%20Diagrams-475569?style=flat-square&labelColor=1E293B&logo=mermaid&logoColor=white" alt="原生 5 类 Mermaid 图表" /></a>
+  </p>
+
+  <p>
+    <a href="https://github.com/KHWLGH/NonSenseLit/releases"><img src="https://img.shields.io/github/downloads/KHWLGH/NonSenseLit/total?style=flat-square&label=Downloads&labelColor=1E293B&color=059669&logo=github&logoColor=white" alt="GitHub 总下载量" /></a>
+    <a href="https://github.com/KHWLGH/NonSenseLit/stargazers"><img src="https://img.shields.io/github/stars/KHWLGH/NonSenseLit?style=flat-square&label=Stars&labelColor=1E293B&color=D97706&logo=github&logoColor=white" alt="GitHub Star 数" /></a>
+    <a href="https://github.com/KHWLGH/NonSenseLit/issues"><img src="https://img.shields.io/github/issues/KHWLGH/NonSenseLit?style=flat-square&label=Issues&labelColor=1E293B&color=C93B2B&logo=github&logoColor=white" alt="GitHub Issues" /></a>
+    <a href="https://github.com/KHWLGH/NonSenseLit/forks"><img src="https://img.shields.io/github/forks/KHWLGH/NonSenseLit?style=flat-square&label=Forks&labelColor=1E293B&color=64748B&logo=github&logoColor=white" alt="GitHub Forks" /></a>
+    <br />
+    <a href="#快速开始"><img src="https://img.shields.io/badge/Platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-0F172A?style=flat-square&labelColor=1E293B" alt="支持平台：macOS / Windows / Linux" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/KHWLGH/NonSenseLit?style=flat-square&label=License&labelColor=1E293B&color=334155" alt="MIT 许可证" /></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-v0.1.0--dev-C93B2B?style=flat-square&labelColor=1E293B" alt="版本 v0.1.0-dev" /></a>
   </p>
 
   <p>
