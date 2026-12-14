@@ -22,7 +22,7 @@
 | 组件 | 要求 | 说明 |
 | --- | --- | --- |
 | **Go 工具链** | Go 1.27+（`go.mod` 锁定 `go 1.27.3`） | 全仓库强制 `CGO_ENABLED=0`，无需 GCC、Clang 或 MSVC 工具链。 |
-| **MyGo API 查阅** | `go.mod` 锁定 `v1.0.0-beta.9` | 编写 UI 代码前务必通过 `go doc github.com/egoist/mygo/ui <Symbol>` 核对锁定版本的精确接口。 |
+| **MyGo API 查阅** | `go.mod` 锁定 `v1.0.0-beta.13` | 编写 UI 代码前务必通过 `go doc github.com/egoist/mygo/ui <Symbol>` 核对锁定版本的精确接口。 |
 | **支持的目标平台** | macOS（`amd64`、`arm64`）、Windows（`amd64`）、Linux（`amd64`、`arm64`） | 不打包 `windows/386`：当前锁定的 MyGo 版本在该目标下会回落至无 GUI 能力的 stub 后端。 |
 
 ---
@@ -102,7 +102,7 @@ Remove-Item Env:GOOS, Env:GOARCH
 
 ### 确定性自动化测试
 
-- **纯领域单元测试**：`internal/{document,vault,search,prefs,merge,fuzzy,pinyin,fsutil,imagecodec,tex,mermaid,pdf,docx,i18n}` 全程不依赖窗口或 GPU 上下文，运行迅速且稳定。
+- **纯领域单元测试**：`internal/{document,vault,search,prefs,merge,fuzzy,pinyin,fsutil,imagecodec,tex,mermaid,pdf,docx,i18n,updatecheck}` 全程不依赖窗口或 GPU 上下文，运行迅速且稳定。
 - **确定性 UI 测试**：`internal/app` 与 `internal/editor` 基于 `ui.NewTester` 驱动，禁止使用 `time.Sleep`，一律通过 `Tester.Advance(...)` 推进动画、防抖计时器与过渡状态。
 
 ### 无头导出文档界面截图
@@ -179,6 +179,28 @@ CGO_ENABLED=0 go run ./tools/ci build linux/arm64
 1. `check` 作业（`go mod verify`、`tools/ci version`、`tools/gofmt --check`、`go vet`、`go test`、`actionlint`）。
 2. 五平台 `package` 矩阵（并在 Linux 运行大小写敏感文件系统 `internal/vault` 测试，在 Windows 运行全量测试）。
 3. `release` 作业：校验全部 5 份 `SHA256SUMS-*.txt` 并合并为 `SHA256SUMS.txt`，先以草稿方式创建 GitHub Release 并上传全部产物，确认完整后再正式公开。
+
+### 启用签名增量自动更新（`mygo keygen`）
+
+在 [`mygo.json`](../mygo.json) 尚未配置签名公钥时，应用会自动降级为通过 `internal/updatecheck` 查询 GitHub Releases 并提供「前往下载页」入口。如需开启 MyGo 原生签名增量更新、启动异常自动回滚及跨版本更新日志聚合：
+
+1. 在本地受信任设备一次性生成密钥对（**私钥绝不提交至 Git**）：
+   ```sh
+   CGO_ENABLED=0 go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 keygen
+   # 可选：同时生成混合抗量子密钥（如 ML-DSA-65）
+   # CGO_ENABLED=0 go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 keygen -algorithm ml-dsa-65
+   ```
+2. 将公钥内容与更新日志桥接路径写入 [`mygo.json`](../mygo.json)：
+   ```json
+   "updates": {
+     "publicKey": "<mygo-update.pub 的内容>",
+     "github": "KHWLGH/NonSenseLit",
+     "changelog": "dist/CHANGELOG.updates.md",
+     "deltas": 3
+   }
+   ```
+   执行 `tools/ci build` 时会自动汇总 `changelog/<version>/en-US.md`（预发布构建自动回退读取 `changelog/unreleased/en-US.md`）生成 `dist/CHANGELOG.updates.md`，在不改动根 [`CHANGELOG.md`](../CHANGELOG.md) 单索引结构的前提下，让 `mygo build` 自动内嵌跨版本发布说明。
+3. 将私钥 `mygo-update.key` 的内容存入 GitHub 仓库 Secrets 的 `MYGO_UPDATER_PRIVATE_KEY`（如启用抗量子混合签名，另配 `MYGO_UPDATER_PRIVATE_KEY_ML_DSA_65` / `MYGO_UPDATER_PRIVATE_KEY_SLH_DSA_SHA2_128S`）。[`.github/workflows/build.yml`](../.github/workflows/build.yml) 已将上述密钥与 `GH_TOKEN` 透传至 `tools/ci build`，自动产出并收集 `update-<target>.json`、签名 `.tar.gz` 归档与 `*.delta` 差量补丁。
 
 ---
 

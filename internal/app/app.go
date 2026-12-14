@@ -172,11 +172,15 @@ type App struct {
 	recording   string
 
 	// Toast / Undo bar.
-	toastText   string
-	toastKind   toastKind
-	toastUndo   func()
-	toastSeq    uint64
-	toastCancel func()
+	toastText        string
+	toastKind        toastKind
+	toastActionLabel string
+	toastUndo        func()
+	toastSeq         uint64
+	toastCancel      func()
+
+	// Software updates controller (shared via Manager in multi-window mode).
+	updater *updateController
 
 	// File watcher.
 	watchMu         sync.Mutex
@@ -257,6 +261,11 @@ func newAppWithPrefs(cfg Config, store prefs.Store, p *prefs.Prefs, host *Manage
 		sidebarRev:          ui.NewSignal(uint64(1)),
 		sidebarGen:          1,
 		optionsRevision:     1,
+	}
+	if host != nil && host.updater != nil {
+		a.updater = host.updater
+	} else {
+		a.updater = newUpdateController(nil)
 	}
 	a.applyLanguage()
 	a.ensureStyleConfigLoaded()
@@ -444,6 +453,9 @@ func (a *App) attachWindow(opts mygo.WindowOptions) {
 		a.persistSession()
 		a.stopWatcher()
 		a.stopStyleConfigPoll()
+		if a.updater != nil {
+			a.updater.stop()
+		}
 	})
 
 	a.win.OnFocus(func() {
@@ -1241,12 +1253,21 @@ func (a *App) notifyError(format string, args ...any) {
 }
 
 func (a *App) offerUndo(msg string, undo func()) {
-	a.showToast(i18n.T(msg), toastInfo, undo)
+	a.showToastWithAction(i18n.T(msg), toastInfo, "", undo)
+}
+
+func (a *App) showActionToast(msg, actionLabel string, action func()) {
+	a.showToastWithAction(msg, toastInfo, actionLabel, action)
 }
 
 func (a *App) showToast(msg string, kind toastKind, undo func()) {
+	a.showToastWithAction(msg, kind, "", undo)
+}
+
+func (a *App) showToastWithAction(msg string, kind toastKind, actionLabel string, undo func()) {
 	a.toastText = msg
 	a.toastKind = kind
+	a.toastActionLabel = actionLabel
 	a.toastUndo = undo
 	a.toastSeq++
 	if a.toastCancel != nil {
@@ -1265,6 +1286,7 @@ func (a *App) showToast(msg string, kind toastKind, undo func()) {
 		a.toastCancel = c.After(dur, func() {
 			if a.toastSeq == seq {
 				a.toastText = ""
+				a.toastActionLabel = ""
 				a.toastUndo = nil
 				a.toastCancel = nil
 				a.modelChanged()
@@ -1276,6 +1298,7 @@ func (a *App) showToast(msg string, kind toastKind, undo func()) {
 
 func (a *App) dismissToast() {
 	a.toastText = ""
+	a.toastActionLabel = ""
 	a.toastUndo = nil
 	if a.toastCancel != nil {
 		a.toastCancel()

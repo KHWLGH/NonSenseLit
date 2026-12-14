@@ -40,6 +40,7 @@ NonSenseLit/
 │   ├── pdf/                    # 纯 Go 矢量 PDF 生成器（Type 3 字形子集、目录书签、链接、图片）
 │   ├── docx/                   # 纯 Go OOXML DOCX 生成器（样式、表格、OMML/PNG 公式、内嵌图片）
 │   ├── i18n/                   # 本地化文案表（zh-Hans、zh-Hant、en）
+│   ├── updatecheck/            # 纯 Go 语义化版本比较与 GitHub Releases 降级检测客户端
 │   ├── canvasinput/            # MyGo 画布文本与指针输入适配层
 │   ├── textlayout/             # 共享 MyGo 富文本测量与字形塑形辅助
 │   ├── uimenu/                 # 共享弹出菜单面板材质与 IME 感知输入框样式
@@ -64,7 +65,7 @@ NonSenseLit/
 
 | 分层 | 包含包 | MyGo 依赖 |
 | --- | --- | :---: |
-| **纯领域核心** | `document`、`vault`、`search`、`prefs`、`merge`、`fuzzy`、`pinyin`、`fsutil`、`imagecodec`、`tex`、`mermaid`、`pdf`、`docx`、`i18n` | **无** |
+| **纯领域核心** | `document`、`vault`、`search`、`prefs`、`merge`、`fuzzy`、`pinyin`、`fsutil`、`imagecodec`、`tex`、`mermaid`、`pdf`、`docx`、`i18n`、`updatecheck` | **无** |
 | **UI 与渲染层** | `app`、`editor`、`canvasinput`、`textlayout`、`uimenu`、`uistate`、`uitest` | `egoist/mygo` |
 | **入口与工具链** | `cmd/nonsenselit`、`tools/ci`、`tools/dev`、`tools/internal/toolutil` | 仅进程/CLI |
 
@@ -72,7 +73,7 @@ NonSenseLit/
 
 ## 核心设计不变量
 
-1. **严格的领域/UI 隔离**：14 个纯领域核心包绝不导入 `mygo`、`mygo/ui` 或 `mygo/style`。这保证文档事务、Markdown/YAML 互转、三方合并、目录安全边界、全文索引、公式/图表布局以及 PDF/DOCX 导出均可脱离窗口以毫秒级速度确定性测试。
+1. **严格的领域/UI 隔离**：15 个纯领域核心包绝不导入 `mygo`、`mygo/ui` 或 `mygo/style`。这保证文档事务、Markdown/YAML 互转、三方合并、目录安全边界、全文索引、公式/图表布局、版本更新检测以及 PDF/DOCX 导出均可脱离窗口以毫秒级速度确定性测试。
 2. **全自研 Markdown 引擎**：所见即所得编辑器与结构化文档模型完全实现于 `internal/document` 与 `internal/editor`（不使用 MyGo 的 `ui/richtext` 或 `ui/editor`）。
 3. **无页眉纯纸画布**：编辑画布直接从正文开始，杜绝 Notion 风格的图标、封面与悬浮属性条。外部文件的 YAML Frontmatter（`--- ... ---`）被被动解析并无损序列化，不强行渲染额外卡片。
 4. **纯目次书脊与无感项目上下文**：左侧书脊仅展示当前文档实时标题大纲；所打开文件夹作为后台写作上下文，无缝支撑居中标题切换器、`Ctrl+P` 快速切换、`Ctrl+Shift+F` 全目录搜索替换、相对链接与双模式图片管理。

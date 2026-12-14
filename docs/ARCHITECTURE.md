@@ -40,6 +40,7 @@ NonSenseLit/
 │   ├── pdf/                    # Pure-Go vector PDF writer (Type 3 glyph subsets, outlines, links, images)
 │   ├── docx/                   # Pure-Go OOXML DOCX writer (styles, tables, OMML/PNG math, embedded images)
 │   ├── i18n/                   # Localization tables (zh-Hans, zh-Hant, en)
+│   ├── updatecheck/            # Pure-Go SemVer comparison & GitHub Releases fallback checker
 │   ├── canvasinput/            # Canvas text/pointer input adapter for MyGo
 │   ├── textlayout/             # Shared MyGo rich-text measurement & shaping helpers
 │   ├── uimenu/                 # Shared popup menu panel surface & IME-aware input styling
@@ -64,7 +65,7 @@ NonSenseLit/
 
 | Layer | Packages | MyGo Dependency |
 | --- | --- | :---: |
-| **Pure-Domain Core** | `document`, `vault`, `search`, `prefs`, `merge`, `fuzzy`, `pinyin`, `fsutil`, `imagecodec`, `tex`, `mermaid`, `pdf`, `docx`, `i18n` | **None** |
+| **Pure-Domain Core** | `document`, `vault`, `search`, `prefs`, `merge`, `fuzzy`, `pinyin`, `fsutil`, `imagecodec`, `tex`, `mermaid`, `pdf`, `docx`, `i18n`, `updatecheck` | **None** |
 | **UI & Rendering** | `app`, `editor`, `canvasinput`, `textlayout`, `uimenu`, `uistate`, `uitest` | `egoist/mygo` |
 | **Entry & Tooling** | `cmd/nonsenselit`, `tools/ci`, `tools/dev`, `tools/internal/toolutil` | Process/CLI only |
 
@@ -72,7 +73,7 @@ NonSenseLit/
 
 ## Core Design Invariants
 
-1. **Strict Domain/UI Isolation**: The 14 pure-domain packages never import `mygo`, `mygo/ui`, or `mygo/style`. This keeps document transactions, Markdown/YAML handling, three-way merge, vault security, search indexing, math/Mermaid layout, and PDF/DOCX writers fast and deterministic to test without a window.
+1. **Strict Domain/UI Isolation**: The 15 pure-domain packages never import `mygo`, `mygo/ui`, or `mygo/style`. This keeps document transactions, Markdown/YAML handling, three-way merge, vault security, search indexing, math/Mermaid layout, update version checks, and PDF/DOCX writers fast and deterministic to test without a window.
 2. **Custom Markdown Engine Only**: NonSenseLit implements its own WYSIWYG editor and structured document model in `internal/document` + `internal/editor` (never relying on MyGo's `ui/richtext` or `ui/editor`).
 3. **Headerless Pure-Paper Canvas**: The editor canvas begins directly at the document body with zero Notion-style icon, cover, or property-bar chrome. Existing YAML frontmatter (`--- ... ---`) is parsed passively and serialized losslessly without forcing visual headers.
 4. **Outline-Only Sidebar & Invisible Project Context**: The left book spine renders only the active document's live heading outline. The surrounding folder acts as a silent writing context powering the title-bar note switcher, `Ctrl+P` quick switcher, `Ctrl+Shift+F` search & replace, relative links, and dual-mode images.

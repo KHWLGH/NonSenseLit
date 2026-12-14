@@ -15,15 +15,23 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/KHWLGH/NonSenseLit/internal/updatecheck"
 	"github.com/KHWLGH/NonSenseLit/tools/internal/toolutil"
 )
 
 const mygo = "github.com/egoist/mygo"
 
+type updateConfig struct {
+	PublicKey string `json:"publicKey"`
+	GitHub    string `json:"github"`
+	Changelog string `json:"changelog"`
+}
+
 type config struct {
-	Name    string `json:"name"`
-	Slug    string `json:"slug"`
-	Version string `json:"version"`
+	Name    string        `json:"name"`
+	Slug    string        `json:"slug"`
+	Version string        `json:"version"`
+	Updates *updateConfig `json:"updates,omitempty"`
 }
 
 func metadata(root string, getenv func(string) string) (config, error) {
@@ -260,6 +268,9 @@ func run(args []string) error {
 	if version == "" {
 		return fmt.Errorf("go.mod must pin a released MyGo version")
 	}
+	if err := syncUpdateChangelog(root, c); err != nil {
+		return err
+	}
 	env = toolutil.Env(os.Environ(), map[string]string{"GOOS": "", "GOARCH": "", "CGO_ENABLED": "0"})
 	if err := toolutil.Run(context.Background(), root, env, os.Stdout, "go", "run", mygo+"/cmd/mygo@"+version, "build", "-platform", target, "-o", "dist"); err != nil {
 		return err
@@ -279,4 +290,98 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Packaging failed:", err)
 		os.Exit(1)
 	}
+}
+
+// syncUpdateChangelog synthesizes a Keep-a-Changelog Markdown file for MyGo's
+// signed updater when mygo.json points updates.changelog inside dist/. That
+// bridges NonSenseLit's per-version changelog/<version>/en-US.md layout with
+// MyGo's multi-version release-notes extractor without modifying root
+// CHANGELOG.md.
+func syncUpdateChangelog(root string, c config) error {
+	if c.Updates == nil || strings.TrimSpace(c.Updates.Changelog) == "" {
+		return nil
+	}
+	rel := filepath.ToSlash(filepath.Clean(c.Updates.Changelog))
+	if !strings.HasPrefix(rel, "dist/") || strings.Contains(rel, "..") {
+		return nil
+	}
+
+	changelogRoot := filepath.Join(root, "changelog")
+	entries, err := os.ReadDir(changelogRoot)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	type verEntry struct {
+		version string
+		body    string
+	}
+	var sections []verEntry
+	hasCurrent := false
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if strings.EqualFold(name, "unreleased") {
+			continue
+		}
+		body, ok := readReleaseBody(filepath.Join(changelogRoot, name, "en-US.md"))
+		if !ok {
+			continue
+		}
+		if updatecheck.CompareVersions(name, c.Version) == 0 {
+			hasCurrent = true
+		}
+		sections = append(sections, verEntry{version: name, body: body})
+	}
+	if !hasCurrent {
+		if body, ok := readReleaseBody(filepath.Join(changelogRoot, "unreleased", "en-US.md")); ok {
+			sections = append(sections, verEntry{version: c.Version, body: body})
+		}
+	}
+	slices.SortFunc(sections, func(a, b verEntry) int {
+		return -updatecheck.CompareVersions(a.version, b.version)
+	})
+	if len(sections) == 0 {
+		return nil
+	}
+
+	var out strings.Builder
+	out.WriteString("# Changelog\n\n")
+	for i, sec := range sections {
+		if i > 0 {
+			out.WriteString("\n")
+		}
+		fmt.Fprintf(&out, "## %s\n\n%s\n", sec.version, sec.body)
+	}
+
+	dest := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(dest, []byte(out.String()), 0o644)
+}
+
+func readReleaseBody(path string) (string, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	lines := strings.Split(text, "\n")
+	start := 0
+	for start < len(lines) {
+		trimmed := strings.TrimSpace(lines[start])
+		if trimmed == "" || strings.HasPrefix(trimmed, "**English**") || strings.HasPrefix(trimmed, "[English]") || strings.HasPrefix(trimmed, "# ") {
+			start++
+			continue
+		}
+		break
+	}
+	body := strings.TrimSpace(strings.Join(lines[start:], "\n"))
+	if body == "" {
+		return "", false
+	}
+	return body, true
 }

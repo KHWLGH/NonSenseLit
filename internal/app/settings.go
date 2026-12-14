@@ -9,6 +9,7 @@ import (
 	"github.com/KHWLGH/NonSenseLit/internal/fsutil"
 	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	"github.com/KHWLGH/NonSenseLit/internal/prefs"
+	"github.com/KHWLGH/NonSenseLit/internal/updatecheck"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -240,6 +241,12 @@ func (a *App) settingsModalView() {
 						}
 						iconView(tab.icon, 14, ic)
 						ui.Text(tab.label).Style(s.FontSize(12.5), s.FontWeight(weight), s.TextColor(fg))
+						if tab.idx == settingsTabAbout && a.hasVisibleUpdateBadge() {
+							ui.Spacer()
+							ui.Box().Key("settings-tab-about-dot").Style(
+								s.Size(6), s.Radius(999), s.Background(pal.accent),
+							)
+						}
 					})
 				}
 			})
@@ -340,7 +347,7 @@ func (a *App) settingsAboutTab(pal zinePalette) {
 
 		info := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3))
 		info.Children(func() {
-			titleRow := ui.Row().Style(s.Align(s.Center), s.Gap(7))
+			titleRow := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7))
 			titleRow.Children(func() {
 				ui.Text("NonSenseLit").Style(
 					s.FontSize(17), s.FontWeight(650), s.LetterSpacing(0.2), s.TextColor(pal.text),
@@ -355,6 +362,28 @@ func (a *App) settingsAboutTab(pal zinePalette) {
 				).Children(func() {
 					ui.Text("MIT").Style(s.FontSize(11), s.TextColor(pal.textMuted))
 				})
+				ui.Spacer()
+
+				starBtn := ui.Row().Key("about-github-star").Style(
+					s.Shrink(0), s.Height(28), s.PaddingX(10), s.Radius(7),
+					s.Align(s.Center), s.Gap(6),
+					s.Background(pal.surface),
+					s.BorderWidth(1), s.BorderColor(pal.hairline),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(pal.accentSoft), s.BorderColor(pal.accent.Alpha(0.35))),
+					s.Pressed(s.Scale(0.97)),
+					controlTransition,
+				)
+				starBtn.Tooltip(updatecheck.DefaultRepoURL)
+				starBtn.Role(ui.RoleButton).Label(tr("去 GitHub 给个 Star", "Star on GitHub"))
+				starBtn.OnClick(a.openGitHubStar)
+				starBtn.Children(func() {
+					iconView(iconStar, 13, pal.accent)
+					ui.Text(tr("去 GitHub 给个 Star", "Star on GitHub")).Style(
+						s.FontSize(12), s.FontWeight(550), s.TextColor(pal.text),
+					)
+					iconView(iconExternalLink, 11, pal.textSubtle)
+				})
 			})
 			ui.Text(tr("纯 Go 原生 Markdown 编辑器", "Pure-Go native Markdown editor")).Style(
 				s.FontSize(12.5), s.TextColor(pal.textMuted),
@@ -364,6 +393,9 @@ func (a *App) settingsAboutTab(pal zinePalette) {
 			)
 		})
 	})
+
+	// Software updates card (signed MyGo self-update + GitHub Releases fallback).
+	a.aboutUpdateSection(pal)
 
 	// Open-source acknowledgments.
 	creditsSec := ui.Column().Key("about-credits").Style(s.Width(s.Fill), s.Gap(8), s.PaddingTop(2))
@@ -424,6 +456,360 @@ func (a *App) settingsAboutTab(pal zinePalette) {
 			s.FontSize(11), s.TextColor(pal.textSubtle), s.LineHeight(1.45), s.PaddingTop(2),
 		)
 	})
+}
+
+func (a *App) aboutUpdateSection(pal zinePalette) {
+	u := a.updateCtrl()
+	snap := u.snapshot()
+	p := a.prefs
+
+	badgeBg := pal.modalBg
+	if pal.dark {
+		badgeBg = pal.kbdBg
+	}
+
+	card := ui.Column().Key("about-updates").Style(
+		s.Width(s.Fill), s.Radius(9), s.Background(pal.surface), s.Padding(12, 14), s.Gap(10),
+	)
+	card.Children(func() {
+		// Header row: status summary + primary check/cancel/relaunch button.
+		hdr := ui.Row().Key("about-update-header").Style(
+			s.Width(s.Fill), s.Align(s.Center), s.Gap(12),
+		)
+		hdr.Children(func() {
+			left := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3))
+			left.Children(func() {
+				titleLine := ui.Row().Style(s.Align(s.Center), s.Gap(7))
+				titleLine.Children(func() {
+					ui.Text(tr("软件更新", "Software Updates")).Style(
+						s.FontSize(12.5), s.FontWeight(600), s.TextColor(pal.text),
+					)
+					var pillText string
+					pillBg := badgeBg
+					pillFg := pal.textMuted
+					switch {
+					case snap.Status == updateStatusReadyToRestart:
+						pillText = tr("已就绪", "Ready")
+						pillBg = pal.accentSoft
+						pillFg = pal.accent
+					case snap.Status == updateStatusAvailable && snap.Available != nil:
+						pillText = tr("有新版本", "New")
+						pillBg = pal.accentSoft
+						pillFg = pal.accent
+					case snap.SelfEnabled:
+						pillText = tr("签名增量更新", "Signed Auto-Update")
+					default:
+						pillText = "GitHub Releases"
+					}
+					ui.Box().Style(s.Padding(2, 6), s.Radius(4), s.Background(pillBg)).Children(func() {
+						ui.Text(pillText).Style(s.FontSize(10.5), s.FontWeight(550), s.TextColor(pillFg))
+					})
+				})
+
+				var lastTS int64
+				if p != nil {
+					lastTS = p.LastUpdateCheck
+				}
+				lastText := formatLastUpdateCheck(lastTS, u.now())
+				subColor := pal.textMuted
+				var subText string
+				switch snap.Status {
+				case updateStatusChecking:
+					subText = tr("正在检查新版本…", "Checking for updates…")
+				case updateStatusUpToDate:
+					subText = fmt.Sprintf(
+						tr("当前已是最新版本 v%s · 上次检查：%s", "Up to date (v%s) · Last checked: %s"),
+						Version, lastText,
+					)
+				case updateStatusAvailable:
+					if snap.Available != nil {
+						if snap.Available.SelfInstall {
+							subText = fmt.Sprintf(
+								tr("发现新版本 v%s · 支持应用内签名增量更新", "Version v%s available · Ready for signed in-app update"),
+								snap.Available.Version,
+							)
+						} else {
+							subText = fmt.Sprintf(
+								tr("发现新版本 v%s · 当前安装方式请前往发布页下载", "Version v%s available · Download from GitHub Releases"),
+								snap.Available.Version,
+							)
+						}
+					}
+				case updateStatusDownloading:
+					ver := ""
+					if snap.Available != nil {
+						ver = snap.Available.Version
+					}
+					switch {
+					case snap.Total > 0:
+						pct := int((snap.Downloaded * 100) / snap.Total)
+						if pct > 100 {
+							pct = 100
+						}
+						subText = fmt.Sprintf(
+							tr("正在下载 v%s… %s / %s (%d%%)", "Downloading v%s… %s / %s (%d%%)"),
+							ver, formatUpdateBytes(snap.Downloaded), formatUpdateBytes(snap.Total), pct,
+						)
+					case snap.Downloaded > 0:
+						subText = fmt.Sprintf(
+							tr("正在下载 v%s… %s", "Downloading v%s… %s"),
+							ver, formatUpdateBytes(snap.Downloaded),
+						)
+					default:
+						subText = fmt.Sprintf(
+							tr("正在下载并校验 v%s 签名…", "Downloading and verifying v%s…"),
+							ver,
+						)
+					}
+				case updateStatusReadyToRestart:
+					ver := ""
+					if snap.Available != nil {
+						ver = snap.Available.Version
+					}
+					subText = fmt.Sprintf(
+						tr("v%s 已安装就绪，重启应用后生效", "v%s is staged and verified. Restart to apply."),
+						ver,
+					)
+				case updateStatusError:
+					subColor = pal.danger
+					subText = snap.ErrText
+				default:
+					subText = fmt.Sprintf(
+						tr("当前版本 v%s · 上次检查：%s", "Current v%s · Last checked: %s"),
+						Version, lastText,
+					)
+				}
+				ui.Text(subText).Style(s.FontSize(11.5), s.TextColor(subColor), s.LineHeight(1.4))
+			})
+
+			switch snap.Status {
+			case updateStatusChecking:
+				ui.Row().Key("about-update-checking").Style(
+					s.Shrink(0), s.Height(28), s.PaddingX(11), s.Radius(6),
+					s.Align(s.Center), s.Gap(6),
+					s.Background(badgeBg), s.Opacity(0.7),
+				).Children(func() {
+					iconView(iconRefresh, 12.5, pal.textMuted)
+					ui.Text(tr("检查中…", "Checking…")).Style(s.FontSize(12), s.FontWeight(550), s.TextColor(pal.textMuted))
+				})
+			case updateStatusDownloading:
+				a.aboutUpdateBtn("about-update-cancel", nil, tr("取消", "Cancel"), false, pal, a.cancelUpdateDownload)
+			case updateStatusReadyToRestart:
+				a.aboutUpdateBtn("about-update-relaunch-top", iconRefresh, tr("立即重启", "Restart"), true, pal, a.relaunchToApplyUpdate)
+			default:
+				a.aboutUpdateBtn("about-update-check", iconRefresh, tr("检查更新", "Check Now"), false, pal, a.checkForUpdatesManual)
+			}
+		})
+
+		// Startup rollback banner from MyGo beta.11+ automatic crash recovery.
+		if snap.RolledBack != "" {
+			notice := ui.Row().Key("about-update-rollback").Style(
+				s.Width(s.Fill), s.Radius(6), s.Background(pal.dangerSoft), s.Padding(7, 10),
+				s.Align(s.Center), s.Gap(8),
+			)
+			notice.Children(func() {
+				iconView(iconAlert, 13, pal.danger)
+				ui.Text(fmt.Sprintf(
+					tr("上一版本 v%s 首次启动异常，已自动回滚至 v%s，后续不会自动重复推送该版本。", "Update v%s failed to start and was rolled back to v%s. It will not be offered again automatically."),
+					snap.RolledBack, Version,
+				)).Style(s.Grow(1), s.FontSize(11.5), s.TextColor(pal.danger), s.LineHeight(1.4))
+			})
+		}
+
+		// Inline install error when retrying from available state.
+		if snap.Status == updateStatusAvailable && snap.ErrText != "" {
+			errRow := ui.Row().Key("about-update-install-err").Style(
+				s.Width(s.Fill), s.Radius(6), s.Background(pal.dangerSoft), s.Padding(7, 10),
+				s.Align(s.Center), s.Gap(8),
+			)
+			errRow.Children(func() {
+				iconView(iconAlert, 13, pal.danger)
+				ui.Text(snap.ErrText).Style(s.Grow(1), s.FontSize(11.5), s.TextColor(pal.danger), s.LineHeight(1.4))
+			})
+		}
+
+		// Download progress bar.
+		if snap.Status == updateStatusDownloading {
+			pct := float32(32)
+			if snap.Total > 0 {
+				pct = float32(snap.Downloaded) * 100 / float32(snap.Total)
+				if pct < 4 {
+					pct = 4
+				}
+				if pct > 100 {
+					pct = 100
+				}
+			}
+			track := ui.Row().Key("about-update-progress").Style(
+				s.Width(s.Fill), s.Height(5), s.Radius(999), s.Background(pal.hairline), s.Overflow(s.Clip),
+			)
+			track.Children(func() {
+				ui.Box().Key("about-update-progress-fill").Style(
+					s.Height(s.Fill), s.Width(s.Percent(pct)), s.Radius(999), s.Background(pal.accent),
+				)
+			})
+		}
+
+		// Available / downloading / ready release detail box.
+		if snap.Available != nil && (snap.Status == updateStatusAvailable || snap.Status == updateStatusDownloading || snap.Status == updateStatusReadyToRestart) {
+			avail := snap.Available
+			detail := ui.Column().Key("about-update-detail").Style(
+				s.Width(s.Fill), s.Radius(7), s.Background(badgeBg), s.Padding(10, 12), s.Gap(8),
+			)
+			detail.Children(func() {
+				meta := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7))
+				meta.Children(func() {
+					ui.Text(fmt.Sprintf("v%s → v%s", Version, avail.Version)).Style(
+						s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(pal.text),
+					)
+					if avail.Prerelease {
+						ui.Box().Style(s.Padding(1, 6), s.Radius(4), s.Background(pal.accentSoft)).Children(func() {
+							ui.Text("Beta").Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.accent))
+						})
+					}
+					ui.Spacer()
+					if !avail.Date.IsZero() {
+						ui.Text(avail.Date.Local().Format("2006-01-02")).Style(
+							s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(pal.textSubtle),
+						)
+					}
+				})
+
+				if avail.Notes != "" {
+					notesScroll := ui.ScrollView().Key("about-update-notes").Style(
+						s.Width(s.Fill), s.MaxHeight(112),
+					)
+					notesScroll.Children(func() {
+						ui.Text(avail.Notes).Style(
+							s.Width(s.Fill), s.FontSize(11.5), s.TextColor(pal.textMuted), s.LineHeight(1.45),
+						)
+					})
+				}
+
+				if snap.Status == updateStatusAvailable {
+					actions := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(2))
+					actions.Children(func() {
+						if avail.SelfInstall {
+							a.aboutUpdateBtn("about-update-install", iconDownload, tr("立即更新", "Install Update"), true, pal, a.startInstallUpdate)
+							a.aboutUpdateBtn("about-update-release", iconExternalLink, tr("发布页", "Release Notes"), false, pal, a.openUpdateReleasePage)
+						} else {
+							a.aboutUpdateBtn("about-update-download", iconExternalLink, tr("前往下载页", "Open Download Page"), true, pal, a.openUpdateReleasePage)
+						}
+						ui.Spacer()
+						skipBtn := ui.Row().Key("about-update-skip").Style(
+							s.Shrink(0), s.Height(26), s.PaddingX(8), s.Radius(5), s.Align(s.Center),
+							s.Cursor(s.CursorPointer),
+							s.Hover(s.Background(pal.surfaceHover)),
+							controlTransition,
+						)
+						skipBtn.Role(ui.RoleButton).Label(tr("跳过此版本", "Skip Version"))
+						skipBtn.OnClick(a.skipAvailableUpdate)
+						skipBtn.Children(func() {
+							ui.Text(tr("跳过此版本", "Skip Version")).Style(s.FontSize(11.5), s.TextColor(pal.textSubtle))
+						})
+					})
+				} else if snap.Status == updateStatusReadyToRestart {
+					actions := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingTop(2))
+					actions.Children(func() {
+						a.aboutUpdateBtn("about-update-relaunch", iconRefresh, tr("立即重启并应用更新", "Restart to Apply Update"), true, pal, a.relaunchToApplyUpdate)
+						ui.Text(tr("或下次启动时自动生效", "Or applies on next launch")).Style(
+							s.FontSize(11), s.TextColor(pal.textSubtle),
+						)
+					})
+				}
+			})
+		}
+
+		// Divider + inline update toggles.
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.hairline))
+
+		if p != nil {
+			toggles := ui.Column().Style(s.Width(s.Fill), s.Gap(8))
+			toggles.Children(func() {
+				autoRow := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12))
+				autoRow.Children(func() {
+					ui.Text(tr("启动时自动检查更新", "Check for updates automatically")).Style(
+						s.Grow(1), s.FontSize(12), s.TextColor(pal.text),
+					)
+					a.zineSwitch("set-update-auto", p.AutoCheckUpdates, func() {
+						p.AutoCheckUpdates = !p.AutoCheckUpdates
+						a.savePrefs()
+					})
+				})
+
+				preRow := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12))
+				preRow.Children(func() {
+					ui.Text(tr("接收预发布版本（Beta）", "Include prerelease (Beta) updates")).Style(
+						s.Grow(1), s.FontSize(12), s.TextColor(pal.text),
+					)
+					a.zineSwitch("set-update-prerelease", p.UpdatePrereleases, func() {
+						p.UpdatePrereleases = !p.UpdatePrereleases
+						u.syncPrereleases(p.UpdatePrereleases)
+						a.savePrefs()
+					})
+				})
+
+				if p.SkippedUpdateVersion != "" {
+					skipRow := ui.Row().Key("about-update-skipped-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8))
+					skipRow.Children(func() {
+						ui.Text(fmt.Sprintf(
+							tr("已跳过版本 v%s", "Skipped version v%s"),
+							p.SkippedUpdateVersion,
+						)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11.5), s.TextColor(pal.textSubtle))
+						unskip := ui.Row().Key("about-update-unskip").Style(
+							s.Shrink(0), s.Height(24), s.PaddingX(8), s.Radius(5), s.Align(s.Center),
+							s.Cursor(s.CursorPointer),
+							s.Hover(s.Background(pal.surfaceHover)),
+							controlTransition,
+						)
+						unskip.Role(ui.RoleButton).Label(tr("恢复提醒", "Restore"))
+						unskip.OnClick(a.clearSkippedUpdate)
+						unskip.Children(func() {
+							ui.Text(tr("恢复提醒", "Restore")).Style(s.FontSize(11.5), s.FontWeight(550), s.TextColor(pal.accent))
+						})
+					})
+				}
+			})
+		}
+	})
+}
+
+func (a *App) aboutUpdateBtn(key string, icon *ui.SVG, label string, primary bool, pal zinePalette, onClick func()) ui.Element {
+	bg := pal.modalBg
+	if pal.dark {
+		bg = pal.kbdBg
+	}
+	fg := pal.text
+	hoverBg := pal.surfaceHover
+	if primary {
+		bg = pal.accent
+		fg = pal.accentText
+		hoverBg = pal.accent.Mix(white, 0.12)
+		if pal.dark && pal.id == "graphite" {
+			hoverBg = pal.accent.Mix(black, 0.12)
+		}
+	}
+	el := ui.Row().Key(key).Style(
+		s.Shrink(0), s.Height(28), s.PaddingX(11), s.Radius(6),
+		s.Align(s.Center), s.Justify(s.Center), s.Gap(6),
+		s.Background(bg),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(hoverBg)),
+		s.Pressed(s.Scale(0.97)),
+		controlTransition,
+	)
+	if !primary {
+		el.Style(s.BorderWidth(1), s.BorderColor(pal.hairline))
+	}
+	el.Role(ui.RoleButton).Label(label)
+	el.OnClick(onClick)
+	el.Children(func() {
+		if icon != nil {
+			iconView(icon, 12.5, fg)
+		}
+		ui.Text(label).Style(s.FontSize(12), s.FontWeight(550), s.TextColor(fg))
+	})
+	return el
 }
 
 func (a *App) settingsRow(title, desc string, pal zinePalette, right func()) {

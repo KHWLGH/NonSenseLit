@@ -60,7 +60,7 @@ func TestUnsupportedBackend(t *testing.T) {
 func TestMissingInstaller(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "dist/windows-amd64/NonSenseLit.exe", "app")
-	if _, err := collect(root, config{"NonSenseLit", "nonsenselit", "0.1.0"}, "windows/amd64"); err == nil {
+	if _, err := collect(root, config{Name: "NonSenseLit", Slug: "nonsenselit", Version: "0.1.0"}, "windows/amd64"); err == nil {
 		t.Fatal("missing installer accepted")
 	}
 	entries, err := os.ReadDir(filepath.Join(root, "dist/release"))
@@ -77,7 +77,7 @@ func TestPortableResources(t *testing.T) {
 	for name, text := range files {
 		write(t, root, "dist/windows-amd64/"+name, text)
 	}
-	names, err := collect(root, config{"NonSenseLit", "nonsenselit", "0.1.0"}, "windows/amd64")
+	names, err := collect(root, config{Name: "NonSenseLit", Slug: "nonsenselit", Version: "0.1.0"}, "windows/amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestLinuxPrerelease(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "dist/linux-arm64/nonsenselit_0.2.0~beta.1_arm64.deb", "deb")
 	write(t, root, "dist/linux-arm64/nonsenselit-0.2.0-beta-1-linux-arm64.tar.gz", "archive")
-	names, err := collect(root, config{"NonSenseLit", "nonsenselit", "0.2.0-beta-1"}, "linux/arm64")
+	names, err := collect(root, config{Name: "NonSenseLit", Slug: "nonsenselit", Version: "0.2.0-beta-1"}, "linux/arm64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestLinuxPrerelease(t *testing.T) {
 func TestEmptyDMG(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "dist/darwin-arm64/nonsenselit-0.1.0-arm64.dmg", "")
-	if _, err := collect(root, config{"NonSenseLit", "nonsenselit", "0.1.0"}, "darwin/arm64"); err == nil {
+	if _, err := collect(root, config{Name: "NonSenseLit", Slug: "nonsenselit", Version: "0.1.0"}, "darwin/arm64"); err == nil {
 		t.Fatal("empty DMG accepted")
 	}
 }
@@ -166,5 +166,47 @@ func TestUpdateFiles(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, "dist/release", n)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestSyncUpdateChangelog(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "changelog/0.1.0/en-US.md", "**English** | [简体中文](zh-CN.md)\n\n# 0.1.0 - 2026-12-01\n\n## Added\n- Initial release\n")
+	write(t, root, "changelog/unreleased/en-US.md", "**English** | [简体中文](zh-CN.md)\n\n# Unreleased\n\n## Added\n- Delta updates\n")
+
+	c := config{
+		Name:    "NonSenseLit",
+		Slug:    "nonsenselit",
+		Version: "0.2.0",
+		Updates: &updateConfig{
+			Changelog: "dist/CHANGELOG.updates.md",
+		},
+	}
+	if err := syncUpdateChangelog(root, c); err != nil {
+		t.Fatalf("syncUpdateChangelog: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "dist/CHANGELOG.updates.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	idx020 := strings.Index(text, "## 0.2.0\n\n## Added\n- Delta updates")
+	idx010 := strings.Index(text, "## 0.1.0\n\n## Added\n- Initial release")
+	if idx020 < 0 || idx010 < 0 || idx020 > idx010 {
+		t.Fatalf("unexpected synthesized changelog:\n%s", text)
+	}
+	if strings.Contains(text, "**English**") {
+		t.Fatalf("language header should be stripped:\n%s", text)
+	}
+
+	// Non-dist path must never be overwritten.
+	write(t, root, "CHANGELOG.md", "hand-maintained\n")
+	c.Updates.Changelog = "CHANGELOG.md"
+	if err := syncUpdateChangelog(root, c); err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+	if string(kept) != "hand-maintained\n" {
+		t.Fatalf("non-dist changelog was modified: %q", kept)
 	}
 }

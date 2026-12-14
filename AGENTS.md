@@ -11,7 +11,7 @@ This file defines shared repository conventions for AI coding agents and human c
 - **Editor**: Custom WYSIWYG Markdown engine in `internal/document` + `internal/editor` (do not use MyGo's `ui/richtext` or `ui/editor`).
 - **Platforms**: Windows, macOS, and Linux must all cross-compile cleanly with `CGO_ENABLED=0`.
 - **Zero Project Pollution**: Never create hidden metadata directories inside user project folders. All app state (`prefs.json`, `style.json`, caches) lives under `UserConfigDir/NonSenseLit` (overridable via `NONSENSELIT_HOME`).
-- **Domain Isolation**: Non-UI domain packages (`document`, `vault`, `search`, `prefs`, `merge`, `fuzzy`, `pinyin`, `fsutil`, `imagecodec`, `tex`, `mermaid`, `pdf`, `docx`, `i18n`) must never import `mygo` or `mygo/ui`.
+- **Domain Isolation**: Non-UI domain packages (`document`, `vault`, `search`, `prefs`, `merge`, `fuzzy`, `pinyin`, `fsutil`, `imagecodec`, `tex`, `mermaid`, `pdf`, `docx`, `i18n`, `updatecheck`) must never import `mygo` or `mygo/ui`.
 - **License & OFL Compliance**: Preserve MIT attribution for ArcMD and NonSenseLit in `LICENSE`, and retain `third_party/` notices (`katex/OFL.txt` + `katex/LICENSE`, `textus/LICENSE`, `opensourceui/LICENSE`) bundled via `mygo.json`.
 
 ## Documentation & Changelog Maintenance

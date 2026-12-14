@@ -11,7 +11,7 @@
 - **Typora 风格纯纸重构与书脊外壳**：将项目全面重构为 **NonSenseLit**，采用克制的冷调黑白纸墨与钴蓝点缀视觉体系（内置两浅两深四套主题：`Bungaku`、`Midnight`、`Newsprint`、`Graphite`，顶栏明暗切换自动记忆偏好的浅/深组合）、极简三笔几何 `N` 应用图标与同源「关于」徽章、带同目录文档切换器的居中眉题、克制过渡动效与底部页脚状态栏（[使用指南](../../docs/GUIDE.zh-CN.md#工作区界面与视图模式)）。
 - **单进程协同多窗口与内存空白草稿**：新增多窗口协调器 `Manager`（[`internal/app/manager.go`](../../internal/app/manager.go)），采用 Typora 风格内存空白草稿（保存前零落盘）、重复打开同文件自动聚焦去重、空白未修改草稿窗口就地复用、跨窗口实时同步主题/语言/快捷键/`style.json`，以及 `--new-window` / `--new-process` 启动参数（[使用指南](../../docs/GUIDE.zh-CN.md#启动方式命令行参数与多窗口协同)）。
 - **快捷分屏切换与窗格控制**：在状态栏、更多菜单与命令面板中提供所见即所得 / 源码（`Ctrl+/`）/ 分屏实时预览（`Ctrl+Alt+/` 或 `Ctrl+Shift+\`）快捷切换、可拖拽分屏分割线（`25%`–`75%`）、**左右互换分屏**，以及基于 `MarkdownSourceMap` 的双向滚动与光标锚点同步。
-- **一体化设置中心与「关于」页**：整合「通用 / 外观与主题 / 图片管理 / 快捷键 / 关于」五栏设置弹窗（内含完整可点击开源致谢与 KaTeX SIL OFL 1.1 声明），并支持 `style.json` 配色与字重覆盖热重载（[使用指南](../../docs/GUIDE.zh-CN.md#主题stylejson-与设置项)）。
+- **一体化设置中心与「关于」页（内置 Star 入口与软件更新）**：整合「通用 / 外观与主题 / 图片管理 / 快捷键 / 关于」五栏设置弹窗，并在「关于」页集成专属的**去 GitHub 给个 Star** 按钮、基于 MyGo 签名增量自动更新（含异常自动回滚）与纯 Go `internal/updatecheck` GitHub Releases 降级检测的一体化**软件更新**卡片（支持内嵌更新日志预览、下载进度与取消、跳过/恢复版本、启动自动检查及 Beta 预发布通道），以及完整可点击开源致谢与 KaTeX SIL OFL 1.1 声明，并支持 `style.json` 配色与字重覆盖热重载（[使用指南](../../docs/GUIDE.zh-CN.md#主题stylejson-与设置项)）。
 
 ### 相对链接、双模式图片、原生排版与导出
 
@@ -40,5 +40,6 @@
 
 ## 性能与维护
 
-- 大幅补充回归单元测试，覆盖 `internal/merge`（Myers/diff3 合并与冲突块）、`internal/editor`（信号追踪、表格图片、并排图片排版、真实文档渲染）与 `internal/app`（多窗口协同、分屏切换、CAS 与冲突弹窗、侧栏零抖动过渡，以及基于 `ui.NewTester` 的无头界面视觉快照）。
+- 将锁定依赖 `github.com/egoist/mygo` 升级至 `v1.0.0-beta.13`（引入更新失败自动回滚、跨版本更新日志聚合与混合抗量子签名能力），在 [`.github/workflows/build.yml`](../../.github/workflows/build.yml) 透传 `MYGO_UPDATER_PRIVATE_KEY*` 与 `GH_TOKEN`，并在 [`tools/ci/main.go`](../../tools/ci/main.go) 新增 `dist/CHANGELOG.updates.md` 自动汇总桥接。
+- 大幅补充回归单元测试，覆盖 `internal/merge`（Myers/diff3 合并与冲突块）、`internal/updatecheck`（SemVer 比较与 GitHub Releases 降级检测）、`internal/editor`（信号追踪、表格图片、并排图片排版、真实文档渲染）与 `internal/app`（多窗口协同、分屏切换、CAS 与冲突弹窗、侧栏零抖动过渡、关于页 Star 与双轨更新流程，以及基于 `ui.NewTester` 的无头界面视觉快照）。
 - 在 [`.github/workflows/build.yml`](../../.github/workflows/build.yml) 中配置全量纯 Go（`CGO_ENABLED=0`）CI 校验、版本一致性门禁（`tools/ci version`）及五平台原生打包矩阵（`darwin/amd64`、`darwin/arm64`、`windows/amd64`、`linux/amd64`、`linux/arm64`）。

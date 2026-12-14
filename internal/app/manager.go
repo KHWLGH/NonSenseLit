@@ -42,6 +42,7 @@ type Manager struct {
 	quittingAll   bool
 	sessionEnding bool
 	menuSignature string
+	updater       *updateController
 
 	// Headless / testability hooks (zero overhead in production).
 	headless            bool
@@ -85,6 +86,7 @@ func NewManager(cfg Config) (*Manager, error) {
 		cfg:        cfg,
 		prefsStore: store,
 		prefs:      p,
+		updater:    newUpdateController(nil),
 	}
 	m.applyLanguage()
 	return m, nil
@@ -120,6 +122,9 @@ func (m *Manager) Run() error {
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if e != nil && e.SessionEnding {
 			m.sessionEnding = true
+			if m.updater != nil {
+				m.updater.stop()
+			}
 			for _, w := range append([]*App(nil), m.windows...) {
 				w.flushPendingSave()
 				w.persistSession()
@@ -133,6 +138,9 @@ func (m *Manager) Run() error {
 
 	mygo.App.OnWindowAllClosed(func() {
 		if runtime.GOOS != "darwin" {
+			if m.updater != nil {
+				m.updater.stop()
+			}
 			mygo.App.Quit()
 			return
 		}
@@ -143,6 +151,7 @@ func (m *Manager) Run() error {
 		m.installPlatformTaskbarAndDock()
 		m.OpenInitial()
 		m.refreshAllMenus()
+		m.initUpdatesOnReady()
 	})
 
 	return mygo.App.Run()

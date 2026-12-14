@@ -100,6 +100,10 @@ jobs:
       - name: Build and collect packages
         env:
           TARGET_PLATFORM: ${{ matrix.platform }}
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          MYGO_UPDATER_PRIVATE_KEY_ML_DSA_65: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY_ML_DSA_65 }}
+          MYGO_UPDATER_PRIVATE_KEY_SLH_DSA_SHA2_128S: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY_SLH_DSA_SHA2_128S }}
         run: go run ./tools/ci build "$TARGET_PLATFORM"
       - name: Build Arch Linux package
         if: matrix.target == 'linux-amd64'

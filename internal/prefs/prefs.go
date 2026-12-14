@@ -244,6 +244,14 @@ type Prefs struct {
 	// ImageInsertMode is "in-place": "assets" (uses ImageAssetsStyle) or "same-dir".
 	ImageClipboardFallback string `json:"imageClipboardFallback,omitempty"`
 
+	// Software update preferences (persisted only in user config dir).
+	// AutoCheckUpdates checks for new versions in the background after launch
+	// (defaults to true via Default/Load).
+	AutoCheckUpdates     bool   `json:"autoCheckUpdates"`
+	UpdatePrereleases    bool   `json:"updatePrereleases,omitempty"`
+	SkippedUpdateVersion string `json:"skippedUpdateVersion,omitempty"`
+	LastUpdateCheck      int64  `json:"lastUpdateCheck,omitempty"`
+
 	// Session / Recent Documents & Projects (persisted only in user config dir).
 	LastFile        string                    `json:"lastFile,omitempty"`
 	RecentFiles     []string                  `json:"recentFiles,omitempty"`
@@ -253,22 +261,24 @@ type Prefs struct {
 }
 
 // Default returns a fresh Prefs initialized with NonSenseLit's defaults
-// (SidebarOpen: true, ImageCopyExternal: true).
+// (SidebarOpen: true, ImageCopyExternal: true, AutoCheckUpdates: true).
 func Default() *Prefs {
 	return &Prefs{
 		Version:           CurrentVersion,
 		SidebarOpen:       true,
 		ImageCopyExternal: true,
+		AutoCheckUpdates:  true,
 	}
 }
 
-// UnmarshalJSON defaults SidebarOpen and ImageCopyExternal to true when
-// omitted from JSON while honoring explicit false values.
+// UnmarshalJSON defaults SidebarOpen, ImageCopyExternal, and AutoCheckUpdates
+// to true when omitted from JSON while honoring explicit false values.
 func (p *Prefs) UnmarshalJSON(data []byte) error {
 	type alias Prefs
 	aux := alias{
 		SidebarOpen:       true,
 		ImageCopyExternal: true,
+		AutoCheckUpdates:  true,
 	}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
@@ -711,6 +721,11 @@ func (p *Prefs) normalize() {
 	}
 	if !slices.Contains(ImageClipboardFallbacks, p.ImageClipboardFallback) {
 		p.ImageClipboardFallback = ""
+	}
+
+	p.SkippedUpdateVersion = strings.TrimSpace(p.SkippedUpdateVersion)
+	if p.LastUpdateCheck < 0 {
+		p.LastUpdateCheck = 0
 	}
 
 	if clean, ok := cleanAbsProjectPath(p.LastFile); ok {

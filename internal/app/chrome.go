@@ -976,7 +976,11 @@ func (a *App) toastView() {
 				ui.Text(a.toastText).Style(s.FontSize(12.5), s.TextColor(pal.text))
 				if a.toastUndo != nil {
 					undo := a.toastUndo
-					a.zineSmallBtn("toast-undo", i18n.T("撤销"), true, func() {
+					actionLabel := a.toastActionLabel
+					if actionLabel == "" {
+						actionLabel = i18n.T("撤销")
+					}
+					a.zineSmallBtn("toast-undo", actionLabel, true, func() {
 						a.dismissToast()
 						undo()
 					})

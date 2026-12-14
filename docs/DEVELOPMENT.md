@@ -22,7 +22,7 @@ This guide is for contributors building, testing, visually verifying, packaging,
 | Requirement | Version / Rule | Notes |
 | --- | --- | --- |
 | **Go Toolchain** | Go 1.27+ (`go.mod` pins `go 1.27.3`) | Mandatory `CGO_ENABLED=0` across all packages and platforms — no GCC, Clang, or MSVC required. |
-| **MyGo API Lookup** | Pinned in `go.mod` (`v1.0.0-beta.9`) | Always inspect pinned APIs with `go doc github.com/egoist/mygo/ui <Symbol>` instead of guessing. |
+| **MyGo API Lookup** | Pinned in `go.mod` (`v1.0.0-beta.13`) | Always inspect pinned APIs with `go doc github.com/egoist/mygo/ui <Symbol>` instead of guessing. |
 | **Supported Targets** | macOS (`amd64`, `arm64`), Windows (`amd64`), Linux (`amd64`, `arm64`) | `windows/386` is intentionally not packaged because the pinned MyGo revision selects its unsupported stub backend for `windows/386`. |
 
 ---
@@ -102,7 +102,7 @@ Remove-Item Env:GOOS, Env:GOARCH
 
 ### Deterministic Automated Tests
 
-- **Pure-Domain Tests**: Packages under `internal/{document,vault,search,prefs,merge,fuzzy,pinyin,fsutil,imagecodec,tex,mermaid,pdf,docx,i18n}` run without creating any window or GPU context.
+- **Pure-Domain Tests**: Packages under `internal/{document,vault,search,prefs,merge,fuzzy,pinyin,fsutil,imagecodec,tex,mermaid,pdf,docx,i18n,updatecheck}` run without creating any window or GPU context.
 - **Deterministic UI Tests**: Tests in `internal/app` and `internal/editor` use `ui.NewTester` — never `time.Sleep`; always advance animations, debounce timers, and transitions via `Tester.Advance(...)`.
 
 ### Exporting Visual Showcase Snapshots
@@ -180,6 +180,28 @@ In [`.github/workflows/build.yml`](../.github/workflows/build.yml), pushing a `v
 1. `check` job (`go mod verify`, `tools/ci version`, `tools/gofmt --check`, `go vet`, `go test`, `actionlint`).
 2. 5-target `package` matrix (plus Linux case-sensitive `internal/vault` test and Windows full test run).
 3. `release` job that verifies all five `SHA256SUMS-*.txt` manifests, merges them into `SHA256SUMS.txt`, uploads to a draft GitHub Release, and publishes only after every upload succeeds.
+
+### Enabling Signed Delta Auto-Updates (`mygo keygen`)
+
+Without a signing key configured in [`mygo.json`](../mygo.json), the app automatically falls back to checking GitHub Releases via `internal/updatecheck` and opening the download page. To enable MyGo's signed in-app delta updates, automatic crash rollback, and multi-version aggregated release notes:
+
+1. Generate an update key pair once on a trusted machine (never commit the private key):
+   ```sh
+   CGO_ENABLED=0 go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 keygen
+   # Optional post-quantum hybrid key (e.g. ML-DSA-65):
+   # CGO_ENABLED=0 go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 keygen -algorithm ml-dsa-65
+   ```
+2. Add the public key and changelog bridge to [`mygo.json`](../mygo.json):
+   ```json
+   "updates": {
+     "publicKey": "<contents of mygo-update.pub>",
+     "github": "KHWLGH/NonSenseLit",
+     "changelog": "dist/CHANGELOG.updates.md",
+     "deltas": 3
+   }
+   ```
+   `tools/ci build` automatically synthesizes `dist/CHANGELOG.updates.md` from `changelog/<version>/en-US.md` (falling back to `changelog/unreleased/en-US.md` for pre-release builds), so `mygo build` embeds full release history without modifying root [`CHANGELOG.md`](../CHANGELOG.md).
+3. Store the private key (`mygo-update.key`) in GitHub repository Secrets as `MYGO_UPDATER_PRIVATE_KEY` (and optional `MYGO_UPDATER_PRIVATE_KEY_ML_DSA_65` / `MYGO_UPDATER_PRIVATE_KEY_SLH_DSA_SHA2_128S`). [`.github/workflows/build.yml`](../.github/workflows/build.yml) passes these secrets and `GH_TOKEN` directly to `tools/ci build`, which collects `update-<target>.json`, signed `.tar.gz` archives, and `*.delta` patches automatically.
 
 ---
 
