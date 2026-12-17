@@ -39,7 +39,7 @@ var bindings = []binding{
 	{id: "save-as", label: "另存为…", defaults: []editor.Combo{combo(ui.Cmd|ui.Shift, ui.KeyS)}},
 	{id: "back", label: "后退", defaults: []editor.Combo{combo(ui.Alt, ui.KeyLeft), combo(ui.Cmd, ui.KeyBracketLeft)}},
 	{id: "forward", label: "前进", defaults: []editor.Combo{combo(ui.Alt, ui.KeyRight), combo(ui.Cmd, ui.KeyBracketRight)}},
-	{id: "reload", label: "从磁盘重新载入", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyR)}},
+	{id: "reload", label: "重新加载", defaults: []editor.Combo{combo(ui.Cmd, ui.KeyR)}},
 	{id: "focus", label: "专注模式", defaults: []editor.Combo{combo(0, ui.KeyF8), combo(ui.Cmd|ui.Shift, ui.KeyEnter)}},
 	{id: "typewriter", label: "打字机模式", defaults: []editor.Combo{combo(0, ui.KeyF9)}},
 	{id: "status-bar", label: "显示/隐藏状态栏", defaults: []editor.Combo{combo(ui.Cmd|ui.Alt, ui.KeyB)}},

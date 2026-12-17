@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -196,10 +197,12 @@ type App struct {
 	watchSingleFile string
 
 	// Image decode cache & remote image disk cache (strictly under ConfigDir).
-	imagesMu       sync.Mutex
-	images         map[string]*imageEntry
-	imageDecodeSem chan struct{}
-	remoteCacheDir string
+	imagesMu          sync.Mutex
+	images            map[string]*imageEntry
+	imageFetchGen     uint64
+	imageDecodeSem    chan struct{}
+	remoteCacheDir    string
+	remoteImageClient *http.Client
 
 	// Optional style.json overrides under ConfigDir.
 	styleCfg styleConfigState

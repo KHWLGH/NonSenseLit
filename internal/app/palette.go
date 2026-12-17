@@ -46,6 +46,7 @@ func (a *App) paletteCommandsList() []paletteItem {
 		{id: "new-window", label: tr("新建窗口", "New Window"), shortcut: a.keyLabel("new-window"), icon: iconSquare, isCmd: true, run: a.newWindowAction},
 		{id: "open-file", label: tr("打开文档…", "Open Document…"), shortcut: a.keyLabel("open-file"), icon: iconFile, isCmd: true, run: a.openFileDialog},
 		{id: "save", label: i18n.T("保存文档"), shortcut: a.keyLabel("save"), icon: iconCheck, isCmd: true, run: a.saveAction},
+		{id: "reload", label: i18n.T("重新加载"), shortcut: a.keyLabel("reload"), icon: iconRefresh, isCmd: true, run: a.reloadFromDisk},
 		{id: "close-window", label: tr("关闭窗口", "Close Window"), shortcut: a.keyLabel("close-window"), icon: iconX, isCmd: true, run: a.closeWindowAction},
 		{id: "source", label: i18n.T("切换源码模式"), shortcut: a.keyLabel("source"), icon: iconCode, isCmd: true, run: a.toggleSourceMode},
 		{id: "source-split", label: i18n.T("切换分屏实时预览"), shortcut: a.keyLabel("source-split"), icon: iconColumns2, isCmd: true, run: a.toggleSourceSplit},

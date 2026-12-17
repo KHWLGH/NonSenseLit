@@ -2,12 +2,17 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/KHWLGH/NonSenseLit/internal/prefs"
@@ -262,4 +267,157 @@ func TestMoveMarkdownRebasesInPlaceImagesWithoutMovingOriginal(t *testing.T) {
 		t.Fatalf("original image was unexpectedly moved/removed from %s: %v", heroPath, err)
 	}
 	assertZeroProjectPollution(t, projDir)
+}
+
+func TestManualReloadRefreshesRemoteBadgesAndKeepsFallbackWhenOffline(t *testing.T) {
+	var stage atomic.Int32
+	stage.Store(1)
+
+	var reqMu sync.Mutex
+	var noCachePaths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Cache-Control"), "no-cache") {
+			reqMu.Lock()
+			noCachePaths = append(noCachePaths, r.URL.Path)
+			reqMu.Unlock()
+		}
+		switch stage.Load() {
+		case 1:
+			w.Header().Set("Content-Type", "image/svg+xml")
+			_, _ = fmt.Fprintf(w, `<svg xmlns="http://www.w3.org/2000/svg" width="90" height="20"><rect width="90" height="20" fill="#555"/></svg>`)
+		case 2:
+			w.Header().Set("Content-Type", "image/svg+xml")
+			wpx := 110
+			if r.URL.Path == "/badge-dark.svg" {
+				wpx = 112
+			}
+			_, _ = fmt.Fprintf(w, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="20"><rect width="%d" height="20" fill="#0ea5e9"/></svg>`, wpx, wpx)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+
+	badgeURL := srv.URL + "/badge.svg"
+	darkURL := srv.URL + "/badge-dark.svg"
+	md := fmt.Sprintf("# README\n\n<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"%s\"><img src=\"%s\" alt=\"Stars\"></picture>\n", darkURL, badgeURL)
+
+	a, _ := newTestAppWithProject(t, map[string]string{
+		"README.md": md,
+	})
+	a.remoteImageClient = srv.Client()
+
+	mainQ := make(chan func(), 64)
+	a.mainThread = func(fn func()) { mainQ <- fn }
+	drain := func() {
+		for {
+			select {
+			case fn := <-mainQ:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+
+	if err := a.openProjectDoc("README.md", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Initial load populates memory and disk cache with v1 (90x20).
+	_ = a.loadImage(a.doc, badgeURL)
+	_ = a.loadImage(a.doc, darkURL)
+	waitMainEvent(t, mainQ, drain, func() bool {
+		r1 := a.loadImage(a.doc, badgeURL)
+		r2 := a.loadImage(a.doc, darkURL)
+		return r1.HasVisual() && r2.HasVisual() && r1.Width == 90 && r2.Width == 90
+	})
+
+	// 2. Upstream badges change to v2 (110x20 and 112x20). Manual reloadFromDisk must
+	// bypass cache with Cache-Control: no-cache and refresh both light and dark URLs.
+	stage.Store(2)
+	a.reloadFromDisk()
+	waitMainEvent(t, mainQ, drain, func() bool {
+		r1 := a.loadImage(a.doc, badgeURL)
+		r2 := a.loadImage(a.doc, darkURL)
+		return r1.HasVisual() && r2.HasVisual() && r1.Width == 110 && r2.Width == 112
+	})
+
+	reqMu.Lock()
+	gotNoCache := append([]string(nil), noCachePaths...)
+	reqMu.Unlock()
+	if len(gotNoCache) < 2 {
+		t.Fatalf("expected no-cache requests for both badge URLs, got %v", gotNoCache)
+	}
+	cachedRaw, err := os.ReadFile(a.remoteCachePath(badgeURL))
+	if err != nil || !strings.Contains(string(cachedRaw), `width="110"`) {
+		t.Fatalf("remote disk cache was not updated to v2: raw=%q err=%v", string(cachedRaw), err)
+	}
+
+	// 3. If network is temporarily unavailable (503) during a manual reload, keep
+	// the previously rendered v2 badge instead of degrading into an error card.
+	stage.Store(3)
+	a.reloadFromDisk()
+	waitMainEvent(t, mainQ, drain, func() bool {
+		a.imagesMu.Lock()
+		ent := a.images[a.remoteCachePath(badgeURL)]
+		loading := ent != nil && ent.loading
+		a.imagesMu.Unlock()
+		return !loading
+	})
+	resAfterFail := a.loadImage(a.doc, badgeURL)
+	if !resAfterFail.HasVisual() || resAfterFail.Width != 110 {
+		t.Fatalf("expected cached v2 badge preserved on 503 failure, got %+v", resAfterFail)
+	}
+}
+
+func TestManualReloadRefreshesRemoteImagesInUntitledDraft(t *testing.T) {
+	var width atomic.Int32
+	width.Store(80)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		wpx := width.Load()
+		_, _ = fmt.Fprintf(w, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="20"><rect width="%d" height="20" fill="#22c55e"/></svg>`, wpx, wpx)
+	}))
+	defer srv.Close()
+
+	badgeURL := srv.URL + "/ci.svg"
+	a, err := New(Config{ConfigDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.disableWatch = true
+	a.disableNativeDialog = true
+	a.remoteImageClient = srv.Client()
+
+	mainQ := make(chan func(), 64)
+	a.mainThread = func(fn func()) { mainQ <- fn }
+	drain := func() {
+		for {
+			select {
+			case fn := <-mainQ:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+
+	if !a.doc.isUntitled() {
+		t.Fatal("expected fresh App to start on an untitled draft")
+	}
+	a.applyDiskReload(a.doc, []byte(fmt.Sprintf("![CI](%s)\n", badgeURL)), nil)
+
+	_ = a.loadImage(a.doc, badgeURL)
+	waitMainEvent(t, mainQ, drain, func() bool {
+		r := a.loadImage(a.doc, badgeURL)
+		return r.HasVisual() && r.Width == 80
+	})
+
+	width.Store(120)
+	a.reloadFromDisk()
+	waitMainEvent(t, mainQ, drain, func() bool {
+		r := a.loadImage(a.doc, badgeURL)
+		return r.HasVisual() && r.Width == 120
+	})
 }

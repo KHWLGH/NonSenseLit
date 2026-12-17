@@ -700,11 +700,13 @@ func (a *App) moreMenuButton(th *ui.Theme, pal zinePalette) {
 		})
 		m.Separator()
 
-		if a.doc != nil && !a.doc.isUntitled() {
-			editor.GlassMenuItem(m, iconRefresh, i18n.T("从磁盘重新载入")).OnClick(a.reloadFromDisk)
-			editor.GlassMenuItem(m, iconExternalLink, i18n.RevealInFileManager()).OnClick(func() {
-				a.revealPath(a.docDiskPath(a.doc))
-			})
+		if a.doc != nil {
+			a.menuKey(editor.GlassMenuItem(m, iconRefresh, i18n.T("重新加载")), "reload").OnClick(a.reloadFromDisk)
+			if !a.doc.isUntitled() {
+				editor.GlassMenuItem(m, iconExternalLink, i18n.RevealInFileManager()).OnClick(func() {
+					a.revealPath(a.docDiskPath(a.doc))
+				})
+			}
 		}
 		a.menuKey(editor.GlassMenuItem(m, iconSettings, i18n.T("设置…")), "settings").OnClick(func() {
 			a.openSettings(0)

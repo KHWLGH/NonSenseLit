@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	docmodel "github.com/KHWLGH/NonSenseLit/internal/document"
@@ -27,6 +28,7 @@ import (
 	"github.com/KHWLGH/NonSenseLit/internal/prefs"
 	"github.com/KHWLGH/NonSenseLit/internal/vault"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/netproxy"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,6 +38,25 @@ type imageEntry struct {
 	size    int64
 	res     editor.ImageResource
 	loading bool
+	gen     uint64
+}
+
+var defaultRemoteImageClient struct {
+	once   sync.Once
+	client *http.Client
+}
+
+func (a *App) remoteHTTPClient() *http.Client {
+	if a.remoteImageClient != nil {
+		return a.remoteImageClient
+	}
+	defaultRemoteImageClient.once.Do(func() {
+		defaultRemoteImageClient.client = &http.Client{
+			Transport: netproxy.Transport().Clone(),
+			Timeout:   12 * time.Second,
+		}
+	})
+	return defaultRemoteImageClient.client
 }
 
 func isImageExt(ext string) bool {
@@ -662,20 +683,54 @@ func (a *App) remoteCachePath(rawURL string) string {
 }
 
 func (a *App) loadRemoteImage(d *document, rawURL string) editor.ImageResource {
+	return a.fetchRemoteImage(d, rawURL, false)
+}
+
+func (a *App) refreshRemoteImage(d *document, rawURL string) {
+	if !isRemoteImageURL(rawURL) {
+		return
+	}
+	res := a.fetchRemoteImage(d, rawURL, true)
+	if !res.HasVisual() && d != nil && d.ed != nil {
+		d.ed.InvalidateImage(rawURL)
+	}
+}
+
+func (a *App) fetchRemoteImage(d *document, rawURL string, forceRefresh bool) editor.ImageResource {
 	cachePath := a.remoteCachePath(rawURL)
 	a.imagesMu.Lock()
-	if ent, ok := a.images[cachePath]; ok {
-		res := ent.res
+	existing, hasExisting := a.images[cachePath]
+	if !forceRefresh && hasExisting {
+		res := existing.res
 		a.imagesMu.Unlock()
 		return res
 	}
 	if a.mainThread == nil {
+		if forceRefresh {
+			delete(a.images, cachePath)
+			a.imagesMu.Unlock()
+			_ = os.Remove(cachePath)
+			return editor.ImageResource{Problem: editor.ImageRemote}
+		}
 		a.imagesMu.Unlock()
 		return editor.ImageResource{Problem: editor.ImageRemote}
 	}
-	a.images[cachePath] = &imageEntry{key: cachePath, res: editor.ImageResource{Loading: true}, loading: true}
+	var prevRes editor.ImageResource
+	if hasExisting && existing.res.HasVisual() {
+		prevRes = existing.res
+	}
+	a.imageFetchGen++
+	gen := a.imageFetchGen
+	placeholder := editor.ImageResource{Loading: true}
+	if forceRefresh && prevRes.HasVisual() {
+		// Keep showing the last rendered badge/image smoothly while re-fetching
+		// in the background so manual reload never flickers or blanks offline.
+		placeholder = prevRes
+	}
+	a.images[cachePath] = &imageEntry{key: cachePath, res: placeholder, loading: true, gen: gen}
 	a.imagesMu.Unlock()
 
+	client := a.remoteHTTPClient()
 	go func() {
 		a.imageDecodeSem <- struct{}{}
 		defer func() { <-a.imageDecodeSem }()
@@ -684,14 +739,20 @@ func (a *App) loadRemoteImage(d *document, rawURL string) editor.ImageResource {
 		if u, err := url.Parse(rawURL); err == nil {
 			ext = strings.ToLower(filepath.Ext(u.Path))
 		}
-		if cached, err := os.ReadFile(cachePath); err == nil && len(cached) > 0 {
-			data = cached
-		} else {
-			client := &http.Client{Timeout: 12 * time.Second}
+		if !forceRefresh {
+			if cached, err := os.ReadFile(cachePath); err == nil && len(cached) > 0 {
+				data = cached
+			}
+		}
+		if len(data) == 0 {
 			req, reqErr := http.NewRequest(http.MethodGet, rawURL, nil)
 			if reqErr == nil {
 				req.Header.Set("User-Agent", "NonSenseLit/"+Version+" (+https://github.com/KHWLGH/NonSenseLit)")
 				req.Header.Set("Accept", "image/svg+xml,image/webp,image/png,image/jpeg,image/gif,image/*,*/*;q=0.8")
+				if forceRefresh {
+					req.Header.Set("Cache-Control", "no-cache")
+					req.Header.Set("Pragma", "no-cache")
+				}
 				resp, err := client.Do(req)
 				if err == nil && resp != nil {
 					defer resp.Body.Close()
@@ -699,7 +760,7 @@ func (a *App) loadRemoteImage(d *document, rawURL string) editor.ImageResource {
 						if ct := strings.ToLower(resp.Header.Get("Content-Type")); strings.Contains(ct, "svg") {
 							ext = ".svg"
 						}
-						if b, err := io.ReadAll(io.LimitReader(resp.Body, 25<<20)); err == nil {
+						if b, err := io.ReadAll(io.LimitReader(resp.Body, 25<<20)); err == nil && len(b) > 0 {
 							data = b
 							_ = os.MkdirAll(a.remoteCacheDir, 0o755)
 							_ = fsutil.WriteFileAtomic(cachePath, b, 0o644)
@@ -709,13 +770,24 @@ func (a *App) loadRemoteImage(d *document, rawURL string) editor.ImageResource {
 			}
 		}
 		var res editor.ImageResource
-		if len(data) == 0 {
-			res = editor.ImageResource{Problem: editor.ImageRemote}
-		} else {
+		switch {
+		case len(data) > 0:
 			res = decodeImageBytes(data, ext, false)
+		case forceRefresh && prevRes.HasVisual():
+			res = prevRes
+		case forceRefresh:
+			if cached, err := os.ReadFile(cachePath); err == nil && len(cached) > 0 {
+				res = decodeImageBytes(cached, ext, false)
+			} else {
+				res = editor.ImageResource{Problem: editor.ImageRemote}
+			}
+		default:
+			res = editor.ImageResource{Problem: editor.ImageRemote}
 		}
 		a.imagesMu.Lock()
-		a.images[cachePath] = &imageEntry{key: cachePath, res: res, loading: false}
+		if cur, ok := a.images[cachePath]; !ok || cur.gen <= gen {
+			a.images[cachePath] = &imageEntry{key: cachePath, res: res, loading: false, gen: gen}
+		}
 		a.imagesMu.Unlock()
 		a.runOnMain(func() {
 			if d != nil && d.ed != nil {
@@ -724,11 +796,95 @@ func (a *App) loadRemoteImage(d *document, rawURL string) editor.ImageResource {
 			if a.doc != nil && a.doc.ed != nil && a.doc != d {
 				a.doc.ed.InvalidateImage(rawURL)
 			}
+			if forceRefresh && a.host != nil {
+				for _, w := range a.host.windows {
+					if w == nil || w.closed || w == a {
+						continue
+					}
+					win := w
+					win.runOnMain(func() {
+						win.invalidateImagePath(cachePath)
+						if win.doc != nil && win.doc.ed != nil {
+							win.doc.ed.InvalidateImage(rawURL)
+						}
+						win.modelChanged()
+					})
+				}
+			}
 			a.modelChanged()
 		})
 	}()
 
-	return editor.ImageResource{Loading: true}
+	return placeholder
+}
+
+func collectDocumentImageURLs(d *document) (localURLs, remoteURLs []string) {
+	if d == nil || d.ed == nil || d.ed.Doc == nil {
+		return nil, nil
+	}
+	seenLocal := make(map[string]bool)
+	seenRemote := make(map[string]bool)
+	add := func(raw string) {
+		s := strings.TrimSpace(raw)
+		if s == "" || isDataImageURL(s) {
+			return
+		}
+		if isRemoteImageURL(s) {
+			if !seenRemote[s] {
+				seenRemote[s] = true
+				remoteURLs = append(remoteURLs, s)
+			}
+			return
+		}
+		if !seenLocal[s] {
+			seenLocal[s] = true
+			localURLs = append(localURLs, s)
+		}
+	}
+	add(d.ed.Doc.Cover)
+	var walk func([]*docmodel.Block)
+	walk = func(blocks []*docmodel.Block) {
+		for _, b := range blocks {
+			if b == nil {
+				continue
+			}
+			if b.Kind == "image" {
+				add(b.URL)
+				add(b.DarkURL)
+			}
+			for i := range b.Runs {
+				if b.Runs[i].IsImage() {
+					add(b.Runs[i].Image.URL)
+					add(b.Runs[i].Image.DarkURL)
+				}
+			}
+			if len(b.Children) > 0 {
+				walk(b.Children)
+			}
+		}
+	}
+	walk(d.ed.Doc.Blocks)
+	return localURLs, remoteURLs
+}
+
+// refreshDocumentImages invalidates cached local images and triggers forced
+// no-cache re-fetches for all remote HTTP(S) images (such as dynamic Shields.io
+// badges) referenced by d, returning the number of remote URLs queued.
+func (a *App) refreshDocumentImages(d *document) int {
+	if d == nil || d.ed == nil {
+		return 0
+	}
+	localURLs, remoteURLs := collectDocumentImageURLs(d)
+	for _, src := range localURLs {
+		if full, ok := a.resolveImageDiskPath(d, src); ok {
+			a.invalidateImagePath(full)
+		}
+		d.ed.InvalidateImage(src)
+	}
+	for _, src := range remoteURLs {
+		a.refreshRemoteImage(d, src)
+	}
+	return len(remoteURLs)
 }
 
 func (a *App) loadRawImage(d *document, src string) image.Image {
@@ -811,11 +967,18 @@ func (a *App) openImageExternal(d *document, src string) {
 func (a *App) reloadImage(d *document, src string) {
 	if isDataImageURL(src) {
 		a.invalidateImagePath(dataImageCacheKey(src))
-	} else if isRemoteImageURL(src) {
-		p := a.remoteCachePath(src)
-		_ = os.Remove(p)
-		a.invalidateImagePath(p)
-	} else if full, ok := a.resolveImageDiskPath(d, src); ok {
+		if d != nil && d.ed != nil {
+			d.ed.InvalidateImage(src)
+		}
+		a.modelChanged()
+		return
+	}
+	if isRemoteImageURL(src) {
+		a.refreshRemoteImage(d, src)
+		a.modelChanged()
+		return
+	}
+	if full, ok := a.resolveImageDiskPath(d, src); ok {
 		a.invalidateImagePath(full)
 	}
 	if d != nil && d.ed != nil {

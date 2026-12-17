@@ -1099,18 +1099,32 @@ func (a *App) applyDiskReload(d *document, raw []byte, info os.FileInfo) {
 
 func (a *App) reloadFromDisk() {
 	d := a.doc
-	if d == nil || d.isUntitled() {
+	if d == nil {
+		return
+	}
+	if d.isUntitled() {
+		if nRemote := a.refreshDocumentImages(d); nRemote > 0 {
+			a.modelChanged()
+			a.notify("正在刷新在线资源…")
+			return
+		}
+		a.modelChanged()
+		a.notify("已重新加载")
 		return
 	}
 	full := a.docDiskPath(d)
 	raw, err := os.ReadFile(full)
 	if err != nil {
-		a.notifyError("从磁盘重新载入失败：%v", err)
+		a.notifyError("重新加载失败：%v", err)
 		return
 	}
 	info, _ := os.Stat(full)
 	a.applyDiskReload(d, raw, info)
-	a.notify("已从磁盘重新载入")
+	if nRemote := a.refreshDocumentImages(d); nRemote > 0 {
+		a.notify("已重新加载，正在刷新在线资源…")
+		return
+	}
+	a.notify("已重新加载")
 }
 
 func (a *App) keepMineResolveConflict() {
