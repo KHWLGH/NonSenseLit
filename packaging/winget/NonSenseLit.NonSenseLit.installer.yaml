@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: NonSenseLit.NonSenseLit
-PackageVersion: 0.1.0
+PackageVersion: 0.1.1
 InstallerLocale: en-US
 Platform:
   - Windows.Desktop
@@ -15,7 +15,7 @@ FileExtensions:
   - mdx
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/KHWLGH/NonSenseLit/releases/download/v0.1.0/nonsenselit-setup-0.1.0-amd64.exe
+    InstallerUrl: https://github.com/KHWLGH/NonSenseLit/releases/download/v0.1.1/nonsenselit-setup-0.1.1-amd64.exe
     InstallerSha256: <REPLACE_WITH_SHA256_FROM_SHA256SUMS_TXT>
 ManifestType: installer
 ManifestVersion: 1.6.0

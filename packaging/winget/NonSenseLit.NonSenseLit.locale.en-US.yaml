@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: NonSenseLit.NonSenseLit
-PackageVersion: 0.1.0
+PackageVersion: 0.1.1
 PackageLocale: en-US
 Publisher: NonSenseLit
 PublisherUrl: https://github.com/KHWLGH/NonSenseLit
@@ -26,6 +26,6 @@ Tags:
   - typora
   - latex
   - mermaid
-ReleaseNotesUrl: https://github.com/KHWLGH/NonSenseLit/releases/tag/v0.1.0
+ReleaseNotesUrl: https://github.com/KHWLGH/NonSenseLit/releases/tag/v0.1.1
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

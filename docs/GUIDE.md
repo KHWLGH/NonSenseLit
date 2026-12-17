@@ -147,6 +147,7 @@ Configure image insertion under **Settings → Images**:
 - **Clipboard screenshots (`imageClipboardFallback`)**: Save pasted screenshots into the configured assets folder (`assets`) or beside the document (`same-dir`).
 - **Untitled draft staging**: Images pasted into an unsaved untitled draft are staged under `ConfigDir/cache/untitled-images` and automatically migrated to clean relative local paths the moment you save the document.
 - **Side-by-Side Images & Table Images**: Pure multi-image rows and HTML flex/grid/div image containers render horizontally (equal-height justified photos or proportional explicit widths, while preserving small badge wrapping). Images inside Markdown and HTML tables support width estimation, hover zoom badges, double-click, and right-click menus.
+- **SVG Badges, Data URIs & Online Refresh**: Shields.io, Badgen, and Satori/Awesome MyGo SVG badges with embedded `<image>` vector/raster icons and direct `data:image/...` URIs render crisply across editor views, lightbox, and exports. Press **Reload** (`Ctrl+R`, or **More `···` → Reload**) to reload from disk and force-refresh all remote images/badges with `Cache-Control: no-cache` (following the system proxy and preserving previous cached visuals when offline).
 - **Floating Editorial Lightbox**: Double-click any image (or click its zoom badge) to inspect it in a theme-matched vellum lightbox with smooth zoom (`5%`–`800%`), drag panning, and crisp SVG rasterization up to `2048px`.
 
 ---
@@ -234,7 +235,7 @@ On macOS, replace `Ctrl` with `Cmd` (`⌘`). Every shortcut below can be customi
 | Save | `Ctrl+S` |
 | Save As… | `Ctrl+Shift+S` |
 | Close Window | `Ctrl+W` |
-| Reload from Disk | `Ctrl+R` |
+| Reload (disk file & remote images/badges) | `Ctrl+R` |
 | Quick Switcher / Command Palette | `Ctrl+P` / `Ctrl+K` |
 | Search & Replace in Folder | `Ctrl+Shift+F` |
 | Navigate Back | `Alt+Left` / `Ctrl+[` |

@@ -36,7 +36,7 @@ $$
 
 ## Minimal Go Architecture
 
-` + "```go\npackage main\n\nfunc main() {\n\t// Zero WebView. Zero Electron. Pure CGO_ENABLED=0 Go.\n\tprintln(\"NonSenseLit v0.1.0\")\n}\n```" + `
+` + "```go\npackage main\n\nfunc main() {\n\t// Zero WebView. Zero Electron. Pure CGO_ENABLED=0 Go.\n\tprintln(\"NonSenseLit v0.1.1\")\n}\n```" + `
 
 See also [Typography Guide](./typography.md) and [Math Notes](./essays/math-notes.md#integrals).
 `

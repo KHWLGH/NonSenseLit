@@ -21,7 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 // Config controls where NonSenseLit stores its own app state (never inside a
 // user's project folder) and an optional initial path to open.

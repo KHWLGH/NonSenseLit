@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.6.0.schema.json
 PackageIdentifier: NonSenseLit.NonSenseLit
-PackageVersion: 0.1.0
+PackageVersion: 0.1.1
 PackageLocale: zh-CN
 Publisher: NonSenseLit
 PublisherUrl: https://github.com/KHWLGH/NonSenseLit
@@ -22,6 +22,6 @@ Tags:
   - 笔记
   - 公式
   - mermaid
-ReleaseNotesUrl: https://github.com/KHWLGH/NonSenseLit/releases/tag/v0.1.0
+ReleaseNotesUrl: https://github.com/KHWLGH/NonSenseLit/releases/tag/v0.1.1
 ManifestType: locale
 ManifestVersion: 1.6.0
