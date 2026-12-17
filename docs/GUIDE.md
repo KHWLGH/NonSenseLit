@@ -179,7 +179,7 @@ Open **Settings** with `Ctrl+,` (macOS: `Cmd+,`) to configure five sections:
    - Body typeface (**Sans**, **Serif**, **Kai**, **Mono**), page width (**Narrow** / **Medium** / **Wide** / **Full**), font size (`12`–`26` px in UI, `12`–`28` px in `prefs.json`), hand-drawn annotation animation, code line wrap, and **`style.json` Open / Reload**.
 3. **Images**: Dual image insertion policy, external image auto-copy, clipboard screenshot destination, and assets directory layout.
 4. **Shortcuts**: Click any command keycap to record a custom shortcut (`Esc` cancels), or reset all bindings to defaults.
-5. **About**: Application colophon, current version, MIT license badge, a dedicated **Star on GitHub** button (`https://github.com/KHWLGH/NonSenseLit`), an integrated **Software Updates** card (MyGo signed delta auto-updates with crash rollback and GitHub Releases fallback, inline release notes, download progress & cancel, skip/restore version, automatic launch checks, and Beta prerelease toggle), and clickable open-source acknowledgments.
+5. **About**: Application colophon, current version, MIT license badge, a dedicated **Star on GitHub** button (`https://github.com/KHWLGH/NonSenseLit`), an integrated **Software Updates** card (MyGo signed delta auto-updates with crash rollback and GitHub Releases fallback, inline release notes, download progress & cancel, skip/restore version, automatic launch checks, Beta prerelease toggle, and a customizable **GitHub Mirror** acceleration input supporting `gh-proxy` prefixes, `{url}`/`{path}` templates, live connectivity testing, and automatic direct-GitHub fallback while preserving Ed25519 signature verification), and clickable open-source acknowledgments.
 
 ### Customizing `style.json`
 

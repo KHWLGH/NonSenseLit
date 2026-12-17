@@ -3,12 +3,14 @@ package app
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/KHWLGH/NonSenseLit/internal/editor"
 	"github.com/KHWLGH/NonSenseLit/internal/fsutil"
 	"github.com/KHWLGH/NonSenseLit/internal/i18n"
 	"github.com/KHWLGH/NonSenseLit/internal/prefs"
+	"github.com/KHWLGH/NonSenseLit/internal/uimenu"
 	"github.com/KHWLGH/NonSenseLit/internal/updatecheck"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -130,6 +132,7 @@ func (a *App) openSettings(tab int) {
 	a.settingsTab = tab
 	a.recording = ""
 	a.modal = modalSettings
+	a.syncUpdateMirrorInput()
 	a.refreshFileAssocStatus()
 	a.modelChanged()
 }
@@ -771,7 +774,141 @@ func (a *App) aboutUpdateSection(pal zinePalette) {
 					})
 				}
 			})
+
+			// Divider + customizable GitHub acceleration mirror configuration.
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.hairline))
+			a.aboutUpdateMirrorSection(pal, snap, badgeBg)
 		}
+	})
+}
+
+func (a *App) aboutUpdateMirrorSection(pal zinePalette, snap updateSnapshot, badgeBg s.Color) {
+	p := a.prefs
+	if p == nil || a.updateMirrorInput == nil {
+		return
+	}
+
+	sec := ui.Column().Key("about-update-mirror").Style(s.Width(s.Fill), s.Gap(7))
+	sec.Children(func() {
+		titleRow := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7))
+		titleRow.Children(func() {
+			ui.Text(tr("GitHub 加速", "GitHub Mirror")).Style(
+				s.FontSize(12), s.FontWeight(550), s.TextColor(pal.text),
+			)
+			pillBg := badgeBg
+			pillFg := pal.textSubtle
+			pillText := tr("直连 · 跟随系统代理", "Direct · System Proxy")
+			if p.UpdateMirrorURL != "" {
+				pillBg = pal.accentSoft
+				pillFg = pal.accent
+				pillText = tr("已启用加速", "Mirror Active")
+			}
+			ui.Box().Style(s.Padding(1.5, 6), s.Radius(4), s.Background(pillBg)).Children(func() {
+				ui.Text(pillText).Style(s.FontSize(10.5), s.FontWeight(550), s.TextColor(pillFg))
+			})
+		})
+
+		inputRow := ui.Row().Key("about-update-mirror-row").Style(
+			s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(6),
+		)
+		inputRow.Children(func() {
+			borderCol := pal.hairline
+			if a.updateMirrorErr != "" {
+				borderCol = pal.danger
+			}
+			inp := uimenu.BoundTextInput(a.updateMirrorInput)
+			inp.Key("about-update-mirror-input")
+			inp.Label(tr("GitHub 加速地址", "GitHub Mirror URL"))
+			inp.Placeholder(tr("https://mirror.example.com/ 或含 {url} 模板", "https://mirror.example.com/ or {url} template"))
+			inp.Style(
+				s.Grow(1), s.MinWidth(0), s.Height(28), s.Padding(0, 9),
+				s.FontSize(12), s.Radius(6),
+				s.Background(pal.paper),
+				s.BorderWidth(1), s.BorderColor(borderCol),
+				s.TextColor(pal.text),
+			)
+			inp.OnChange(func() {
+				a.updateMirrorDirty = true
+				if a.updateMirrorErr != "" {
+					a.updateMirrorErr = ""
+					a.modelChanged()
+				}
+			})
+			inp.OnSubmit(func() {
+				a.commitUpdateMirrorInput()
+			})
+			inp.OnFocus(func(focused bool) {
+				a.updateMirrorFocused = focused
+				if !focused && a.updateMirrorDirty {
+					a.commitUpdateMirrorInput()
+				}
+			})
+			a.textInputMenu(inp.Element)
+
+			if snap.MirrorTesting {
+				ui.Row().Key("about-update-mirror-testing").Style(
+					s.Shrink(0), s.Height(28), s.PaddingX(10), s.Radius(6),
+					s.Align(s.Center), s.Background(badgeBg), s.Opacity(0.75),
+				).Children(func() {
+					ui.Text(tr("测试中…", "Testing…")).Style(s.FontSize(11.5), s.FontWeight(550), s.TextColor(pal.textMuted))
+				})
+			} else {
+				a.aboutUpdateBtn("about-update-mirror-test", nil, tr("测试连接", "Test"), false, pal, a.testUpdateMirror)
+			}
+
+			ui.Show(func() bool {
+				return strings.TrimSpace(a.updateMirrorInput.Get()) != "" || p.UpdateMirrorURL != ""
+			}, func() {
+				clr := ui.Row().Key("about-update-mirror-clear").Style(
+					s.Shrink(0), s.Height(28), s.PaddingX(8), s.Radius(6), s.Align(s.Center),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(pal.surfaceHover)),
+					s.Pressed(s.Scale(0.97)),
+					controlTransition,
+				)
+				clr.Role(ui.RoleButton).Label(tr("清除", "Clear"))
+				clr.OnClick(a.clearUpdateMirror)
+				clr.Children(func() {
+					ui.Text(tr("清除", "Clear")).Style(s.FontSize(11.5), s.TextColor(pal.textMuted))
+				})
+			})
+		})
+
+		if a.updateMirrorErr != "" {
+			ui.Text(a.updateMirrorErr).Key("about-update-mirror-err").Style(
+				s.FontSize(11.5), s.TextColor(pal.danger), s.LineHeight(1.35),
+			)
+		} else if snap.MirrorTestText != "" {
+			col := pal.danger
+			if snap.MirrorTestOK {
+				col = pal.accent
+			}
+			ui.Text(snap.MirrorTestText).Key("about-update-mirror-status").Style(
+				s.FontSize(11.5), s.TextColor(col), s.LineHeight(1.35),
+			)
+		}
+
+		if p.UpdateMirrorURL != "" {
+			fbRow := ui.Row().Key("about-update-mirror-fallback").Style(
+				s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Overflow(s.Clip),
+				conditionalRowTransition,
+				s.Enter(s.Height(0), s.Opacity(0)),
+				s.Exit(s.Height(0), s.Opacity(0)),
+			)
+			fbRow.Children(func() {
+				ui.Text(tr("加速失败时自动回退直连 GitHub", "Fall back to direct GitHub on mirror failure")).Style(
+					s.Grow(1), s.FontSize(11.5), s.TextColor(pal.textMuted),
+				)
+				a.zineSwitch("set-update-mirror-fallback", p.UpdateMirrorFallback, a.toggleUpdateMirrorFallback)
+			})
+		}
+
+		ui.Text(tr(
+			"留空则直连 GitHub（自动跟随系统代理）；支持 gh-proxy 前缀或自建 Cloudflare Worker，所有更新包均强制校验 Ed25519 签名。",
+			"Leave empty for direct GitHub (uses system proxy). Supports gh-proxy prefixes or self-hosted Cloudflare Workers; all updates verify Ed25519 signatures.",
+		)).Style(
+			s.FontSize(11), s.TextColor(pal.textSubtle), s.LineHeight(1.4),
+		)
 	})
 }
 

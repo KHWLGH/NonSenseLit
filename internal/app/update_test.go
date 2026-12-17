@@ -13,19 +13,24 @@ import (
 )
 
 type fakeUpdateBackend struct {
-	mu           sync.Mutex
-	selfEnabled  bool
-	prereleases  bool
-	rolledBack   string
-	selfRes      *updateAvailable
-	selfErr      error
-	fallbackRes  *updateAvailable
-	fallbackErr  error
-	relaunchCnt  int
-	checkDone    chan struct{}
-	installStart chan struct{}
-	installGate  chan struct{}
-	installDone  chan struct{}
+	mu             sync.Mutex
+	selfEnabled    bool
+	prereleases    bool
+	mirrorURL      string
+	mirrorFallback bool
+	rolledBack     string
+	selfRes        *updateAvailable
+	selfErr        error
+	fallbackRes    *updateAvailable
+	fallbackErr    error
+	testMirrorLat  time.Duration
+	testMirrorErr  error
+	testMirrorURLs []string
+	relaunchCnt    int
+	checkDone      chan struct{}
+	installStart   chan struct{}
+	installGate    chan struct{}
+	installDone    chan struct{}
 }
 
 func (f *fakeUpdateBackend) SelfUpdateEnabled() bool {
@@ -38,6 +43,21 @@ func (f *fakeUpdateBackend) SetPrereleases(on bool) {
 	f.mu.Lock()
 	f.prereleases = on
 	f.mu.Unlock()
+}
+
+func (f *fakeUpdateBackend) SetMirror(mirrorURL string, fallback bool) {
+	f.mu.Lock()
+	f.mirrorURL = mirrorURL
+	f.mirrorFallback = fallback
+	f.mu.Unlock()
+}
+
+func (f *fakeUpdateBackend) TestMirror(ctx context.Context, mirrorURL string) (time.Duration, error) {
+	f.mu.Lock()
+	f.testMirrorURLs = append(f.testMirrorURLs, mirrorURL)
+	lat, err := f.testMirrorLat, f.testMirrorErr
+	f.mu.Unlock()
+	return lat, err
 }
 
 func (f *fakeUpdateBackend) RolledBack() string {
@@ -414,4 +434,100 @@ func TestAboutUpdateSelf404FallsBackToGitHubReleases(t *testing.T) {
 	waitMainEvent(t, mainQ, drain, func() bool {
 		return a.updateCtrl().snapshot().Status == updateStatusError
 	})
+}
+
+func TestAboutUpdateMirrorConfigTestAndClearFlow(t *testing.T) {
+	backend := &fakeUpdateBackend{
+		selfEnabled:   true,
+		testMirrorLat: 128 * time.Millisecond,
+	}
+	a, mainQ, drain := newAboutTestApp(t, backend)
+
+	tt := ui.NewTester(a.View, 1280, 800)
+	defer tt.Close()
+
+	a.openAbout()
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+
+	if _, ok := tt.Find("直连 · 跟随系统代理"); !ok {
+		t.Fatal("expected direct connection pill by default")
+	}
+
+	// 1. Invalid non-HTTPS mirror URL is rejected inline without polluting prefs.
+	a.updateMirrorInput.Set("http://evil.example.com/")
+	a.updateMirrorDirty = true
+	if err := tt.Click("测试连接"); err != nil {
+		t.Fatalf("click test mirror (invalid): %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("加速地址必须使用 https:// 协议。"); !ok {
+		t.Fatal("expected inline HTTPS validation error")
+	}
+	if a.prefs.UpdateMirrorURL != "" {
+		t.Fatalf("invalid mirror should not be saved: %q", a.prefs.UpdateMirrorURL)
+	}
+
+	// 2. Valid prefix URL normalizes with trailing slash, syncs backend, and runs probe.
+	a.updateMirrorInput.Set("https://gh.example.com")
+	a.updateMirrorDirty = true
+	if err := tt.Click("测试连接"); err != nil {
+		t.Fatalf("click test mirror (valid): %v", err)
+	}
+	waitMainEvent(t, mainQ, drain, func() bool {
+		snap := a.updateCtrl().snapshot()
+		return !snap.MirrorTesting && snap.MirrorTestOK && snap.MirrorTestText != ""
+	})
+	tt.Frame()
+
+	if a.prefs.UpdateMirrorURL != "https://gh.example.com/" {
+		t.Fatalf("UpdateMirrorURL = %q, want https://gh.example.com/", a.prefs.UpdateMirrorURL)
+	}
+	backend.mu.Lock()
+	gotMirror, gotFallback := backend.mirrorURL, backend.mirrorFallback
+	tested := append([]string(nil), backend.testMirrorURLs...)
+	backend.mu.Unlock()
+	if gotMirror != "https://gh.example.com/" || !gotFallback {
+		t.Fatalf("backend mirror = (%q, %v), want (https://gh.example.com/, true)", gotMirror, gotFallback)
+	}
+	if len(tested) != 1 || tested[0] != "https://gh.example.com/" {
+		t.Fatalf("tested mirror URLs = %v", tested)
+	}
+	if _, ok := tt.Find("已启用加速"); !ok {
+		t.Fatal("expected active mirror pill after saving mirror URL")
+	}
+	if _, ok := tt.Find("加速源连接正常 · 128 ms"); !ok {
+		t.Fatal("expected mirror latency confirmation text")
+	}
+	if _, ok := tt.Find("加速失败时自动回退直连 GitHub"); !ok {
+		t.Fatal("expected fallback toggle when mirror URL is configured")
+	}
+
+	// 3. Toggle fallback off and verify backend syncs immediately.
+	a.toggleUpdateMirrorFallback()
+	tt.Frame()
+	backend.mu.Lock()
+	gotFallback = backend.mirrorFallback
+	backend.mu.Unlock()
+	if a.prefs.UpdateMirrorFallback || gotFallback {
+		t.Fatalf("expected UpdateMirrorFallback=false after toggle")
+	}
+
+	// 4. Clear button resets back to direct GitHub.
+	if err := tt.Click("清除"); err != nil {
+		t.Fatalf("click clear mirror: %v", err)
+	}
+	tt.Frame()
+	if a.prefs.UpdateMirrorURL != "" || a.updateMirrorInput.Peek() != "" {
+		t.Fatalf("expected mirror cleared, got prefs=%q input=%q", a.prefs.UpdateMirrorURL, a.updateMirrorInput.Peek())
+	}
+	backend.mu.Lock()
+	gotMirror = backend.mirrorURL
+	backend.mu.Unlock()
+	if gotMirror != "" {
+		t.Fatalf("expected backend mirror cleared, got %q", gotMirror)
+	}
+	if _, ok := tt.Find("直连 · 跟随系统代理"); !ok {
+		t.Fatal("expected direct connection pill after clearing mirror")
+	}
 }

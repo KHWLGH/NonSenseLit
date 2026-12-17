@@ -307,7 +307,7 @@ func toRelease(repo string, item ghRelease) Release {
 	ver := NormalizeVersion(item.TagName)
 	notes := strings.TrimSpace(strings.ReplaceAll(item.Body, "\r\n", "\n"))
 	link := strings.TrimSpace(item.HTMLURL)
-	if !strings.HasPrefix(link, "https://") {
+	if !isCanonicalGitHubRepoURL(link, repo) {
 		link = ReleaseTagURL(repo, item.TagName)
 	}
 	return Release{

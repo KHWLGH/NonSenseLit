@@ -43,27 +43,35 @@ type updateAvailable struct {
 }
 
 type updateSnapshot struct {
-	Status      updateStatus
-	SelfEnabled bool
-	Available   *updateAvailable
-	Downloaded  int64
-	Total       int64
-	ErrText     string
-	RolledBack  string
+	Status         updateStatus
+	SelfEnabled    bool
+	Available      *updateAvailable
+	Downloaded     int64
+	Total          int64
+	ErrText        string
+	RolledBack     string
+	MirrorTesting  bool
+	MirrorTestOK   bool
+	MirrorTestText string
 }
 
 type updateBackend interface {
 	SelfUpdateEnabled() bool
 	SetPrereleases(on bool)
+	SetMirror(mirrorURL string, fallback bool)
 	RolledBack() string
 	CheckSelf(ctx context.Context) (*updateAvailable, error)
 	CheckFallback(ctx context.Context, currentVersion string, prereleases bool) (*updateAvailable, error)
+	TestMirror(ctx context.Context, mirrorURL string) (time.Duration, error)
 	Relaunch()
 }
 
 type defaultUpdateBackend struct {
-	enabledOnce sync.Once
-	selfEnabled bool
+	enabledOnce    sync.Once
+	selfEnabled    bool
+	mu             sync.Mutex
+	mirrorURL      string
+	mirrorFallback bool
 }
 
 func (b *defaultUpdateBackend) SelfUpdateEnabled() bool {
@@ -75,6 +83,34 @@ func (b *defaultUpdateBackend) SelfUpdateEnabled() bool {
 
 func (*defaultUpdateBackend) SetPrereleases(on bool) {
 	mygo.Updater.SetPrereleases(on)
+}
+
+func (b *defaultUpdateBackend) SetMirror(mirrorURL string, fallback bool) {
+	norm, err := updatecheck.NormalizeMirrorURL(mirrorURL)
+	if err != nil {
+		norm = ""
+	}
+	b.mu.Lock()
+	b.mirrorURL = norm
+	b.mirrorFallback = fallback
+	b.mu.Unlock()
+
+	if norm == "" {
+		mygo.Updater.SetHTTPClient(nil)
+		return
+	}
+	tr := &updatecheck.MirrorTransport{
+		Base:     netproxy.Transport().Clone(),
+		Mirror:   norm,
+		Fallback: fallback,
+	}
+	mygo.Updater.SetHTTPClient(&http.Client{Transport: tr})
+}
+
+func (b *defaultUpdateBackend) mirrorSettings() (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.mirrorURL, b.mirrorFallback
 }
 
 func (*defaultUpdateBackend) RolledBack() string {
@@ -98,8 +134,15 @@ func (*defaultUpdateBackend) CheckSelf(ctx context.Context) (*updateAvailable, e
 	}, nil
 }
 
-func (*defaultUpdateBackend) CheckFallback(ctx context.Context, currentVersion string, prereleases bool) (*updateAvailable, error) {
-	transport := netproxy.Transport().Clone()
+func (b *defaultUpdateBackend) CheckFallback(ctx context.Context, currentVersion string, prereleases bool) (*updateAvailable, error) {
+	var transport http.RoundTripper = netproxy.Transport().Clone()
+	if mirror, fallback := b.mirrorSettings(); mirror != "" {
+		transport = &updatecheck.MirrorTransport{
+			Base:     transport,
+			Mirror:   mirror,
+			Fallback: fallback,
+		}
+	}
 	cli := &updatecheck.Client{
 		HTTPClient: &http.Client{
 			Transport: transport,
@@ -121,6 +164,13 @@ func (*defaultUpdateBackend) CheckFallback(ctx context.Context, currentVersion s
 	}, nil
 }
 
+func (*defaultUpdateBackend) TestMirror(ctx context.Context, mirrorURL string) (time.Duration, error) {
+	return updatecheck.ProbeMirror(ctx, mirrorURL, updatecheck.ProbeOptions{
+		Base: netproxy.Transport().Clone(),
+		Repo: updatecheck.DefaultRepo,
+	})
+}
+
 func (*defaultUpdateBackend) Relaunch() {
 	mygo.App.Relaunch()
 }
@@ -129,20 +179,24 @@ func (*defaultUpdateBackend) Relaunch() {
 // Releases fallback across all windows belonging to a Manager (or a standalone
 // App instance in tests).
 type updateController struct {
-	mu            sync.Mutex
-	backend       updateBackend
-	status        updateStatus
-	available     *updateAvailable
-	downloaded    int64
-	total         int64
-	errText       string
-	rolledBack    string
-	checkCancel   context.CancelFunc
-	installCancel context.CancelFunc
-	bgTimer       *time.Timer
-	bgScheduled   bool
-	closed        bool
-	now           func() time.Time
+	mu               sync.Mutex
+	backend          updateBackend
+	status           updateStatus
+	available        *updateAvailable
+	downloaded       int64
+	total            int64
+	errText          string
+	rolledBack       string
+	mirrorTesting    bool
+	mirrorTestOK     bool
+	mirrorTestText   string
+	checkCancel      context.CancelFunc
+	installCancel    context.CancelFunc
+	mirrorTestCancel context.CancelFunc
+	bgTimer          *time.Timer
+	bgScheduled      bool
+	closed           bool
+	now              func() time.Time
 }
 
 func newUpdateController(backend updateBackend) *updateController {
@@ -164,13 +218,16 @@ func (u *updateController) snapshot() updateSnapshot {
 		availCopy = &cp
 	}
 	return updateSnapshot{
-		Status:      u.status,
-		SelfEnabled: u.backend.SelfUpdateEnabled(),
-		Available:   availCopy,
-		Downloaded:  u.downloaded,
-		Total:       u.total,
-		ErrText:     u.errText,
-		RolledBack:  u.rolledBack,
+		Status:         u.status,
+		SelfEnabled:    u.backend.SelfUpdateEnabled(),
+		Available:      availCopy,
+		Downloaded:     u.downloaded,
+		Total:          u.total,
+		ErrText:        u.errText,
+		RolledBack:     u.rolledBack,
+		MirrorTesting:  u.mirrorTesting,
+		MirrorTestOK:   u.mirrorTestOK,
+		MirrorTestText: u.mirrorTestText,
 	}
 }
 
@@ -188,6 +245,25 @@ func (u *updateController) syncPrereleases(on bool) {
 	b := u.backend
 	u.mu.Unlock()
 	b.SetPrereleases(on)
+}
+
+func (u *updateController) syncMirror(mirrorURL string, fallback bool) {
+	u.mu.Lock()
+	b := u.backend
+	u.mu.Unlock()
+	b.SetMirror(mirrorURL, fallback)
+}
+
+func (u *updateController) clearMirrorTest() {
+	u.mu.Lock()
+	if u.mirrorTestCancel != nil {
+		u.mirrorTestCancel()
+		u.mirrorTestCancel = nil
+	}
+	u.mirrorTesting = false
+	u.mirrorTestOK = false
+	u.mirrorTestText = ""
+	u.mu.Unlock()
 }
 
 func (u *updateController) captureStartupRollback() string {
@@ -219,6 +295,10 @@ func (u *updateController) stop() {
 	if u.installCancel != nil {
 		u.installCancel()
 		u.installCancel = nil
+	}
+	if u.mirrorTestCancel != nil {
+		u.mirrorTestCancel()
+		u.mirrorTestCancel = nil
 	}
 	u.mu.Unlock()
 }
@@ -275,15 +355,24 @@ func (a *App) hasVisibleUpdateBadge() bool {
 }
 
 func (a *App) checkForUpdatesManual() {
+	if a.updateMirrorDirty {
+		if _, ok := a.commitUpdateMirrorInput(); !ok {
+			return
+		}
+	}
 	a.runUpdateCheck(true)
 }
 
 func (a *App) runUpdateCheck(manual bool) {
 	u := a.updateCtrl()
 	includePre := a.prefs != nil && a.prefs.UpdatePrereleases
+	mirrorURL := ""
+	mirrorFallback := true
 	skipped := ""
 	if a.prefs != nil {
 		skipped = a.prefs.SkippedUpdateVersion
+		mirrorURL = a.prefs.UpdateMirrorURL
+		mirrorFallback = a.prefs.UpdateMirrorFallback
 	}
 
 	u.mu.Lock()
@@ -309,6 +398,7 @@ func (a *App) runUpdateCheck(manual bool) {
 	go func() {
 		defer cancel()
 		backend.SetPrereleases(includePre)
+		backend.SetMirror(mirrorURL, mirrorFallback)
 
 		var avail *updateAvailable
 		var err error
@@ -506,6 +596,168 @@ func (a *App) clearSkippedUpdate() {
 	a.savePrefs()
 }
 
+func (a *App) syncUpdateMirrorInput() {
+	if a.updateMirrorInput == nil || a.prefs == nil {
+		return
+	}
+	a.updateMirrorDirty = false
+	a.updateMirrorErr = ""
+	a.updateMirrorInput.Set(a.prefs.UpdateMirrorURL)
+}
+
+func (a *App) commitUpdateMirrorInput() (string, bool) {
+	if a.updateMirrorInput == nil {
+		if a.prefs != nil {
+			return a.prefs.UpdateMirrorURL, true
+		}
+		return "", true
+	}
+	raw := a.updateMirrorInput.Peek()
+	norm, err := updatecheck.NormalizeMirrorURL(raw)
+	if err != nil {
+		a.updateMirrorErr = formatMirrorValidationError(err)
+		a.updateCtrl().clearMirrorTest()
+		a.modelChanged()
+		return "", false
+	}
+	a.updateMirrorErr = ""
+	a.updateMirrorDirty = false
+	a.updateMirrorInput.Set(norm)
+
+	if a.prefs != nil {
+		changed := a.prefs.UpdateMirrorURL != norm
+		a.prefs.UpdateMirrorURL = norm
+		a.updateCtrl().syncMirror(norm, a.prefs.UpdateMirrorFallback)
+		if changed {
+			a.updateCtrl().clearMirrorTest()
+			a.savePrefs()
+		} else {
+			a.modelChanged()
+		}
+	}
+	return norm, true
+}
+
+func (a *App) clearUpdateMirror() {
+	if a.updateMirrorInput != nil {
+		a.updateMirrorInput.Set("")
+	}
+	a.updateMirrorErr = ""
+	a.updateMirrorDirty = false
+	u := a.updateCtrl()
+	u.clearMirrorTest()
+	if a.prefs != nil {
+		a.prefs.UpdateMirrorURL = ""
+		u.syncMirror("", a.prefs.UpdateMirrorFallback)
+		a.savePrefs()
+		return
+	}
+	a.notifyUpdateUI()
+}
+
+func (a *App) toggleUpdateMirrorFallback() {
+	if a.prefs == nil {
+		return
+	}
+	a.prefs.UpdateMirrorFallback = !a.prefs.UpdateMirrorFallback
+	a.updateCtrl().syncMirror(a.prefs.UpdateMirrorURL, a.prefs.UpdateMirrorFallback)
+	a.savePrefs()
+}
+
+func (a *App) testUpdateMirror() {
+	norm, ok := a.commitUpdateMirrorInput()
+	if !ok {
+		return
+	}
+	u := a.updateCtrl()
+	u.mu.Lock()
+	if u.closed {
+		u.mu.Unlock()
+		return
+	}
+	if u.mirrorTestCancel != nil {
+		u.mirrorTestCancel()
+		u.mirrorTestCancel = nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	u.mirrorTestCancel = cancel
+	u.mirrorTesting = true
+	u.mirrorTestOK = false
+	u.mirrorTestText = ""
+	backend := u.backend
+	u.mu.Unlock()
+
+	a.notifyUpdateUI()
+
+	go func() {
+		defer cancel()
+		latency, err := backend.TestMirror(ctx, norm)
+
+		u.mu.Lock()
+		if u.closed {
+			u.mu.Unlock()
+			return
+		}
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			u.mu.Unlock()
+			return
+		}
+		u.mirrorTestCancel = nil
+		u.mirrorTesting = false
+		if err != nil {
+			u.mirrorTestOK = false
+			u.mirrorTestText = formatMirrorTestError(norm != "", err)
+		} else {
+			u.mirrorTestOK = true
+			u.mirrorTestText = formatMirrorTestSuccess(norm != "", latency)
+		}
+		u.mu.Unlock()
+		a.notifyUpdateUI()
+	}()
+}
+
+func formatMirrorValidationError(err error) string {
+	msg := strings.TrimSpace(err.Error())
+	msg = strings.TrimPrefix(msg, "updatecheck: invalid mirror URL: ")
+	switch {
+	case strings.Contains(msg, "must use https://"):
+		return tr("加速地址必须使用 https:// 协议。", "Mirror URL must use https://.")
+	case strings.Contains(msg, "github.com itself"):
+		return tr("不能将 github.com 本身设为加速地址，留空即为直连。", "Cannot use github.com itself as a mirror; leave empty for direct connection.")
+	case strings.Contains(msg, "whitespace"):
+		return tr("加速地址不能包含空格或控制字符。", "Mirror URL cannot contain spaces or control characters.")
+	case strings.Contains(msg, "credentials"):
+		return tr("加速地址不允许内嵌账号密码。", "Mirror URL cannot contain embedded credentials.")
+	case strings.Contains(msg, "query string"):
+		return tr("前缀模式不能带查询参数，如需自定义路径请使用 {url} 或 {path} 模板。", "Prefix mode cannot include query parameters; use a {url} or {path} template instead.")
+	default:
+		return tr("请输入有效的 HTTPS 加速地址（如 https://mirror.example.com/）。", "Enter a valid HTTPS mirror URL (e.g. https://mirror.example.com/).")
+	}
+}
+
+func formatMirrorTestSuccess(isMirror bool, latency time.Duration) string {
+	ms := latency.Milliseconds()
+	if ms < 1 {
+		ms = 1
+	}
+	if isMirror {
+		return fmt.Sprintf(tr("加速源连接正常 · %d ms", "Mirror reachable · %d ms"), ms)
+	}
+	return fmt.Sprintf(tr("直连 GitHub 正常 · %d ms", "Direct GitHub reachable · %d ms"), ms)
+}
+
+func formatMirrorTestError(isMirror bool, err error) string {
+	msg := strings.TrimSpace(err.Error())
+	msg = strings.TrimPrefix(msg, "updatecheck: ")
+	if len(msg) > 100 {
+		msg = msg[:100] + "…"
+	}
+	if isMirror {
+		return fmt.Sprintf(tr("加速源测试失败：%s", "Mirror test failed: %s"), msg)
+	}
+	return fmt.Sprintf(tr("直连 GitHub 失败：%s", "Direct GitHub test failed: %s"), msg)
+}
+
 func (a *App) relaunchToApplyUpdate() {
 	u := a.updateCtrl()
 	u.mu.Lock()
@@ -532,6 +784,7 @@ func (m *Manager) initUpdatesOnReady() {
 	}
 	if m.prefs != nil {
 		m.updater.syncPrereleases(m.prefs.UpdatePrereleases)
+		m.updater.syncMirror(m.prefs.UpdateMirrorURL, m.prefs.UpdateMirrorFallback)
 	}
 	if rolledBack := m.updater.captureStartupRollback(); rolledBack != "" {
 		if target := m.activeWindow(); target != nil {

@@ -168,8 +168,12 @@ type App struct {
 	searchMu            sync.Mutex
 
 	// Settings dialog & shortcut recording.
-	settingsTab int
-	recording   string
+	settingsTab         int
+	recording           string
+	updateMirrorInput   *ui.Signal[string]
+	updateMirrorDirty   bool
+	updateMirrorErr     string
+	updateMirrorFocused bool
 
 	// Toast / Undo bar.
 	toastText        string
@@ -256,6 +260,7 @@ func newAppWithPrefs(cfg Config, store prefs.Store, p *prefs.Prefs, host *Manage
 		paletteQuery:        ui.NewSignal(""),
 		searchQuery:         ui.NewSignal(""),
 		searchReplace:       ui.NewSignal(""),
+		updateMirrorInput:   ui.NewSignal(p.UpdateMirrorURL),
 		images:              make(map[string]*imageEntry),
 		imageDecodeSem:      make(chan struct{}, max(2, runtime.NumCPU()/2)),
 		remoteCacheDir:      filepath.Join(cfg.ConfigDir, "cache", "remote-images"),

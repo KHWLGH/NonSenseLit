@@ -484,6 +484,17 @@ func (a *App) invalidateImagePath(diskPath string) {
 }
 
 func (a *App) probeImage(d *document, src string) editor.ImageResource {
+	if isDataImageURL(src) {
+		key := dataImageCacheKey(src)
+		a.imagesMu.Lock()
+		if ent, ok := a.images[key]; ok {
+			res := ent.res
+			a.imagesMu.Unlock()
+			return res
+		}
+		a.imagesMu.Unlock()
+		return editor.ImageResource{Loading: true, Deferred: true}
+	}
 	if isRemoteImageURL(src) {
 		key := a.remoteCachePath(src)
 		a.imagesMu.Lock()
@@ -517,6 +528,21 @@ func (a *App) probeImage(d *document, src string) editor.ImageResource {
 }
 
 func (a *App) loadImage(d *document, src string) editor.ImageResource {
+	if isDataImageURL(src) {
+		key := dataImageCacheKey(src)
+		a.imagesMu.Lock()
+		if ent, ok := a.images[key]; ok {
+			res := ent.res
+			a.imagesMu.Unlock()
+			return res
+		}
+		a.imagesMu.Unlock()
+		res := decodeDataImageURL(src)
+		a.imagesMu.Lock()
+		a.images[key] = &imageEntry{key: key, res: res}
+		a.imagesMu.Unlock()
+		return res
+	}
 	if isRemoteImageURL(src) {
 		return a.loadRemoteImage(d, src)
 	}
@@ -605,15 +631,8 @@ func decodeLocalImageFile(full string) editor.ImageResource {
 }
 
 func decodeImageBytes(raw []byte, ext string, local bool) editor.ImageResource {
-	head := bytes.ToLower(raw[:min(2048, len(raw))])
-	if ext == ".svg" || bytes.Contains(head, []byte("<svg")) {
-		svg, err := ui.ParseSVG(raw)
-		if err != nil {
-			return editor.ImageResource{Problem: editor.ImageUnsupported, Local: local}
-		}
-		res := editor.SVGImageResource(svg, local)
-		res.LoadedAt = time.Now()
-		return res
+	if isSVGPayload(raw, ext) {
+		return decodeSVGBytes(raw, local)
 	}
 	if ext == ".gif" || imagecodec.IsAnimatedWebP(raw) {
 		if anim, ok := editor.DecodeAnimation(raw); ok {
@@ -713,28 +732,53 @@ func (a *App) loadRemoteImage(d *document, rawURL string) editor.ImageResource {
 }
 
 func (a *App) loadRawImage(d *document, src string) image.Image {
-	if isRemoteImageURL(src) {
-		if raw, err := os.ReadFile(a.remoteCachePath(src)); err == nil {
-			if img, _, err := imagecodec.Decode(bytes.NewReader(raw)); err == nil {
-				return img
-			}
+	raw, ext := a.readImageRawBytes(d, src)
+	if len(raw) == 0 {
+		return nil
+	}
+	if isSVGPayload(raw, ext) {
+		// Let pure vector SVGs render at target print resolution via rasterizeSVGForPDF,
+		// while returning composited pixels directly for SVGs with embedded raster <image>.
+		if prep, err := imagecodec.PrepareSVG(raw); err == nil && len(prep.Rasters) > 0 {
+			return compositePreparedSVG(prep, false)
 		}
 		return nil
 	}
-	full, ok := a.resolveImageDiskPath(d, src)
-	if !ok {
-		return nil
-	}
-	f, err := os.Open(full)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	img, _, err := imagecodec.Decode(f)
+	img, _, err := imagecodec.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil
 	}
 	return img
+}
+
+func (a *App) readImageRawBytes(d *document, src string) ([]byte, string) {
+	if isDataImageURL(src) {
+		mime, data, ok := imagecodec.DecodeDataURI(src)
+		if !ok {
+			return nil, ""
+		}
+		return data, mimeToImageExt(mime)
+	}
+	if isRemoteImageURL(src) {
+		raw, err := os.ReadFile(a.remoteCachePath(src))
+		if err != nil {
+			return nil, ""
+		}
+		ext := ""
+		if u, err := url.Parse(src); err == nil {
+			ext = strings.ToLower(filepath.Ext(u.Path))
+		}
+		return raw, ext
+	}
+	full, ok := a.resolveImageDiskPath(d, src)
+	if !ok {
+		return nil, ""
+	}
+	raw, err := os.ReadFile(full)
+	if err != nil {
+		return nil, ""
+	}
+	return raw, strings.ToLower(filepath.Ext(full))
 }
 
 // Editor image context menu callbacks.
@@ -765,7 +809,9 @@ func (a *App) openImageExternal(d *document, src string) {
 }
 
 func (a *App) reloadImage(d *document, src string) {
-	if isRemoteImageURL(src) {
+	if isDataImageURL(src) {
+		a.invalidateImagePath(dataImageCacheKey(src))
+	} else if isRemoteImageURL(src) {
 		p := a.remoteCachePath(src)
 		_ = os.Remove(p)
 		a.invalidateImagePath(p)
@@ -780,6 +826,13 @@ func (a *App) reloadImage(d *document, src string) {
 
 func (a *App) copyImage(d *document, src string) {
 	img := a.loadRawImage(d, src)
+	if img == nil {
+		if raw, ext := a.readImageRawBytes(d, src); len(raw) > 0 && isSVGPayload(raw, ext) {
+			if rgba, _, _ := rasterizeSVGBytes(raw, false); rgba != nil {
+				img = rgba
+			}
+		}
+	}
 	if img == nil {
 		return
 	}

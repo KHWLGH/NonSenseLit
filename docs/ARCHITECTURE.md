@@ -40,7 +40,7 @@ NonSenseLit/
 │   ├── pdf/                    # Pure-Go vector PDF writer (Type 3 glyph subsets, outlines, links, images)
 │   ├── docx/                   # Pure-Go OOXML DOCX writer (styles, tables, OMML/PNG math, embedded images)
 │   ├── i18n/                   # Localization tables (zh-Hans, zh-Hant, en)
-│   ├── updatecheck/            # Pure-Go SemVer comparison & GitHub Releases fallback checker
+│   ├── updatecheck/            # Pure-Go SemVer comparison, GitHub Releases fallback checker & custom HTTPS mirror transport
 │   ├── canvasinput/            # Canvas text/pointer input adapter for MyGo
 │   ├── textlayout/             # Shared MyGo rich-text measurement & shaping helpers
 │   ├── uimenu/                 # Shared popup menu panel surface & IME-aware input styling
@@ -144,8 +144,8 @@ flowchart TD
 ## Search Index, Image Pipeline & Pure-Go Export Stack
 
 - **Incremental Folder Search (`internal/search`)**: Maintains an mtime-indexed inverted/line search index with disk-backed serialization under `ConfigDir/cache/`, layered with a live in-memory overlay for the currently edited unsaved buffer. File watch events trigger debounced refreshes (`80ms` debounce / `400ms` max delay).
-- **Image Pipeline (`internal/app/images.go` & `internal/imagecodec`)**:
-  - Resolves relative paths safely through `vault.ResolveRelative`, decodes raster/GIF/WebP/SVG images asynchronously behind a bounded decode semaphore, and caches remote HTTP(S) images strictly inside `ConfigDir`.
+- **Image Pipeline (`internal/app/images.go`, `internal/app/svgimage.go` & `internal/imagecodec`)**:
+  - Resolves relative paths safely through `vault.ResolveRelative`, decodes raster/GIF/WebP/SVG/`data:` images asynchronously behind a bounded decode semaphore, expands embedded SVG `<image>` data URIs (vector inlining + high-DPI raster compositing with `clip-path`/`mask` preservation for badges), and caches remote HTTP(S) images strictly inside `ConfigDir`.
   - Enforces dual policies (`in-place` vs. `assets` with SHA-256 dedup), stages untitled-draft screenshots under `ConfigDir/cache/untitled-images` until first save, and rebases relative paths on document move/rename.
 - **Pure-Go Rendering & Export**:
   - **Math (`internal/tex`)**: Parses LaTeX commands, arrays, delimiters, and annotations; lays out glyph boxes using six embedded KaTeX TrueType fonts (`internal/editor/fonts/`), and also translates math trees into Word OMML (`omml.go`).

@@ -242,6 +242,9 @@ func (a *App) ExportDOCX(d *document) ([]byte, error) {
 }
 
 func (a *App) loadImageSyncForExport(d *document, src string) editor.ImageResource {
+	if isDataImageURL(src) {
+		return decodeDataImageURL(src)
+	}
 	if isRemoteImageURL(src) {
 		p := a.remoteCachePath(src)
 		if raw, err := os.ReadFile(p); err == nil && len(raw) > 0 {
@@ -257,26 +260,20 @@ func (a *App) loadImageSyncForExport(d *document, src string) editor.ImageResour
 }
 
 func (a *App) loadDOCXImage(d *document, src string) (*docx.RenderedMedia, error) {
-	var raw []byte
-	var ext string
-	if isRemoteImageURL(src) {
-		b, err := os.ReadFile(a.remoteCachePath(src))
-		if err != nil {
+	raw, ext := a.readImageRawBytes(d, src)
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("image unavailable: %s", src)
+	}
+	if isSVGPayload(raw, ext) {
+		rgba, w, h := rasterizeSVGBytes(raw, false)
+		if rgba == nil || w <= 0 || h <= 0 {
+			return nil, fmt.Errorf("failed to rasterize svg: %s", src)
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, rgba); err != nil {
 			return nil, err
 		}
-		raw = b
-		ext = strings.ToLower(filepath.Ext(src))
-	} else {
-		full, ok := a.resolveImageDiskPath(d, src)
-		if !ok {
-			return nil, fmt.Errorf("invalid image path: %s", src)
-		}
-		b, err := os.ReadFile(full)
-		if err != nil {
-			return nil, err
-		}
-		raw = b
-		ext = strings.ToLower(filepath.Ext(full))
+		return &docx.RenderedMedia{Data: buf.Bytes(), Ext: "png", WidthDIP: w, HeightDIP: h}, nil
 	}
 
 	img, format, err := imagecodec.Decode(bytes.NewReader(raw))

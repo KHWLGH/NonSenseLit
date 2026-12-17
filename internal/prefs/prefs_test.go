@@ -529,22 +529,24 @@ func TestUpdatePrefsDefaultsAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.AutoCheckUpdates || p.UpdatePrereleases || p.SkippedUpdateVersion != "" || p.LastUpdateCheck != 0 {
+	if !p.AutoCheckUpdates || p.UpdatePrereleases || p.UpdateMirrorURL != "" || !p.UpdateMirrorFallback || p.SkippedUpdateVersion != "" || p.LastUpdateCheck != 0 {
 		t.Fatalf("unexpected defaults: %+v", p)
 	}
 
-	// Legacy prefs.json omitting autoCheckUpdates defaults to true.
+	// Legacy prefs.json omitting autoCheckUpdates and updateMirrorFallback defaults both to true.
 	if err := os.WriteFile(s.Path, []byte(`{"version":1,"lastUpdateCheck":-10}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	legacy, err := s.Load()
-	if err != nil || !legacy.AutoCheckUpdates || legacy.LastUpdateCheck != 0 {
+	if err != nil || !legacy.AutoCheckUpdates || !legacy.UpdateMirrorFallback || legacy.LastUpdateCheck != 0 {
 		t.Fatalf("legacy load = %+v, err=%v", legacy, err)
 	}
 
 	// Explicit false and full fields round-trip cleanly.
 	legacy.AutoCheckUpdates = false
 	legacy.UpdatePrereleases = true
+	legacy.UpdateMirrorURL = "  https://mirror.example.com/  "
+	legacy.UpdateMirrorFallback = false
 	legacy.SkippedUpdateVersion = " 0.2.0-beta.1 "
 	legacy.LastUpdateCheck = 1765000000
 	if err := s.Save(legacy); err != nil {
@@ -554,7 +556,7 @@ func TestUpdatePrefsDefaultsAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.AutoCheckUpdates || !got.UpdatePrereleases || got.SkippedUpdateVersion != "0.2.0-beta.1" || got.LastUpdateCheck != 1765000000 {
+	if got.AutoCheckUpdates || !got.UpdatePrereleases || got.UpdateMirrorURL != "https://mirror.example.com/" || got.UpdateMirrorFallback || got.SkippedUpdateVersion != "0.2.0-beta.1" || got.LastUpdateCheck != 1765000000 {
 		t.Fatalf("round-trip mismatch: %+v", got)
 	}
 }

@@ -40,7 +40,7 @@ NonSenseLit/
 │   ├── pdf/                    # 纯 Go 矢量 PDF 生成器（Type 3 字形子集、目录书签、链接、图片）
 │   ├── docx/                   # 纯 Go OOXML DOCX 生成器（样式、表格、OMML/PNG 公式、内嵌图片）
 │   ├── i18n/                   # 本地化文案表（zh-Hans、zh-Hant、en）
-│   ├── updatecheck/            # 纯 Go 语义化版本比较与 GitHub Releases 降级检测客户端
+│   ├── updatecheck/            # 纯 Go 语义化版本比较、GitHub Releases 降级检测客户端与自定义 HTTPS 加速传输层
 │   ├── canvasinput/            # MyGo 画布文本与指针输入适配层
 │   ├── textlayout/             # 共享 MyGo 富文本测量与字形塑形辅助
 │   ├── uimenu/                 # 共享弹出菜单面板材质与 IME 感知输入框样式
@@ -144,8 +144,8 @@ flowchart TD
 ## 检索索引、图片管线与纯 Go 导出栈
 
 - **增量目录检索（`internal/search`）**：基于文件 `mtime` 维护增量全文索引并将索引缓存持久化至 `ConfigDir/cache/`，查询时叠加当前未保存内存缓冲区的实时结果；文件监听变更采用 `80ms` 防抖 / `400ms` 最大延迟触发增量刷新。
-- **图片管线（`internal/app/images.go` 与 `internal/imagecodec`）**：
-  - 经 `vault.ResolveRelative` 安全解析相对路径，使用有界并发信号量异步解码栅格/GIF/WebP/SVG 图片，远程 HTTP(S) 图片严格缓存在 `ConfigDir` 下。
+- **图片管线（`internal/app/images.go`、`internal/app/svgimage.go` 与 `internal/imagecodec`）**：
+  - 经 `vault.ResolveRelative` 安全解析相对路径，使用有界并发信号量异步解码栅格/GIF/WebP/SVG/`data:` 图片，并对 SVG 内嵌 `<image>` 数据 URI 进行矢量展开或保留 `clip-path`/`mask` 的高分合成（支持各类徽章图标），远程 HTTP(S) 图片严格缓存在 `ConfigDir` 下。
   - 实现 `in-place` 与 `assets`（SHA-256 去重）双策略；未命名草稿图片暂存于 `ConfigDir/cache/untitled-images`，首次保存时自动迁移并改写为相对路径；文档重命名/移动时自动重算相对图片链接。
 - **纯 Go 渲染与多格式导出**：
   - **数学公式（`internal/tex`）**：解析 LaTeX 命令、矩阵数组、伸缩定界符与标注，使用内嵌的六套 KaTeX TrueType 字体（`internal/editor/fonts/`）直接排版，并可转换为 Word OMML（`omml.go`）。

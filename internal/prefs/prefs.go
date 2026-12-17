@@ -249,6 +249,8 @@ type Prefs struct {
 	// (defaults to true via Default/Load).
 	AutoCheckUpdates     bool   `json:"autoCheckUpdates"`
 	UpdatePrereleases    bool   `json:"updatePrereleases,omitempty"`
+	UpdateMirrorURL      string `json:"updateMirrorUrl,omitempty"`
+	UpdateMirrorFallback bool   `json:"updateMirrorFallback"`
 	SkippedUpdateVersion string `json:"skippedUpdateVersion,omitempty"`
 	LastUpdateCheck      int64  `json:"lastUpdateCheck,omitempty"`
 
@@ -261,24 +263,28 @@ type Prefs struct {
 }
 
 // Default returns a fresh Prefs initialized with NonSenseLit's defaults
-// (SidebarOpen: true, ImageCopyExternal: true, AutoCheckUpdates: true).
+// (SidebarOpen: true, ImageCopyExternal: true, AutoCheckUpdates: true,
+// UpdateMirrorFallback: true).
 func Default() *Prefs {
 	return &Prefs{
-		Version:           CurrentVersion,
-		SidebarOpen:       true,
-		ImageCopyExternal: true,
-		AutoCheckUpdates:  true,
+		Version:              CurrentVersion,
+		SidebarOpen:          true,
+		ImageCopyExternal:    true,
+		AutoCheckUpdates:     true,
+		UpdateMirrorFallback: true,
 	}
 }
 
-// UnmarshalJSON defaults SidebarOpen, ImageCopyExternal, and AutoCheckUpdates
-// to true when omitted from JSON while honoring explicit false values.
+// UnmarshalJSON defaults SidebarOpen, ImageCopyExternal, AutoCheckUpdates, and
+// UpdateMirrorFallback to true when omitted from JSON while honoring explicit
+// false values.
 func (p *Prefs) UnmarshalJSON(data []byte) error {
 	type alias Prefs
 	aux := alias{
-		SidebarOpen:       true,
-		ImageCopyExternal: true,
-		AutoCheckUpdates:  true,
+		SidebarOpen:          true,
+		ImageCopyExternal:    true,
+		AutoCheckUpdates:     true,
+		UpdateMirrorFallback: true,
 	}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
@@ -723,6 +729,7 @@ func (p *Prefs) normalize() {
 		p.ImageClipboardFallback = ""
 	}
 
+	p.UpdateMirrorURL = strings.TrimSpace(p.UpdateMirrorURL)
 	p.SkippedUpdateVersion = strings.TrimSpace(p.SkippedUpdateVersion)
 	if p.LastUpdateCheck < 0 {
 		p.LastUpdateCheck = 0
